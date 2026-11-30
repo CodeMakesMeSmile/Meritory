@@ -432,7 +432,7 @@ export default async function Home({
           </Suspense>
         </header>
         <LinkedNotice linked={linked} />
-        <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_23rem]">
           <div className="min-w-0">
             <Suspense fallback={<StepsLoader label="Loading your cards" />}>
               <HomeBody load={load} chapters={chapters} />
