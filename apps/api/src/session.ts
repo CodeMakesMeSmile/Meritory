@@ -10,6 +10,7 @@ import {
   type SignedInUser,
   type SignInMethods,
 } from "@meritory/contracts";
+import { recallDate } from "@meritory/learning";
 import type { PracticeStore, RecallStore } from "@meritory/server";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { toFetchHeaders } from "./auth-routes.ts";
@@ -159,6 +160,11 @@ export async function registerSignedInRoutes(
         store: deps.practice,
         chapters: deps.content.chapters,
         now: deps.now ?? (() => new Date()),
+        today: async (userId) => {
+          const { learner, timeZone } = await deps.recall.settings(userId);
+          const now = deps.now ?? (() => new Date());
+          return recallDate(now(), timeZone, learner.dayStartsAt);
+        },
       }),
     );
 

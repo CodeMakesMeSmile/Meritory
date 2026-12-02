@@ -43,6 +43,7 @@ export {
   PracticeTimeBody,
   PracticeTimeResponse,
   StartPracticeBody,
+  TransferChecksResponse,
 } from "./practice.ts";
 export {
   ChapterParams,

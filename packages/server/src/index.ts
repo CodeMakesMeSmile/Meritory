@@ -47,12 +47,14 @@ export {
 } from "./mail/mailer.ts";
 export {
   createPracticeStore,
+  type DueCheck,
   type FinishInput,
   MAX_ACTIVE_SECONDS,
   type NewPracticeSession,
   type NewRun,
   type PracticeLimits,
   type PracticeStore,
+  type ScheduledCheck,
   type StoredPracticeSession,
   type StoredPracticeSummary,
   type StoredRun,

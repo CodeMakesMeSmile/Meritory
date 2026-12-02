@@ -10,12 +10,15 @@ import { Markdown } from "@/components/markdown";
 import {
   CAUSES,
   checkAnswers,
+  checkDay,
   type DebriefAnswers,
   type DebriefErrors,
   type DebriefField,
+  type DebriefTransfer,
   FIELD_ORDER,
   finishBody,
   MAX_LESSON,
+  readTransfer,
   saveDebrief,
   saveProblem,
 } from "@/lib/debrief";
@@ -251,7 +254,11 @@ export interface DebriefProps {
   onSaved: () => void;
   onPracticeAgain: () => void;
   /** The state to start in, so tests can show each one */
-  initial?: { status?: DebriefStatus; errors?: DebriefErrors };
+  initial?: {
+    status?: DebriefStatus;
+    errors?: DebriefErrors;
+    transfer?: DebriefTransfer;
+  };
 }
 
 /** What happened, how it went, and one line to keep, saved when the session finishes */
@@ -270,6 +277,9 @@ export function Debrief(props: DebriefProps) {
       : null,
   );
   const [scoresMissing, setScoresMissing] = useState(false);
+  const [transfer, setTransfer] = useState<DebriefTransfer | null>(
+    props.initial?.transfer ?? null,
+  );
   const headingRef = useRef<HTMLHeadingElement>(null);
   const savedRef = useRef<HTMLHeadingElement>(null);
   const scoringRef = useRef<HTMLHeadingElement>(null);
@@ -286,6 +296,20 @@ export function Debrief(props: DebriefProps) {
   useEffect(() => {
     headingRef.current?.focus();
   }, []);
+
+  // The server knows the learner's day, so it says when the check falls
+  const given = props.initial?.transfer !== undefined;
+  const { sessionId } = props;
+  useEffect(() => {
+    if (given) return;
+    let live = true;
+    void readTransfer(sessionId).then((read) => {
+      if (live && read) setTransfer(read);
+    });
+    return () => {
+      live = false;
+    };
+  }, [given, sessionId]);
 
   // After the saved view renders, so the heading is there to take focus
   useEffect(() => {
@@ -390,6 +414,11 @@ export function Debrief(props: DebriefProps) {
       >
         Debrief
       </h2>
+      {transfer?.checkFor && (
+        <p className="-mt-6 text-small text-secondary">
+          Transfer check for {transfer.checkFor.title}
+        </p>
+      )}
 
       {kind === "coding" && run && <RunResults run={run} />}
 
@@ -567,6 +596,16 @@ export function Debrief(props: DebriefProps) {
           In your own words, up to {MAX_LESSON} characters.
         </p>
       </div>
+
+      {transfer?.nextCheck && !transfer.checkFor && (
+        <Section id={`${id}-next`} heading="What happens next">
+          <p className="text-body">
+            Transfer check on {checkDay(transfer.nextCheck.dueOn)}:{" "}
+            {transfer.nextCheck.title}, the sibling of this problem. It shows on
+            Home that day.
+          </p>
+        </Section>
+      )}
 
       <p role="status" className="sr-only">
         {saving ? "Saving your Debrief." : ""}

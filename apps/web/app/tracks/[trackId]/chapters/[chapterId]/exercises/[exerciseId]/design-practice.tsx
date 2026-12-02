@@ -363,8 +363,7 @@ export function DesignPractice({
             )}
             {!result.passed && (
               <p className="text-small text-secondary">
-                Compare with the model answer below, then try the sibling
-                exercise or this one again tomorrow.
+                Compare with the model answer below.
               </p>
             )}
           </div>
