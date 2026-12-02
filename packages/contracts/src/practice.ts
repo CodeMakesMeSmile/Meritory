@@ -1,0 +1,202 @@
+import { ID_PATTERN } from "@meritory/content";
+import Type, { type Static } from "typebox";
+import { CODE_LANGUAGES, type CodeLanguage, CodeRunResponse } from "./code.ts";
+
+const UUID = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$";
+
+const ContentId = Type.String({ pattern: ID_PATTERN, maxLength: 80 });
+const Time = Type.String({ format: "date-time" });
+
+/** The longest answer a design session keeps, the same as a browser draft */
+export const MAX_PRACTICE_ANSWER = 20000;
+
+/** A lesson is one line */
+export const MAX_LESSON = 200;
+
+/** Saved runs in one session, so a session stays a few megabytes at most */
+export const MAX_RUNS = 100;
+
+/** Rehearsal answers still count this long after the clock runs out, for a slow connection */
+export const DEADLINE_GRACE_MS = 30_000;
+
+/** What went wrong, one pick, asked only on a miss */
+export const PRACTICE_CAUSES = [
+  "unknown-approach",
+  "wrong-invariant",
+  "code-bug",
+  "missed-edge-case",
+  "unsure-language",
+  "cant-explain",
+  "out-of-time",
+  "froze",
+] as const;
+export type PracticeCause = (typeof PRACTICE_CAUSES)[number];
+
+// Postgres text can't hold a NUL
+const Answer = Type.String({
+  maxLength: MAX_PRACTICE_ANSWER,
+  pattern: "^[^\\x00]*$",
+});
+const Lesson = Type.String({
+  maxLength: MAX_LESSON,
+  pattern: "^[^\\u0000-\\u001f\\u007f]*$",
+});
+
+export const PracticeMode = Type.Union([
+  Type.Literal("practice"),
+  Type.Literal("rehearsal"),
+]);
+export type PracticeMode = Static<typeof PracticeMode>;
+
+export const StartPracticeBody = Type.Object(
+  {
+    /** Made by the app, so a retried start makes one session */
+    id: Type.String({ pattern: UUID }),
+    trackId: ContentId,
+    chapterId: ContentId,
+    exerciseId: ContentId,
+    mode: PracticeMode,
+    /** The rehearsal clock, only for a rehearsal */
+    minutes: Type.Optional(Type.Integer({ minimum: 1, maximum: 90 })),
+  },
+  { additionalProperties: false },
+);
+export type StartPracticeBody = Static<typeof StartPracticeBody>;
+
+export const PracticeParams = Type.Object({
+  id: Type.String({ pattern: UUID }),
+});
+export type PracticeParams = Static<typeof PracticeParams>;
+
+export const PracticeListQuery = Type.Object(
+  { trackId: ContentId, exerciseId: ContentId },
+  { additionalProperties: false },
+);
+export type PracticeListQuery = Static<typeof PracticeListQuery>;
+
+const Status = Type.Union([
+  Type.Literal("pass"),
+  Type.Literal("fail"),
+  Type.Literal("error"),
+]);
+
+export const PracticeRun = Type.Object({
+  id: Type.String(),
+  language: Type.Unsafe<CodeLanguage>(
+    Type.String({ pattern: `^(${CODE_LANGUAGES.join("|")})$` }),
+  ),
+  status: Status,
+  passed: Type.Integer({ minimum: 0 }),
+  total: Type.Integer({ minimum: 0 }),
+  tests: Type.Array(Type.Object({ name: Type.String(), status: Status })),
+  durationMs: Type.Integer({ minimum: 0 }),
+  ranAt: Time,
+});
+export type PracticeRun = Static<typeof PracticeRun>;
+
+const Nullable = <T extends Parameters<typeof Type.Union>[0][number]>(
+  schema: T,
+) => Type.Union([schema, Type.Null()]);
+
+export const PracticeSession = Type.Object(
+  {
+    id: Type.String(),
+    trackId: Type.String(),
+    chapterId: Type.String(),
+    exerciseId: Type.String(),
+    exerciseVersion: Type.Integer(),
+    rubricVersion: Type.Integer(),
+    mode: PracticeMode,
+    startedAt: Time,
+    endsAt: Nullable(Time),
+    lockedAt: Nullable(Time),
+    finishedAt: Nullable(Time),
+    answer: Nullable(Type.String()),
+    scores: Type.Record(Type.String(), Type.Integer()),
+    total: Nullable(Type.Integer()),
+    max: Nullable(Type.Integer()),
+    /** Empty when the rubric changed during the session */
+    passed: Nullable(Type.Boolean()),
+    cause: Nullable(Type.String()),
+    lesson: Nullable(Type.String()),
+    lookedUp: Nullable(Type.Boolean()),
+    explained: Nullable(Type.Boolean()),
+    runs: Type.Array(PracticeRun),
+  },
+  { $id: "PracticeSession" },
+);
+export type PracticeSession = Static<typeof PracticeSession>;
+
+/** The runner's answer, and the run as saved, which is empty if it couldn't be saved */
+export const CodeRunResult = Type.Object(
+  { ...CodeRunResponse.properties, run: Nullable(PracticeRun) },
+  { $id: "CodeRunResult" },
+);
+export type CodeRunResult = Static<typeof CodeRunResult>;
+
+/** A finished session in a list, without its answer and runs */
+export const PracticeSummary = Type.Object({
+  id: Type.String(),
+  mode: PracticeMode,
+  startedAt: Time,
+  finishedAt: Time,
+  total: Nullable(Type.Integer()),
+  max: Nullable(Type.Integer()),
+  passed: Nullable(Type.Boolean()),
+});
+export type PracticeSummary = Static<typeof PracticeSummary>;
+
+/** The most finished sessions a list holds */
+export const LISTED_SESSIONS = 20;
+
+export const PracticeListResponse = Type.Object(
+  {
+    /** The session the page resumes, for each mode */
+    open: Type.Array(PracticeSession),
+    /** Newest first */
+    finished: Type.Array(PracticeSummary),
+  },
+  { $id: "PracticeListResponse" },
+);
+export type PracticeListResponse = Static<typeof PracticeListResponse>;
+
+export const LockPracticeBody = Type.Object(
+  { answer: Answer },
+  { additionalProperties: false },
+);
+export type LockPracticeBody = Static<typeof LockPracticeBody>;
+
+export const FinishPracticeBody = Type.Object(
+  {
+    /** A design answer, which a rehearsal sends when it locks instead */
+    answer: Type.Optional(Answer),
+    scores: Type.Record(
+      Type.String({ pattern: ID_PATTERN, maxLength: 80 }),
+      Type.Integer({ minimum: 1, maximum: 4 }),
+      { maxProperties: 10, additionalProperties: false },
+    ),
+    cause: Type.Optional(
+      Type.Unsafe<PracticeCause>(
+        Type.String({ pattern: `^(${PRACTICE_CAUSES.join("|")})$` }),
+      ),
+    ),
+    lesson: Type.Optional(Lesson),
+    lookedUp: Type.Optional(Type.Boolean()),
+    explained: Type.Optional(Type.Boolean()),
+    activeSeconds: Type.Optional(Type.Integer({ minimum: 0, maximum: 86400 })),
+  },
+  { additionalProperties: false },
+);
+export type FinishPracticeBody = Static<typeof FinishPracticeBody>;
+
+/** Error codes the practice routes answer with */
+export const PRACTICE_ERRORS = {
+  idReused: "practice_id_reused",
+  finished: "practice_finished",
+  notCoding: "practice_not_coding",
+  notRehearsal: "practice_not_rehearsal",
+  deadlinePassed: "practice_deadline_passed",
+  notLocked: "practice_not_locked",
+  runLimit: "practice_run_limit",
+  scoresDontMatch: "practice_scores_dont_match",
+} as const;

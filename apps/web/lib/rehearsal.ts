@@ -45,6 +45,8 @@ export function rehearsalMinutes(
 export type Debrief = "unknown" | "froze";
 
 export interface Run {
+  /** The server's session, which keeps the answer and result */
+  sessionId: string;
   /** Milliseconds since the epoch, like Date.now() */
   startedAt: number;
   endsAt: number;
@@ -61,24 +63,28 @@ export interface PastRun {
   startedAt: number;
   total: number;
   max: number;
-  passed: boolean;
-  debrief: Record<string, Debrief>;
+  /** Empty when the rubric changed during the rehearsal */
+  passed: boolean | null;
 }
 
 export interface Rehearsals {
   current: Run | null;
-  /** Newest first */
+  /** Newest first, from the server */
   past: PastRun[];
 }
 
 export const NO_REHEARSALS: Rehearsals = { current: null, past: [] };
 
-export const MAX_PAST = 20;
-
-export function startRun(minutes: number, now: number): Run {
+/** A run on the server's clock, as the session it started gives it */
+export function startRun(session: {
+  id: string;
+  startedAt: number;
+  endsAt: number;
+}): Run {
   return {
-    startedAt: now,
-    endsAt: now + minutes * 60_000,
+    sessionId: session.id,
+    startedAt: session.startedAt,
+    endsAt: session.endsAt,
     answer: "",
     lockedAt: null,
     scores: {},
@@ -119,7 +125,7 @@ export function editAnswer(run: Run, answer: string, now: number): Run {
   return { ...run, answer: answer.slice(0, MAX_ANSWER) };
 }
 
-/** Keeps the result with the past rehearsals, newest first */
+/** Shows the result with the past rehearsals until the server's list loads again */
 export function recordResult(state: Rehearsals, result: Result): Rehearsals {
   const run = state.current;
   if (!run || run.scored || run.lockedAt === null) return state;
@@ -128,18 +134,14 @@ export function recordResult(state: Rehearsals, result: Result): Rehearsals {
     total: result.total,
     max: result.max,
     passed: result.passed,
-    debrief: run.debrief,
   };
   return {
     current: { ...run, scored: true },
-    past: [
-      entry,
-      ...state.past.filter((p) => p.startedAt !== run.startedAt),
-    ].slice(0, MAX_PAST),
+    past: [entry, ...state.past.filter((p) => p.startedAt !== run.startedAt)],
   };
 }
 
-/** Saves a debrief answer on the current run and its past entry */
+/** Saves a debrief answer on the current run */
 export function setDebrief(
   state: Rehearsals,
   criterionId: string,
@@ -147,12 +149,9 @@ export function setDebrief(
 ): Rehearsals {
   const run = state.current;
   if (!run) return state;
-  const debrief = { ...run.debrief, [criterionId]: answer };
   return {
-    current: { ...run, debrief },
-    past: state.past.map((p) =>
-      p.startedAt === run.startedAt ? { ...p, debrief } : p,
-    ),
+    ...state,
+    current: { ...run, debrief: { ...run.debrief, [criterionId]: answer } },
   };
 }
 
@@ -218,10 +217,14 @@ function cleanDebrief(value: unknown): Record<string, Debrief> {
 
 const LONGEST = 3 * 60 * 60_000;
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+// A run from before rehearsals were saved on the server has no session, so it's dropped
 function cleanRun(value: unknown): Run | null {
   if (typeof value !== "object" || value === null) return null;
   const run = value as Partial<Record<keyof Run, unknown>>;
-  const { startedAt, endsAt, lockedAt } = run;
+  const { sessionId, startedAt, endsAt, lockedAt } = run;
+  if (typeof sessionId !== "string" || !UUID.test(sessionId)) return null;
   if (!isTime(startedAt) || !isTime(endsAt)) return null;
   if (endsAt <= startedAt || endsAt - startedAt > LONGEST) return null;
   const locked =
@@ -229,6 +232,7 @@ function cleanRun(value: unknown): Run | null {
       ? lockedAt
       : null;
   return {
+    sessionId,
     startedAt,
     endsAt,
     answer:
@@ -240,23 +244,7 @@ function cleanRun(value: unknown): Run | null {
   };
 }
 
-function cleanPast(value: unknown): PastRun | null {
-  if (typeof value !== "object" || value === null) return null;
-  const past = value as Partial<Record<keyof PastRun, unknown>>;
-  const { startedAt, total, max } = past;
-  if (!isTime(startedAt) || !Number.isInteger(total) || !Number.isInteger(max))
-    return null;
-  if ((total as number) < 0 || (max as number) < (total as number)) return null;
-  return {
-    startedAt,
-    total: total as number,
-    max: max as number,
-    passed: past.passed === true,
-    debrief: cleanDebrief(past.debrief),
-  };
-}
-
-/** Reads this exercise's rehearsals, dropping anything that doesn't fit */
+/** Reads the rehearsal in progress, dropping anything that doesn't fit */
 export function readRehearsals(
   trackId: string,
   exerciseId: string,
@@ -267,15 +255,8 @@ export function readRehearsals(
   try {
     const parsed: unknown = JSON.parse(raw);
     if (typeof parsed !== "object" || parsed === null) return NO_REHEARSALS;
-    const value = parsed as Partial<Record<keyof Rehearsals, unknown>>;
-    const past = Array.isArray(value.past)
-      ? value.past
-          .map(cleanPast)
-          .filter((p): p is PastRun => p !== null)
-          .sort((a, b) => b.startedAt - a.startedAt)
-          .slice(0, MAX_PAST)
-      : [];
-    return { current: cleanRun(value.current), past };
+    const value = parsed as { current?: unknown };
+    return { current: cleanRun(value.current), past: [] };
   } catch {
     return NO_REHEARSALS;
   }
@@ -287,9 +268,9 @@ export function writeRehearsals(
   version: number,
   rehearsals: Rehearsals,
 ) {
-  const empty = rehearsals.current === null && rehearsals.past.length === 0;
+  const { current } = rehearsals;
   writeStored(
     rehearsalKey(trackId, exerciseId, version),
-    empty ? null : JSON.stringify(rehearsals),
+    current ? JSON.stringify({ current }) : null,
   );
 }

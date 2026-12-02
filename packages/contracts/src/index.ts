@@ -21,6 +21,27 @@ export {
   MAX_CODE_LENGTH,
 } from "./code.ts";
 export {
+  CodeRunResult,
+  DEADLINE_GRACE_MS,
+  FinishPracticeBody,
+  LISTED_SESSIONS,
+  LockPracticeBody,
+  MAX_LESSON,
+  MAX_PRACTICE_ANSWER,
+  MAX_RUNS,
+  PRACTICE_CAUSES,
+  PRACTICE_ERRORS,
+  type PracticeCause,
+  PracticeListQuery,
+  PracticeListResponse,
+  PracticeMode,
+  PracticeParams,
+  PracticeRun,
+  PracticeSession,
+  PracticeSummary,
+  StartPracticeBody,
+} from "./practice.ts";
+export {
   ChapterParams,
   InterviewDateResponse,
   RECALL_ERRORS,

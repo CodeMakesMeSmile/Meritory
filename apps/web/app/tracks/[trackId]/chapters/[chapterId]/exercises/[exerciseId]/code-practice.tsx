@@ -13,6 +13,7 @@ import { Alert } from "@/components/alert";
 import { Button } from "@/components/button";
 import { CountSquares } from "@/components/count-squares";
 import {
+  CODE_RUN_ERRORS,
   type CodingExercise,
   LANGUAGE_NAMES,
   readCode,
@@ -24,6 +25,7 @@ import {
   takeOldLanguage,
   writeCode,
 } from "@/lib/code";
+import { startPractice } from "@/lib/practice-api";
 import { saveSettings } from "@/lib/recall-api";
 
 const LANGUAGES = Object.keys(LANGUAGE_NAMES) as CodeLanguage[];
@@ -75,6 +77,8 @@ export function CodePractice({
   const [problem, setProblem] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const [runs] = useState(runCounter);
+  // The session runs are saved to, started by the first run
+  const session = useRef<string | null>(null);
   const leaving = useRef(false);
   const resultRef = useRef<HTMLHeadingElement>(null);
   const editorRef = useRef<HTMLTextAreaElement>(null);
@@ -83,6 +87,7 @@ export function CodePractice({
   useEffect(() => {
     // A run for the exercise before this one isn't about this code
     runs.cancel();
+    session.current = null;
     setRunning(false);
     setResult(null);
     setProblem(null);
@@ -151,7 +156,24 @@ export function CodePractice({
     setRunning(true);
     setProblem(null);
     setResult(null);
+    if (!session.current) {
+      const started = await startPractice({
+        id: crypto.randomUUID(),
+        trackId,
+        chapterId,
+        exerciseId,
+        mode: "practice",
+      });
+      if (!runs.isLatest(current)) return;
+      if (!started.ok) {
+        setRunning(false);
+        setProblem(runProblem(started));
+        return;
+      }
+      session.current = started.value.id;
+    }
     const outcome = await runCode({
+      sessionId: session.current,
       trackId,
       chapterId,
       exerciseId,
@@ -165,6 +187,13 @@ export function CodePractice({
       // After the results render
       window.setTimeout(() => resultRef.current?.focus(), 0);
     } else {
+      // The next run starts a new session
+      if (
+        outcome.code === CODE_RUN_ERRORS.sessionFinished ||
+        outcome.code === CODE_RUN_ERRORS.noSession
+      ) {
+        session.current = null;
+      }
       setProblem(runProblem(outcome));
     }
   }
@@ -214,8 +243,8 @@ export function CodePractice({
           ))}
         </fieldset>
         <label htmlFor={`${id}-code`} className="text-small text-secondary">
-          Fill in the {LANGUAGE_NAMES[language]} below. It's saved in this
-          browser only.
+          Fill in the {LANGUAGE_NAMES[language]} below. Your draft stays in this
+          browser, and each test run is saved to your account.
         </label>
         <textarea
           id={`${id}-code`}

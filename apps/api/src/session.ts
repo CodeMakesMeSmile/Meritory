@@ -10,11 +10,12 @@ import {
   type SignedInUser,
   type SignInMethods,
 } from "@meritory/contracts";
-import type { RecallStore } from "@meritory/server";
+import type { PracticeStore, RecallStore } from "@meritory/server";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { toFetchHeaders } from "./auth-routes.ts";
 import { type CodeRunner, registerCodeRoutes } from "./code.ts";
 import { registerContentRoutes, type ServedContent } from "./content.ts";
+import { registerPracticeRoutes } from "./practice.ts";
 import { registerRecallRoutes } from "./recall.ts";
 
 export interface CurrentSession {
@@ -76,6 +77,7 @@ export interface SessionDependencies {
   webOrigin: string;
   content: ServedContent;
   recall: RecallStore;
+  practice: PracticeStore;
   /** Checks coding answers, unset until the runner is set up */
   codeRunner?: CodeRunner;
   /** The server's clock, which tests replace */
@@ -147,6 +149,15 @@ export async function registerSignedInRoutes(
       registerCodeRoutes(code, {
         runner: deps.codeRunner,
         chapters: deps.content.chapters,
+        practice: deps.practice,
+        now: deps.now ?? (() => new Date()),
+      }),
+    );
+    await scope.register((practice) =>
+      registerPracticeRoutes(practice, {
+        store: deps.practice,
+        chapters: deps.content.chapters,
+        now: deps.now ?? (() => new Date()),
       }),
     );
 

@@ -130,6 +130,7 @@ export default async function ExercisePage({ params, searchParams }: Props) {
             {rehearsing && minutes !== null ? (
               <Rehearsal
                 trackId={track.id}
+                chapterId={chapter.id}
                 exerciseId={exercise.id}
                 version={exercise.version}
                 minutes={minutes}
@@ -140,6 +141,7 @@ export default async function ExercisePage({ params, searchParams }: Props) {
             ) : (
               <DesignPractice
                 trackId={track.id}
+                chapterId={chapter.id}
                 exerciseId={exercise.id}
                 version={exercise.version}
                 rubric={rubric}

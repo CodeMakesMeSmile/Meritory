@@ -1,4 +1,8 @@
-import type { CodeLanguage, CodeRunResponse } from "@meritory/contracts";
+import type {
+  CodeLanguage,
+  CodeRunResponse,
+  CodeRunResult,
+} from "@meritory/contracts";
 import { readStored, writeStored } from "./device-storage";
 import type { Exercise } from "./practice";
 
@@ -144,6 +148,9 @@ export const CODE_RUN_ERRORS = {
   runnerFailed: "runner_failed",
   codeTooLarge: "code_too_large",
   runInProgress: "run_in_progress",
+  sessionFinished: "practice_finished",
+  runLimit: "practice_run_limit",
+  noSession: "not_found",
 } as const;
 
 /** One code for the rate limit, whether or not its answer carries one */
@@ -151,7 +158,7 @@ const TOO_MANY = "too_many";
 const RATE_LIMITED = "rate_limited";
 
 export type RunOutcome =
-  | { ok: true; result: CodeRunResponse }
+  | { ok: true; result: CodeRunResult }
   | { ok: false; reason: "signed_out" | "offline" | "failed"; code?: string };
 
 /** What to tell the learner when a run didn't come back */
@@ -171,6 +178,11 @@ export function runProblem(outcome: Exclude<RunOutcome, { ok: true }>): string {
       return "Your code is over 64 KB. Shorten it, then run it again.";
     case CODE_RUN_ERRORS.runInProgress:
       return "Another run of yours is still going. Wait for it to finish, then try again.";
+    case CODE_RUN_ERRORS.sessionFinished:
+    case CODE_RUN_ERRORS.noSession:
+      return "This practice session has ended. Run it again to start a new one.";
+    case CODE_RUN_ERRORS.runLimit:
+      return "This session has saved 100 runs, the most one session keeps.";
     case TOO_MANY:
       return "That's a lot of runs in one minute. Wait a moment, then try again.";
     default:
@@ -179,6 +191,7 @@ export function runProblem(outcome: Exclude<RunOutcome, { ok: true }>): string {
 }
 
 export async function runCode(body: {
+  sessionId: string;
   trackId: string;
   chapterId: string;
   exerciseId: string;
@@ -212,7 +225,7 @@ export async function runCode(body: {
     return { ok: false, reason: "failed", code };
   }
   try {
-    const data = (await res.json()) as CodeRunResponse | null;
+    const data = (await res.json()) as CodeRunResult | null;
     // summary() and the page read tests, so a body without them is a failed run
     if (Array.isArray(data?.tests)) return { ok: true, result: data };
   } catch {

@@ -46,6 +46,17 @@ export {
   type SmtpConfig,
 } from "./mail/mailer.ts";
 export {
+  createPracticeStore,
+  type FinishInput,
+  type NewPracticeSession,
+  type NewRun,
+  type PracticeLimits,
+  type PracticeStore,
+  type StoredPracticeSession,
+  type StoredPracticeSummary,
+  type StoredRun,
+} from "./practice/practice-store.ts";
+export {
   type CardKey,
   type ChapterCards,
   createRecallStore,

@@ -1,6 +1,7 @@
 "use client";
 
 import { type RefObject, useEffect, useId, useRef, useState } from "react";
+import { Alert } from "@/components/alert";
 import { Button } from "@/components/button";
 import { Markdown } from "@/components/markdown";
 import { shortDate } from "@/lib/activity";
@@ -13,6 +14,13 @@ import {
   wordCount,
 } from "@/lib/practice";
 import {
+  finishPractice,
+  listPractice,
+  lockPractice,
+  type PracticeOutcome,
+  startPractice,
+} from "@/lib/practice-api";
+import {
   type Debrief,
   debriefBar,
   debriefCriteria,
@@ -21,6 +29,7 @@ import {
   lockRun,
   minutesText,
   NO_REHEARSALS,
+  type PastRun,
   type Rehearsals,
   readRehearsals,
   recordResult,
@@ -43,6 +52,39 @@ const DEBRIEF_OPTIONS: { value: Debrief; label: string }[] = [
   { value: "froze", label: "I knew it but froze" },
 ];
 
+const DEADLINE_PASSED = "practice_deadline_passed";
+const FINISHED = "practice_finished";
+
+function savingProblem(
+  outcome: Exclude<PracticeOutcome<unknown>, { ok: true }>,
+) {
+  if (outcome.reason === "signed_out") {
+    return "You've been signed out. Sign in again, then try again. Your answer stays in this browser.";
+  }
+  if (outcome.reason === "offline") {
+    return "Meritory isn't reachable. Check your connection, then try again.";
+  }
+  return "Your rehearsal couldn't be saved. Try again.";
+}
+
+/** Finished rehearsals from the server, newest first */
+async function loadPast(trackId: string, exerciseId: string) {
+  const listed = await listPractice(trackId, exerciseId);
+  if (!listed.ok) return null;
+  return listed.value.finished.flatMap((s): PastRun[] =>
+    s.mode === "rehearsal" && s.total !== null && s.max !== null
+      ? [
+          {
+            startedAt: Date.parse(s.startedAt),
+            total: s.total,
+            max: s.max,
+            passed: s.passed,
+          },
+        ]
+      : [],
+  );
+}
+
 function focusSoon(ref: RefObject<HTMLElement | null>) {
   // After the next stage renders
   window.setTimeout(() => ref.current?.focus(), 0);
@@ -51,6 +93,7 @@ function focusSoon(ref: RefObject<HTMLElement | null>) {
 /** A timed run at the exercise, kept apart from everyday practice */
 export function Rehearsal({
   trackId,
+  chapterId,
   exerciseId,
   version,
   minutes,
@@ -59,6 +102,7 @@ export function Rehearsal({
   answer,
 }: {
   trackId: string;
+  chapterId: string;
   exerciseId: string;
   version: number;
   minutes: number;
@@ -70,6 +114,11 @@ export function Rehearsal({
   const [loaded, setLoaded] = useState(false);
   const [now, setNow] = useState(0);
   const [announcement, setAnnouncement] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  // The session whose answer the server has locked
+  const lockSaved = useRef<string | null>(null);
   // Seconds left at the last tick, null until a run is on this page
   const lastLeft = useRef<number | null>(null);
   const startRef = useRef<HTMLHeadingElement>(null);
@@ -78,9 +127,16 @@ export function Rehearsal({
   const resultRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
+    let live = true;
     setRehearsals(readRehearsals(trackId, exerciseId, version));
     setNow(Date.now());
     setLoaded(true);
+    void loadPast(trackId, exerciseId).then((past) => {
+      if (live && past) setRehearsals((s) => ({ ...s, past }));
+    });
+    return () => {
+      live = false;
+    };
   }, [trackId, exerciseId, version]);
 
   useEffect(() => {
@@ -90,6 +146,32 @@ export function Rehearsal({
   const run = rehearsals.current;
   const stage = stageOf(rehearsals, now);
   const running = stage === "running";
+
+  /** Sends the locked answer, which the server takes up to 30 seconds after the clock */
+  async function saveLock(locked: { sessionId: string; answer: string }) {
+    if (lockSaved.current === locked.sessionId) return true;
+    const saved = await lockPractice(locked.sessionId, locked.answer);
+    if (saved.ok || saved.code === FINISHED) {
+      lockSaved.current = locked.sessionId;
+      return true;
+    }
+    if (saved.code === DEADLINE_PASSED) {
+      lockSaved.current = locked.sessionId;
+      setNotice(
+        "The clock ran out before your answer reached Meritory, so it wasn't saved. Your scores still will be.",
+      );
+      return true;
+    }
+    return false;
+  }
+
+  // Sent as soon as the answer locks, since the server stops taking it 30 seconds after the clock
+  const lockedId =
+    run && run.lockedAt !== null && !run.scored ? run.sessionId : null;
+  useEffect(() => {
+    const current = rehearsals.current;
+    if (lockedId && current) void saveLock(current);
+  }, [lockedId]);
 
   useEffect(() => {
     if (!running) return;
@@ -115,13 +197,72 @@ export function Rehearsal({
     if (mark) setAnnouncement(`${minutesText(mark)} left.`);
   }, [loaded, run, now, minutes]);
 
-  function start() {
-    const at = Date.now();
-    setNow(at);
+  async function start() {
+    if (busy) return;
+    setBusy(true);
+    setProblem(null);
+    setNotice(null);
+    const started = await startPractice({
+      id: crypto.randomUUID(),
+      trackId,
+      chapterId,
+      exerciseId,
+      mode: "rehearsal",
+      minutes,
+    });
+    setBusy(false);
+    if (!started.ok) {
+      setProblem(savingProblem(started));
+      return;
+    }
+    const session = started.value;
+    setNow(Date.now());
     lastLeft.current = minutes * 60;
-    setRehearsals((s) => ({ ...s, current: startRun(minutes, at) }));
+    // An open rehearsal from another visit keeps its own clock
+    const fresh = startRun({
+      id: session.id,
+      startedAt: Date.parse(session.startedAt),
+      endsAt: Date.parse(session.endsAt ?? session.startedAt),
+    });
+    const current = session.lockedAt
+      ? {
+          ...fresh,
+          answer: session.answer ?? "",
+          lockedAt: Date.parse(session.lockedAt),
+        }
+      : fresh;
+    if (session.lockedAt) lockSaved.current = session.id;
+    setRehearsals((s) => ({ ...s, current }));
     setAnnouncement(`Rehearsal started. ${minutesText(minutes)} left.`);
     focusSoon(answerRef);
+  }
+
+  async function showResult() {
+    const current = rehearsals.current;
+    if (!current || busy) return;
+    setBusy(true);
+    setProblem(null);
+    const locked = await saveLock(current);
+    const finished = locked
+      ? await finishPractice(current.sessionId, { scores: current.scores })
+      : null;
+    setBusy(false);
+    if (!finished) {
+      setProblem(savingProblem({ ok: false, reason: "failed" }));
+      return;
+    }
+    if (!finished.ok && finished.code !== FINISHED) {
+      setProblem(savingProblem(finished));
+      return;
+    }
+    setRehearsals((s) =>
+      s.current
+        ? recordResult(s, scoreResult(rubric, requires, s.current.scores))
+        : s,
+    );
+    focusSoon(resultRef);
+    const past = await loadPast(trackId, exerciseId);
+    if (past) setRehearsals((s) => ({ ...s, past }));
   }
 
   function finish() {
@@ -148,7 +289,10 @@ export function Rehearsal({
         requires={requires}
         answer={answer}
         refs={{ startRef, answerRef, lockedRef, resultRef }}
-        onStart={start}
+        busy={busy}
+        problem={problem}
+        notice={notice}
+        onStart={() => void start()}
         onEdit={(text) => {
           const at = Date.now();
           setRehearsals((s) =>
@@ -169,20 +313,15 @@ export function Rehearsal({
               : s,
           )
         }
-        onShowResult={() => {
-          setRehearsals((s) =>
-            s.current
-              ? recordResult(s, scoreResult(rubric, requires, s.current.scores))
-              : s,
-          );
-          focusSoon(resultRef);
-        }}
+        onShowResult={() => void showResult()}
         onDebrief={(id, value) =>
           setRehearsals((s) => setDebrief(s, id, value))
         }
         onBack={() => {
           setRehearsals((s) => ({ ...s, current: null }));
           setAnnouncement("");
+          setNotice(null);
+          setProblem(null);
           focusSoon(startRef);
         }}
       />
@@ -198,6 +337,10 @@ interface StageProps {
   rubric: Rubric;
   requires: string[];
   answer: string;
+  /** Waiting on the server to start or save */
+  busy?: boolean;
+  problem?: string | null;
+  notice?: string | null;
   refs?: {
     startRef: RefObject<HTMLHeadingElement | null>;
     answerRef: RefObject<HTMLTextAreaElement | null>;
@@ -240,18 +383,19 @@ export function RehearsalStage(props: StageProps) {
             against the rubric and see the model answer.
           </p>
           <p className="text-small text-secondary">
-            Rehearsals are saved in this browser only, apart from your practice
-            answer.
+            Your answer and result are saved to your account.
           </p>
           <div className="flex justify-end">
             <Button
               type="button"
-              onClick={props.onStart}
+              waiting={props.busy}
+              onClick={() => !props.busy && props.onStart()}
               className="w-full sm:w-50"
             >
               Start rehearsal
             </Button>
           </div>
+          {props.problem && <Alert tone="danger">{props.problem}</Alert>}
         </section>
         <PastRehearsals rehearsals={rehearsals} now={now} />
       </div>
@@ -358,8 +502,8 @@ export function RehearsalStage(props: StageProps) {
           <div className="flex flex-col items-end gap-2">
             <Button
               type="button"
-              waiting={!allScored}
-              onClick={() => allScored && props.onShowResult()}
+              waiting={!allScored || props.busy}
+              onClick={() => allScored && !props.busy && props.onShowResult()}
               className="w-full sm:w-50"
             >
               Show my result
@@ -370,7 +514,12 @@ export function RehearsalStage(props: StageProps) {
               </p>
             )}
           </div>
+          {props.problem && <Alert tone="danger">{props.problem}</Alert>}
         </section>
+      )}
+
+      {props.notice && stage !== "running" && (
+        <Alert tone="info">{props.notice}</Alert>
       )}
 
       {stage === "done" && <Debriefing {...props} />}
@@ -532,7 +681,11 @@ function PastRehearsals({
                   {past.total} of {past.max}
                 </td>
                 <td className="h-control">
-                  {past.passed ? "Pass" : "Not a pass yet"}
+                  {past.passed === null
+                    ? "Rubric changed since"
+                    : past.passed
+                      ? "Pass"
+                      : "Not a pass yet"}
                 </td>
               </tr>
             ))}

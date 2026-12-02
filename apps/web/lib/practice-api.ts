@@ -1,0 +1,70 @@
+import type {
+  FinishPracticeBody,
+  PracticeListResponse,
+  PracticeSession,
+  StartPracticeBody,
+} from "@meritory/contracts";
+
+export type PracticeOutcome<T> =
+  | { ok: true; value: T }
+  | { ok: false; reason: "signed_out" | "offline" | "failed"; code?: string };
+
+async function send<T>(
+  path: string,
+  init: { method: "GET" | "POST"; body?: unknown },
+): Promise<PracticeOutcome<T>> {
+  let res: Response;
+  try {
+    res = await fetch(`/api/v1/practice/${path}`, {
+      method: init.method,
+      cache: "no-store",
+      headers:
+        init.body === undefined
+          ? undefined
+          : { "content-type": "application/json" },
+      body: init.body === undefined ? undefined : JSON.stringify(init.body),
+    });
+  } catch {
+    return { ok: false, reason: "offline" };
+  }
+  if (res.status === 401) return { ok: false, reason: "signed_out" };
+  let data: unknown = null;
+  try {
+    data = await res.json();
+  } catch {
+    // A body that isn't JSON counts as a failed request
+  }
+  if (!res.ok || data === null) {
+    const code = (data as { code?: unknown } | null)?.code;
+    return {
+      ok: false,
+      reason: "failed",
+      code: typeof code === "string" ? code : undefined,
+    };
+  }
+  return { ok: true, value: data as T };
+}
+
+/** Starts a session, or gets back the open one for this exercise and mode */
+export function startPractice(body: StartPracticeBody) {
+  return send<PracticeSession>("sessions", { method: "POST", body });
+}
+
+export function listPractice(trackId: string, exerciseId: string) {
+  const query = new URLSearchParams({ trackId, exerciseId });
+  return send<PracticeListResponse>(`sessions?${query}`, { method: "GET" });
+}
+
+export function lockPractice(id: string, answer: string) {
+  return send<PracticeSession>(`sessions/${encodeURIComponent(id)}/lock`, {
+    method: "POST",
+    body: { answer },
+  });
+}
+
+export function finishPractice(id: string, body: FinishPracticeBody) {
+  return send<PracticeSession>(`sessions/${encodeURIComponent(id)}/finish`, {
+    method: "POST",
+    body,
+  });
+}

@@ -90,6 +90,7 @@ describe("summary", () => {
 describe("runCode", () => {
   afterEach(() => vi.unstubAllGlobals());
   const body = {
+    sessionId: "6eb9b581-dd5d-4009-9975-04eccd55e61a",
     trackId: "dsa",
     chapterId: "c",
     exerciseId: "e",
@@ -150,6 +151,12 @@ describe("runCode", () => {
     expect(runProblem((await runCode(body)) as never)).toBe(
       "Another run of yours is still going. Wait for it to finish, then try again.",
     );
+    answer(409, { code: "practice_finished" });
+    expect(runProblem((await runCode(body)) as never)).toContain(
+      "start a new one",
+    );
+    answer(409, { code: "practice_run_limit" });
+    expect(runProblem((await runCode(body)) as never)).toContain("100 runs");
   });
 
   it("reads the API's own rate limit code as too many runs", async () => {

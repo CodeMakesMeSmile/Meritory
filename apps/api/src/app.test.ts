@@ -147,6 +147,7 @@ async function start(
     accountDeletion,
     content: content ?? (await builtContent()),
     recall: NO_RECALL,
+    practice: NO_RECALL as never,
   });
   return app;
 }

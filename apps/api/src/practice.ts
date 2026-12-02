@@ -1,0 +1,348 @@
+import rateLimit from "@fastify/rate-limit";
+import { scoreResult, selfCriteria } from "@meritory/content/score";
+import {
+  type ErrorResponse,
+  FinishPracticeBody,
+  LockPracticeBody,
+  PRACTICE_ERRORS,
+  PracticeListQuery,
+  PracticeListResponse,
+  PracticeParams,
+  PracticeSession,
+  StartPracticeBody,
+} from "@meritory/contracts";
+import type {
+  PracticeStore,
+  StoredPracticeSession,
+  StoredRun,
+} from "@meritory/server";
+import type { FastifyInstance, FastifyReply } from "fastify";
+import type { ServedChapter, ServedExercise } from "./content.ts";
+import type { CurrentSession } from "./session.ts";
+
+export interface PracticeDependencies {
+  store: PracticeStore;
+  chapters: ServedChapter[];
+  /** The server's clock, which tests replace */
+  now: () => Date;
+}
+
+/** Requests each user may make in a minute */
+export const PRACTICE_LIMITS = { starts: 20, reads: 60, changes: 20 } as const;
+
+/** An answer of 20,000 characters can take up to 80 KB as UTF-8 */
+const ANSWER_BODY_LIMIT = 96 * 1024;
+
+const NOT_FOUND: ErrorResponse = {
+  code: "not_found",
+  message: "That practice session doesn't exist.",
+};
+
+const FINISHED: ErrorResponse = {
+  code: PRACTICE_ERRORS.finished,
+  message: "This session is finished, so it can't change. Start a new one.",
+};
+
+function refuse(reply: FastifyReply, status: number, body: ErrorResponse) {
+  return reply.code(status).send(body);
+}
+
+const iso = (date: Date | null) => (date ? date.toISOString() : null);
+
+export function runJson(run: StoredRun) {
+  return { ...run, ranAt: run.ranAt.toISOString() };
+}
+
+function sessionJson(session: StoredPracticeSession): PracticeSession {
+  return {
+    id: session.id,
+    trackId: session.trackId,
+    chapterId: session.chapterId,
+    exerciseId: session.exerciseId,
+    exerciseVersion: session.exerciseVersion,
+    rubricVersion: session.rubricVersion,
+    mode: session.mode,
+    startedAt: session.startedAt.toISOString(),
+    endsAt: iso(session.endsAt),
+    lockedAt: iso(session.lockedAt),
+    finishedAt: iso(session.finishedAt),
+    answer: session.answer,
+    scores: session.scores,
+    total: session.total,
+    max: session.max,
+    passed: session.passed,
+    cause: session.cause,
+    lesson: session.lesson,
+    lookedUp: session.lookedUp,
+    explained: session.explained,
+    runs: session.runs.map(runJson),
+  };
+}
+
+export function findExercise(
+  chapters: ServedChapter[],
+  key: { trackId: string; chapterId: string; exerciseId: string },
+): ServedExercise | undefined {
+  return chapters
+    .find((c) => c.trackId === key.trackId && c.chapterId === key.chapterId)
+    ?.exercises?.find((e) => e.id === key.exerciseId);
+}
+
+/**
+ * The result from the rubric the session started on. When the rubric has
+ * changed since, the server no longer has it, so the scores are kept as given
+ * and there's no pass mark.
+ */
+function resultOf(
+  exercise: ServedExercise | undefined,
+  session: StoredPracticeSession,
+  scores: Record<string, number>,
+) {
+  if (exercise && exercise.rubric.version === session.rubricVersion) {
+    const ids = selfCriteria(exercise.rubric).map((c) => c.id);
+    const given = Object.keys(scores);
+    if (given.length !== ids.length || !ids.every((id) => given.includes(id))) {
+      return null;
+    }
+    const result = scoreResult(exercise.rubric, exercise.requires, scores);
+    return { total: result.total, max: result.max, passed: result.passed };
+  }
+  const levels = Object.values(scores);
+  return {
+    total: levels.reduce((sum, level) => sum + level, 0),
+    max: levels.length * 4,
+    passed: null,
+  };
+}
+
+const perMinute = (max: number, groupId: string) => ({
+  rateLimit: { max, timeWindow: "1 minute", groupId },
+});
+
+export async function registerPracticeRoutes(
+  scope: FastifyInstance,
+  deps: PracticeDependencies,
+) {
+  await scope.register(rateLimit, {
+    global: false,
+    // After the session check, so each user has their own count
+    hook: "preHandler",
+    keyGenerator: (request) => request.user?.id ?? request.ip,
+    errorResponseBuilder: (_request, context) => ({
+      statusCode: 429,
+      message: `Too many requests. Try again in ${context.after}.`,
+    }),
+  });
+
+  scope.post<{ Body: StartPracticeBody }>(
+    "/practice/sessions",
+    {
+      bodyLimit: 1024,
+      schema: {
+        summary:
+          "Start a practice session, or get back the open one for this exercise",
+        tags: ["practice"],
+        body: StartPracticeBody,
+        response: { 200: PracticeSession, 201: PracticeSession },
+      },
+      config: perMinute(PRACTICE_LIMITS.starts, "practice-starts"),
+    },
+    async (request, reply) => {
+      const { user } = request.current as CurrentSession;
+      const { id, trackId, chapterId, exerciseId, mode, minutes } =
+        request.body;
+      const exercise = findExercise(deps.chapters, request.body);
+      if (!exercise) {
+        return refuse(reply, 404, {
+          code: "not_found",
+          message: "That exercise doesn't exist.",
+        });
+      }
+      const timed = mode === "rehearsal";
+      if (
+        timed !== (minutes !== undefined) ||
+        (timed && exercise.kind !== "design")
+      ) {
+        return refuse(reply, 400, {
+          code: "validation_failed",
+          message: timed
+            ? "A rehearsal needs a design exercise and its minutes."
+            : "Only a rehearsal has minutes.",
+        });
+      }
+      const now = deps.now();
+      const result = await deps.store.start({
+        id,
+        userId: user.id,
+        trackId,
+        chapterId,
+        exerciseId,
+        exerciseVersion: exercise.version,
+        kind: exercise.kind,
+        rubricId: exercise.rubric.id,
+        rubricVersion: exercise.rubric.version,
+        mode,
+        startedAt: now,
+        endsAt: timed
+          ? new Date(now.getTime() + (minutes ?? 0) * 60_000)
+          : null,
+      });
+      if (result.kind === "id_reused") {
+        return refuse(reply, 409, {
+          code: PRACTICE_ERRORS.idReused,
+          message: "That session id is taken. Start again with a new one.",
+        });
+      }
+      return reply
+        .code(result.kind === "started" ? 201 : 200)
+        .send(sessionJson(result.session));
+    },
+  );
+
+  scope.get<{ Querystring: PracticeListQuery }>(
+    "/practice/sessions",
+    {
+      schema: {
+        summary: "An exercise's open sessions and its finished ones",
+        tags: ["practice"],
+        querystring: PracticeListQuery,
+        response: { 200: PracticeListResponse },
+      },
+      config: perMinute(PRACTICE_LIMITS.reads, "practice-reads"),
+    },
+    async (request) => {
+      const { user } = request.current as CurrentSession;
+      const { trackId, exerciseId } = request.query;
+      const listed = await deps.store.list(user.id, trackId, exerciseId);
+      return {
+        open: listed.open.map(sessionJson),
+        finished: listed.finished.map((s) => ({
+          ...s,
+          startedAt: s.startedAt.toISOString(),
+          finishedAt: s.finishedAt.toISOString(),
+        })),
+      };
+    },
+  );
+
+  scope.get<{ Params: PracticeParams }>(
+    "/practice/sessions/:id",
+    {
+      schema: {
+        summary: "One practice session with its scores and runs",
+        tags: ["practice"],
+        params: PracticeParams,
+        response: { 200: PracticeSession },
+      },
+      config: perMinute(PRACTICE_LIMITS.reads, "practice-reads"),
+    },
+    async (request, reply) => {
+      const { user } = request.current as CurrentSession;
+      const session = await deps.store.session(user.id, request.params.id);
+      if (!session) return refuse(reply, 404, NOT_FOUND);
+      return sessionJson(session);
+    },
+  );
+
+  scope.post<{ Params: PracticeParams; Body: LockPracticeBody }>(
+    "/practice/sessions/:id/lock",
+    {
+      bodyLimit: ANSWER_BODY_LIMIT,
+      schema: {
+        summary: "Lock a rehearsal answer at the end of the clock",
+        tags: ["practice"],
+        params: PracticeParams,
+        body: LockPracticeBody,
+        response: { 200: PracticeSession },
+      },
+      config: perMinute(PRACTICE_LIMITS.changes, "practice-changes"),
+    },
+    async (request, reply) => {
+      const { user } = request.current as CurrentSession;
+      const result = await deps.store.lock(
+        user.id,
+        request.params.id,
+        request.body.answer,
+        deps.now(),
+      );
+      switch (result.kind) {
+        case "locked":
+          return sessionJson(result.session);
+        case "too_late":
+          return refuse(reply, 409, {
+            code: PRACTICE_ERRORS.deadlinePassed,
+            message:
+              "The clock ran out before your answer reached us, so it wasn't saved.",
+          });
+        case "not_rehearsal":
+          return refuse(reply, 409, {
+            code: PRACTICE_ERRORS.notRehearsal,
+            message: "Only a rehearsal locks its answer.",
+          });
+        case "already_finished":
+          return refuse(reply, 409, FINISHED);
+        default:
+          return refuse(reply, 404, NOT_FOUND);
+      }
+    },
+  );
+
+  scope.post<{ Params: PracticeParams; Body: FinishPracticeBody }>(
+    "/practice/sessions/:id/finish",
+    {
+      bodyLimit: ANSWER_BODY_LIMIT,
+      schema: {
+        summary:
+          "Save the scores and debrief. A finished session can't change.",
+        tags: ["practice"],
+        params: PracticeParams,
+        body: FinishPracticeBody,
+        response: { 200: PracticeSession },
+      },
+      config: perMinute(PRACTICE_LIMITS.changes, "practice-changes"),
+    },
+    async (request, reply) => {
+      const { user } = request.current as CurrentSession;
+      const session = await deps.store.session(user.id, request.params.id);
+      if (!session) return refuse(reply, 404, NOT_FOUND);
+      if (session.finishedAt) return refuse(reply, 409, FINISHED);
+      const body = request.body;
+      if (body.answer !== undefined && session.mode === "rehearsal") {
+        return refuse(reply, 400, {
+          code: "validation_failed",
+          message: "A rehearsal sends its answer when it locks.",
+        });
+      }
+      const result = resultOf(
+        findExercise(deps.chapters, session),
+        session,
+        body.scores,
+      );
+      if (!result) {
+        return refuse(reply, 400, {
+          code: PRACTICE_ERRORS.scoresDontMatch,
+          message: "Score every criterion you score yourself, and only those.",
+        });
+      }
+      const finished = await deps.store.finish(
+        user.id,
+        session.id,
+        { ...body, ...result },
+        deps.now(),
+      );
+      switch (finished.kind) {
+        case "finished":
+          return sessionJson(finished.session);
+        case "not_locked":
+          return refuse(reply, 409, {
+            code: PRACTICE_ERRORS.notLocked,
+            message: "Lock the rehearsal answer before you finish.",
+          });
+        case "already_finished":
+          return refuse(reply, 409, FINISHED);
+        default:
+          return refuse(reply, 404, NOT_FOUND);
+      }
+    },
+  );
+}

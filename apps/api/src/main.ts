@@ -1,4 +1,9 @@
-import { API_PREFIX } from "@meritory/contracts";
+import {
+  API_PREFIX,
+  DEADLINE_GRACE_MS,
+  LISTED_SESSIONS,
+  MAX_RUNS,
+} from "@meritory/contracts";
 import {
   createAccountDeletion,
   createAccountSessions,
@@ -6,6 +11,7 @@ import {
   createBoss,
   createBreachCheck,
   createDatabase,
+  createPracticeStore,
   createQueuedMailer,
   createRecallStore,
   createSessionLookup,
@@ -78,6 +84,11 @@ const app = await buildApp(
     currentSession: createSessionLookup(auth),
     content,
     recall: createRecallStore(database.db),
+    practice: createPracticeStore(database.db, {
+      maxRuns: MAX_RUNS,
+      deadlineGraceMs: DEADLINE_GRACE_MS,
+      listed: LISTED_SESSIONS,
+    }),
     codeRunner: config.runner && createCodeRunner(config.runner),
   },
   { logger: loggerOptions(config.logLevel) },
