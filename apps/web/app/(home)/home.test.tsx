@@ -8,6 +8,7 @@ const api = vi.hoisted(() => ({
   content: null as unknown,
   due: null as unknown,
   interview: null as unknown,
+  hours: null as unknown,
 }));
 
 vi.mock("next/navigation", () => ({
@@ -25,6 +26,10 @@ vi.mock("@/lib/server-api", () => ({
   getInterviewDate: async () => {
     if (api.interview === "down") throw new Error("GET failed");
     return api.interview;
+  },
+  getWeekHours: async () => {
+    if (api.hours === "down") throw new Error("GET /v1/hours/week failed");
+    return api.hours;
   },
 }));
 
@@ -96,9 +101,16 @@ async function home() {
   return (await new Response(prelude).text()).replaceAll("<!-- -->", "");
 }
 
+const hours = (practiceSeconds: number, recallSeconds: number) => ({
+  weekStart: "2026-11-30T09:00:00.000Z",
+  practiceSeconds,
+  recallSeconds,
+});
+
 beforeEach(() => {
   api.content = content();
   api.interview = null;
+  api.hours = hours(0, 0);
 });
 
 describe("Home", () => {
@@ -304,5 +316,40 @@ describe("Reviews cap", () => {
       "That&#x27;s your 150 reviews for today. 23 more are waiting, and they&#x27;ll come first tomorrow.",
     );
     expect(html).not.toContain("Start recall");
+  });
+
+  describe("This week", () => {
+    const text = (html: string) =>
+      html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+
+    it("shows the hours since Monday, split into practice and recall", async () => {
+      api.due = due({ chapters: [counts("arrays", 3, 7, 2)] });
+      api.hours = hours(250 * 60 + 30, 150 * 60);
+      const words = text(await home());
+      expect(words).toContain(
+        "This week 6 h 40 min Practice 4 h 10 min Recall 2 h 30 min Since Monday.",
+      );
+      expect(words.indexOf("Next up")).toBeLessThan(words.indexOf("This week"));
+    });
+
+    it("says when there's no time yet this week", async () => {
+      api.due = due({ chapters: [counts("arrays", 3, 7, 2)] });
+      api.hours = hours(59, 0);
+      const words = text(await home());
+      expect(words).toContain(
+        "This week No practice or recall yet this week. Since Monday.",
+      );
+    });
+
+    it("says when the hours didn't load, and keeps the rest of the page", async () => {
+      api.due = due({ chapters: [counts("arrays", 3, 7, 2)] });
+      api.hours = "down";
+      const words = text(await home());
+      expect(words).toContain(
+        "This week This week&#x27;s hours didn&#x27;t load. Reload to try again.",
+      );
+      expect(words).not.toContain("Since Monday");
+      expect(words).toContain("Start recall");
+    });
   });
 });
