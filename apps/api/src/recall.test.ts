@@ -68,6 +68,7 @@ async function start(options: {
     accountDeletion: UNREACHABLE as never,
     content: options.content ?? (await builtContent()),
     recall: options.recall,
+    practice: UNREACHABLE as never,
     now: options.now,
   });
   return app;

@@ -13,12 +13,27 @@ export interface ServedCoding {
   cases: unknown[];
 }
 
+/** What a practice session fixes when it starts, and the rubric its scores are checked against */
+export interface ServedExercise {
+  id: string;
+  kind: "coding" | "design";
+  version: number;
+  requires: string[];
+  rubric: {
+    id: string;
+    version: number;
+    criteria: { id: string; name: string; scoredBy: string }[];
+    pass: { total: number; lowest: number };
+  };
+}
+
 /** A chapter's cards, which recall needs to start and check reviews */
 export interface ServedChapter {
   trackId: string;
   chapterId: string;
   cards: { id: string; version: number }[];
   coding?: ServedCoding[];
+  exercises?: ServedExercise[];
 }
 
 /** The built bundle, kept as the exact text that's sent */
@@ -50,6 +65,28 @@ export function indexContent(bundle: Pick<Bundle, "tracks">): ServedChapter[] {
             ]
           : [],
       ),
+      exercises: chapter.exercises.flatMap((exercise) => {
+        const rubric = track.rubrics.find((r) => r.id === exercise.rubric);
+        if (!rubric) return [];
+        return [
+          {
+            id: exercise.id,
+            kind: exercise.kind,
+            version: exercise.version,
+            requires: exercise.requires ?? [],
+            rubric: {
+              id: rubric.id,
+              version: rubric.version,
+              criteria: rubric.criteria.map(({ id, name, scoredBy }) => ({
+                id,
+                name,
+                scoredBy,
+              })),
+              pass: rubric.pass,
+            },
+          },
+        ];
+      }),
     })),
   );
 }

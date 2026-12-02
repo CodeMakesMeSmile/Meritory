@@ -14,6 +14,7 @@ import {
   smallint,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 
@@ -266,6 +267,134 @@ export const learnerSettings = pgTable(
     check(
       "learner_settings_code_language",
       sql`${table.codeLanguage} in ('typescript', 'python')`,
+    ),
+  ],
+);
+
+// One sitting with a coding or design exercise, which fixes the content versions it started on
+export const practiceSessions = pgTable(
+  "practice_sessions",
+  {
+    // Made by the app, so a retried start makes one session
+    id: uuid("id").primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    trackId: text("track_id").notNull(),
+    chapterId: text("chapter_id").notNull(),
+    exerciseId: text("exercise_id").notNull(),
+    exerciseVersion: integer("exercise_version").notNull(),
+    kind: text("kind").notNull(),
+    rubricId: text("rubric_id").notNull(),
+    rubricVersion: integer("rubric_version").notNull(),
+    mode: text("mode").notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    // The rehearsal deadline, empty for untimed practice
+    endsAt: timestamp("ends_at", { withTimezone: true }),
+    lockedAt: timestamp("locked_at", { withTimezone: true }),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    // Time with the page in use, set by the hours count
+    activeSeconds: integer("active_seconds"),
+    // The answer that was scored, for design exercises
+    answer: text("answer"),
+    // The self-scored criteria from the rubric, worked out when the session finishes
+    total: smallint("total"),
+    max: smallint("max"),
+    passed: boolean("passed"),
+    cause: text("cause"),
+    lesson: text("lesson"),
+    lookedUp: boolean("looked_up"),
+    explained: boolean("explained"),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    index("practice_sessions_exercise_idx").on(
+      table.userId,
+      table.trackId,
+      table.exerciseId,
+      table.startedAt,
+    ),
+    // One open session for each exercise and mode, which the page resumes
+    uniqueIndex("practice_sessions_open_idx")
+      .on(table.userId, table.trackId, table.exerciseId, table.mode)
+      .where(sql`${table.finishedAt} is null`),
+    check("practice_sessions_kind", sql`${table.kind} in ('coding', 'design')`),
+    check(
+      "practice_sessions_mode",
+      sql`${table.mode} in ('practice', 'rehearsal')`,
+    ),
+    check(
+      "practice_sessions_deadline",
+      sql`(${table.mode} = 'rehearsal') = (${table.endsAt} is not null)`,
+    ),
+    check(
+      "practice_sessions_active",
+      sql`${table.activeSeconds} between 0 and 86400`,
+    ),
+    check(
+      "practice_sessions_answer",
+      sql`char_length(${table.answer}) <= 20000`,
+    ),
+    check(
+      "practice_sessions_cause",
+      sql`${table.cause} in ('unknown-approach', 'wrong-invariant', 'code-bug', 'missed-edge-case', 'unsure-language', 'cant-explain', 'out-of-time', 'froze')`,
+    ),
+    check("practice_sessions_lesson", sql`char_length(${table.lesson}) <= 200`),
+  ],
+);
+
+// The learner's level for each self-scored criterion
+export const practiceScores = pgTable(
+  "practice_scores",
+  {
+    sessionId: uuid("session_id")
+      .notNull()
+      .references(() => practiceSessions.id, { onDelete: "cascade" }),
+    criterionId: text("criterion_id").notNull(),
+    level: smallint("level").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.sessionId, table.criterionId] }),
+    check("practice_scores_level", sql`${table.level} between 1 and 4`),
+  ],
+);
+
+// Every checked run, with the code that was checked
+export const practiceRuns = pgTable(
+  "practice_runs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    sessionId: uuid("session_id")
+      .notNull()
+      .references(() => practiceSessions.id, { onDelete: "cascade" }),
+    language: text("language").notNull(),
+    status: text("status").notNull(),
+    passed: smallint("passed").notNull(),
+    total: smallint("total").notNull(),
+    // Each test's name and status, without the runner's messages
+    tests: jsonb("tests")
+      .$type<{ name: string; status: "pass" | "fail" | "error" }[]>()
+      .notNull(),
+    code: text("code").notNull(),
+    durationMs: integer("duration_ms").notNull(),
+    ranAt: timestamp("ran_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("practice_runs_session_idx").on(table.sessionId, table.ranAt),
+    check(
+      "practice_runs_language",
+      sql`${table.language} in ('typescript', 'python')`,
+    ),
+    check(
+      "practice_runs_status",
+      sql`${table.status} in ('pass', 'fail', 'error')`,
+    ),
+    check("practice_runs_code", sql`octet_length(${table.code}) <= 65536`),
+    check(
+      "practice_runs_counts",
+      sql`${table.passed} between 0 and ${table.total}`,
     ),
   ],
 );

@@ -9,6 +9,7 @@
     ".": "./src/index.ts",
     "./levels": "./src/levels.ts",
     "./markdown": "./src/markdown.ts",
+    "./score": "./src/score.ts",
     "./node": "./src/node.ts"
   },
   "scripts": {

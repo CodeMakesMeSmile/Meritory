@@ -1,4 +1,10 @@
 import { LEVELS, REQUIRED_LEVEL } from "@meritory/content/levels";
+import {
+  type Result,
+  type Scores,
+  scoreResult,
+  selfCriteria,
+} from "@meritory/content/score";
 import { type Chapter, chapterPath, type Track } from "./content";
 import { readStored, writeStored } from "./device-storage";
 
@@ -6,7 +12,14 @@ export type Rubric = Track["rubrics"][number];
 export type Exercise = Chapter["exercises"][number];
 export type DesignExercise = Extract<Exercise, { kind: "design" }>;
 
-export { LEVELS, REQUIRED_LEVEL };
+export {
+  LEVELS,
+  REQUIRED_LEVEL,
+  type Result,
+  type Scores,
+  scoreResult,
+  selfCriteria,
+};
 
 export function exercisePath(
   trackId: string,
@@ -50,50 +63,6 @@ export function practiceOrder(exercises: readonly Exercise[]): Exercise[] {
     }
   }
   return order;
-}
-
-/** Self-scored criteria only, since tests score the rest */
-export function selfCriteria(rubric: Rubric) {
-  return rubric.criteria.filter((criterion) => criterion.scoredBy === "self");
-}
-
-export type Scores = Record<string, number>;
-
-export interface Result {
-  total: number;
-  max: number;
-  passed: boolean;
-  /** Criteria under the rubric's lowest level, or required ones under 3 */
-  short: { id: string; name: string; needs: number }[];
-  /** True when the total alone is under the pass mark */
-  totalShort: boolean;
-}
-
-/** Applies the rubric's pass rule and the exercise's required criteria */
-export function scoreResult(
-  rubric: Rubric,
-  requires: readonly string[],
-  scores: Scores,
-): Result {
-  const criteria = selfCriteria(rubric);
-  const total = criteria.reduce((sum, c) => sum + (scores[c.id] ?? 0), 0);
-  const short = criteria.flatMap((criterion) => {
-    const score = scores[criterion.id] ?? 0;
-    const needs = requires.includes(criterion.id)
-      ? Math.max(REQUIRED_LEVEL, rubric.pass.lowest)
-      : rubric.pass.lowest;
-    return score < needs
-      ? [{ id: criterion.id, name: criterion.name, needs }]
-      : [];
-  });
-  const totalShort = total < rubric.pass.total;
-  return {
-    total,
-    max: criteria.length * LEVELS,
-    passed: !totalShort && short.length === 0,
-    short,
-    totalShort,
-  };
 }
 
 export interface Draft {

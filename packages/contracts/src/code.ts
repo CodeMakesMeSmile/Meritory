@@ -12,8 +12,12 @@ export const MAX_CODE_BYTES = 65536;
 
 const Id = Type.String({ pattern: "^[a-z0-9]+(-[a-z0-9]+)*$", maxLength: 80 });
 
+const UUID = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$";
+
 export const CodeRunBody = Type.Object(
   {
+    /** The practice session the run is saved to */
+    sessionId: Type.String({ pattern: UUID }),
     trackId: Id,
     chapterId: Id,
     exerciseId: Id,
