@@ -153,7 +153,7 @@ describe("Debrief", () => {
       "Bug in the code",
       "Knew it but froze",
     ]) {
-      expect(words).toContain(cause.replace("'", "&#x27;"));
+      expect(words).toContain(cause.replaceAll("'", "&#x27;"));
     }
   });
 
