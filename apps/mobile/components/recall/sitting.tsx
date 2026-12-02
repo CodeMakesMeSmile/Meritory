@@ -24,8 +24,9 @@ import {
   useRef,
   useState,
 } from "react";
-import { AccessibilityInfo, StyleSheet, View } from "react-native";
+import { AccessibilityInfo, AppState, StyleSheet, View } from "react-native";
 import { recallApi } from "../../lib/api";
+import { clockMs, moveClock, startClock } from "../../lib/card-clock";
 import { useTheme } from "../../lib/theme";
 import { AppText } from "../app-text";
 import { Button } from "../button";
@@ -157,11 +158,23 @@ export function Sitting({
   const [saved, setSaved] = useState<SavedRating[]>([]);
   const [missedOnce, setMissedOnce] = useState(false);
   const [line, setLine] = useState<UndoLine | null>(null);
-  const cardStart = useRef(Date.now());
+  // Time on the card with the app in front
+  const cardClock = useRef(startClock(Date.now(), false));
   // Set before the first await, so a second tap in the same frame waits too
   const inFlight = useRef(false);
   // Ratings sent by I don't know, which can be undone on any card type
   const dontKnowIds = useRef(new Set<string>());
+
+  useEffect(() => {
+    const moved = AppState.addEventListener("change", (state) => {
+      cardClock.current = moveClock(
+        cardClock.current,
+        Date.now(),
+        state !== "active",
+      );
+    });
+    return () => moved.remove();
+  }, []);
 
   const item = items[index];
   const total = items.length;
@@ -196,7 +209,10 @@ export function Sitting({
         setLine(null);
         if (advance) {
           setIndex((at) => at + 1);
-          cardStart.current = Date.now();
+          cardClock.current = startClock(
+            Date.now(),
+            AppState.currentState !== "active",
+          );
         }
         return;
       }
@@ -224,7 +240,10 @@ export function Sitting({
       );
       if (advance) {
         setIndex((at) => at + 1);
-        cardStart.current = Date.now();
+        cardClock.current = startClock(
+          Date.now(),
+          AppState.currentState !== "active",
+        );
       }
     },
     [items, onSignedOut],
@@ -237,7 +256,7 @@ export function Sitting({
           card: item.session,
           rating,
           answeredAt: new Date(),
-          durationMs: Date.now() - cardStart.current,
+          durationMs: clockMs(cardClock.current, Date.now()),
         }
       : null;
 
@@ -285,7 +304,10 @@ export function Sitting({
   function nextCard() {
     setChecked(null);
     setIndex((at) => at + 1);
-    cardStart.current = Date.now();
+    cardClock.current = startClock(
+      Date.now(),
+      AppState.currentState !== "active",
+    );
   }
 
   // Moves on from a rating the API turned down for good, leaving the card as it was
@@ -309,7 +331,10 @@ export function Sitting({
       setLine(null);
       setChecked(null);
       setIndex(line.at);
-      cardStart.current = Date.now();
+      cardClock.current = startClock(
+        Date.now(),
+        AppState.currentState !== "active",
+      );
       announce("Rating undone.");
       return;
     }

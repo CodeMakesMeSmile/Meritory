@@ -258,3 +258,63 @@ export function useActiveTime(trackId: string, exerciseId: string, mode: Mode) {
     [trackId, exerciseId, mode],
   );
 }
+
+interface Clock {
+  time: ActiveTime;
+  since: number;
+  lastInput: number;
+}
+
+function stepClock(clock: Clock, now: number) {
+  clock.time = tick(
+    clock.time,
+    clock.since,
+    now,
+    clock.lastInput,
+    document.visibilityState === "visible",
+  );
+  clock.since = now;
+}
+
+/** A stopwatch for one recall card, running by the same rule as practice time */
+export function useActiveClock() {
+  const clock = useRef<Clock>({ time: NO_TIME, since: 0, lastInput: 0 });
+
+  useEffect(() => {
+    const now = Date.now();
+    clock.current = { time: NO_TIME, since: now, lastInput: now };
+    const step = () => stepClock(clock.current, Date.now());
+    const used = () => {
+      step();
+      clock.current.lastInput = Date.now();
+    };
+    const timer = window.setInterval(step, 1000);
+    for (const name of ["keydown", "pointerdown", "input"] as const) {
+      document.addEventListener(name, used, { capture: true });
+    }
+    document.addEventListener("visibilitychange", step);
+    return () => {
+      window.clearInterval(timer);
+      for (const name of ["keydown", "pointerdown", "input"] as const) {
+        document.removeEventListener(name, used, { capture: true });
+      }
+      document.removeEventListener("visibilitychange", step);
+    };
+  }, []);
+
+  return useMemo(
+    () => ({
+      /** Starts from 0 as a card shows, which counts as use */
+      restart: () => {
+        const now = Date.now();
+        clock.current = { time: NO_TIME, since: now, lastInput: now };
+      },
+      /** Milliseconds in use on this card so far */
+      elapsed: () => {
+        stepClock(clock.current, Date.now());
+        return clock.current.time.ms;
+      },
+    }),
+    [],
+  );
+}
