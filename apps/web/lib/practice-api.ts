@@ -2,6 +2,8 @@ import type {
   FinishPracticeBody,
   PracticeListResponse,
   PracticeSession,
+  PracticeTimeBody,
+  PracticeTimeResponse,
   StartPracticeBody,
 } from "@meritory/contracts";
 
@@ -11,7 +13,7 @@ export type PracticeOutcome<T> =
 
 async function send<T>(
   path: string,
-  init: { method: "GET" | "POST"; body?: unknown },
+  init: { method: "GET" | "POST"; body?: unknown; keepalive?: boolean },
 ): Promise<PracticeOutcome<T>> {
   let res: Response;
   try {
@@ -23,6 +25,7 @@ async function send<T>(
           ? undefined
           : { "content-type": "application/json" },
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
+      keepalive: init.keepalive,
     });
   } catch {
     return { ok: false, reason: "offline" };
@@ -72,5 +75,14 @@ export function finishPractice(id: string, body: FinishPracticeBody) {
   return send<PracticeSession>(`sessions/${encodeURIComponent(id)}/finish`, {
     method: "POST",
     body,
+  });
+}
+
+/** Adds time in use, sent so it still arrives when the page is closing */
+export function savePracticeTime(id: string, body: PracticeTimeBody) {
+  return send<PracticeTimeResponse>(`sessions/${encodeURIComponent(id)}/time`, {
+    method: "POST",
+    body,
+    keepalive: true,
   });
 }

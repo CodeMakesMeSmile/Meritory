@@ -185,6 +185,12 @@ export function Rehearsal({
 
   const run = rehearsals.current;
   const stage = stageOf(rehearsals, now);
+
+  // Time in use goes to the rehearsal being timed or debriefed
+  const timedId = run?.sessionId ?? null;
+  useEffect(() => {
+    if (timedId) active.attach(timedId);
+  }, [active, timedId]);
   const running = stage === "running";
 
   /** Sends the locked answer, which the server takes up to 30 seconds after the clock */

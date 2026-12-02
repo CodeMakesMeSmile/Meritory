@@ -26,6 +26,7 @@ vi.mock("@/lib/server-api", () => ({
     chapters: [],
   }),
   getInterviewDate: async () => null,
+  getWeekHours: async () => null,
 }));
 vi.mock("@/lib/sign-up-email", () => ({ useSignUpEmail: () => me.name }));
 

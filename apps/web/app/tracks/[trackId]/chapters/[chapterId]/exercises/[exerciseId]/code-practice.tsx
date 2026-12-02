@@ -153,6 +153,7 @@ export function CodePractice({
         return;
       }
       session.current = resumed.id;
+      active.attach(resumed.id);
       setLastRun({ ...last, ranAt: new Date(last.ranAt) });
       if (open?.sessionId === resumed.id) {
         setAnswers(open.answers);
@@ -165,7 +166,7 @@ export function CodePractice({
     return () => {
       live = false;
     };
-  }, [trackId, exerciseId]);
+  }, [active, trackId, exerciseId]);
 
   // Kept while it's open, so a reload or a failed save loses nothing
   useEffect(() => {
@@ -249,6 +250,7 @@ export function CodePractice({
         return;
       }
       session.current = started.value.id;
+      active.attach(started.value.id);
     }
     const outcome = await runCode({
       sessionId: session.current,

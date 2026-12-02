@@ -1,6 +1,7 @@
 import type {
   InterviewDateResponse,
   RecallDueResponse,
+  WeekHoursResponse,
 } from "@meritory/contracts";
 import {
   cappedLine,
@@ -27,11 +28,13 @@ import {
   type Track,
   trackLabel,
 } from "@/lib/content";
+import { hoursText, weekMinutes } from "@/lib/hours";
 import { dayName } from "@/lib/interview";
 import {
   getContent,
   getDue,
   getInterviewDate,
+  getWeekHours,
   requireMe,
 } from "@/lib/server-api";
 import {
@@ -48,6 +51,7 @@ export const metadata: Metadata = { title: "Due for recall · Meritory" };
 type Chapters = { track: Track; chapter: Chapter }[];
 type DueLoad = Promise<RecallDueResponse | null>;
 type InterviewLoad = Promise<InterviewDateResponse | null>;
+type HoursLoad = Promise<WeekHoursResponse | null>;
 
 function QueueItem({ row }: { row: QueueRow }) {
   return (
@@ -305,6 +309,47 @@ function NextUp({ track, chapter }: { track: Track; chapter: Chapter }) {
   );
 }
 
+/** Practice and recall time since Monday, under Next up */
+function ThisWeek({ load }: { load: HoursLoad }) {
+  const hours = use(load);
+  const minutes = hours && weekMinutes(hours);
+  return (
+    <section
+      aria-labelledby="week-heading"
+      className="flex flex-col gap-1 pt-5"
+    >
+      <h2 id="week-heading" className="pb-1 text-h3">
+        This week
+      </h2>
+      {!minutes ? (
+        <p className="text-small text-secondary">
+          This week's hours didn't load. Reload to try again.
+        </p>
+      ) : minutes.total === 0 ? (
+        <p className="text-small text-secondary">
+          No practice or recall yet this week.
+        </p>
+      ) : (
+        <>
+          <span className="text-body font-semibold">
+            {hoursText(minutes.total)}
+          </span>
+          <p className="flex flex-wrap gap-x-3 text-small text-secondary">
+            <span>Practice {hoursText(minutes.practice)}</span>
+            <span>Recall {hoursText(minutes.recall)}</span>
+          </p>
+        </>
+      )}
+      {minutes && (
+        <p className="pt-1 text-small text-secondary">
+          Since Monday. Time counts only while a practice or recall page is open
+          and you are typing or clicking.
+        </p>
+      )}
+    </section>
+  );
+}
+
 function HomeBody({ load, chapters }: { load: DueLoad; chapters: Chapters }) {
   const due = use(load);
   const { rows, started, first, next } = homeState(due, chapters);
@@ -411,6 +456,11 @@ export default async function Home({
     unstable_rethrow(error);
     return null;
   });
+  // Its own section says when it didn't load
+  const hours: HoursLoad = getWeekHours("/").catch((error: unknown) => {
+    unstable_rethrow(error);
+    return null;
+  });
   // The date is extra, so a failed read only hides its line
   const interview: InterviewLoad = getInterviewDate("/").catch(
     (error: unknown) => {
@@ -433,9 +483,12 @@ export default async function Home({
         </header>
         <LinkedNotice linked={linked} />
         <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_23rem]">
-          <div className="min-w-0">
+          <div className="flex min-w-0 flex-col gap-3">
             <Suspense fallback={<StepsLoader label="Loading your cards" />}>
               <HomeBody load={load} chapters={chapters} />
+            </Suspense>
+            <Suspense fallback={null}>
+              <ThisWeek load={hours} />
             </Suspense>
           </div>
           <aside className="flex flex-col gap-4">

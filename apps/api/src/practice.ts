@@ -9,6 +9,8 @@ import {
   PracticeListResponse,
   PracticeParams,
   PracticeSession,
+  PracticeTimeBody,
+  PracticeTimeResponse,
   StartPracticeBody,
 } from "@meritory/contracts";
 import type {
@@ -28,7 +30,13 @@ export interface PracticeDependencies {
 }
 
 /** Requests each user may make in a minute */
-export const PRACTICE_LIMITS = { starts: 20, reads: 60, changes: 20 } as const;
+export const PRACTICE_LIMITS = {
+  starts: 20,
+  reads: 60,
+  changes: 20,
+  // Saved each time the page hides, which can be often
+  times: 60,
+} as const;
 
 /** An answer of 20,000 characters can take up to 80 KB as UTF-8 */
 const ANSWER_BODY_LIMIT = 96 * 1024;
@@ -289,6 +297,38 @@ export async function registerPracticeRoutes(
             code: PRACTICE_ERRORS.notRehearsal,
             message: "Only a rehearsal locks its answer.",
           });
+        case "already_finished":
+          return refuse(reply, 409, FINISHED);
+        default:
+          return refuse(reply, 404, NOT_FOUND);
+      }
+    },
+  );
+
+  scope.post<{ Params: PracticeParams; Body: PracticeTimeBody }>(
+    "/practice/sessions/:id/time",
+    {
+      bodyLimit: 1024,
+      schema: {
+        summary: "Add time in use to an open session, as the page hides",
+        tags: ["practice"],
+        params: PracticeParams,
+        body: PracticeTimeBody,
+        response: { 200: PracticeTimeResponse },
+      },
+      config: perMinute(PRACTICE_LIMITS.times, "practice-times"),
+    },
+    async (request, reply) => {
+      const { user } = request.current as CurrentSession;
+      const result = await deps.store.addTime(
+        user.id,
+        request.params.id,
+        request.body,
+        deps.now(),
+      );
+      switch (result.kind) {
+        case "saved":
+          return { activeSeconds: result.activeSeconds };
         case "already_finished":
           return refuse(reply, 409, FINISHED);
         default:

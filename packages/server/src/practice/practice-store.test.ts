@@ -3,7 +3,7 @@ import { SQL_ATTACKS } from "@meritory/security-testing";
 import { eq } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
 import { createDatabase } from "../db/client.ts";
-import { practiceRuns, practiceSessions } from "../db/schema.ts";
+import { practiceRuns, practiceSessions, practiceTime } from "../db/schema.ts";
 import { testUsers } from "../testing.ts";
 import {
   createPracticeStore,
@@ -305,16 +305,139 @@ describe.skipIf(!url)("practice store against Postgres", () => {
     }
   });
 
+  it("saves time in parts, once for each part, up to a day", async () => {
+    const userId = await users.create();
+    const input = coding(userId);
+    await store.start(input);
+    const part = { id: randomUUID(), seconds: 600 };
+    expect(await store.addTime(userId, input.id, part, later(MINUTE))).toEqual({
+      kind: "saved",
+      activeSeconds: 600,
+    });
+    // A retry of the same part counts once
+    expect(await store.addTime(userId, input.id, part, later(MINUTE))).toEqual({
+      kind: "saved",
+      activeSeconds: 600,
+    });
+    expect(
+      await store.addTime(
+        userId,
+        input.id,
+        { id: randomUUID(), seconds: 86_400 },
+        later(2 * MINUTE),
+      ),
+    ).toEqual({ kind: "saved", activeSeconds: 86_400 });
+    expect(
+      await store.addTime(
+        userId,
+        input.id,
+        { id: randomUUID(), seconds: 5 },
+        later(3 * MINUTE),
+      ),
+    ).toEqual({ kind: "saved", activeSeconds: 86_400 });
+  });
+
+  it("adds time only to the owner's open session", async () => {
+    const owner = await users.create();
+    const other = await users.create();
+    const input = coding(owner);
+    await store.start(input);
+    const part = () => ({ id: randomUUID(), seconds: 60 });
+    expect(await store.addTime(other, input.id, part(), later(MINUTE))).toEqual(
+      { kind: "not_found" },
+    );
+    await store.finish(owner, input.id, finish, later(MINUTE));
+    expect(await store.addTime(owner, input.id, part(), later(MINUTE))).toEqual(
+      { kind: "already_finished" },
+    );
+  });
+
+  it("tops up the saved parts when the session finishes", async () => {
+    const userId = await users.create();
+    const input = coding(userId);
+    await store.start(input);
+    await store.addTime(
+      userId,
+      input.id,
+      { id: randomUUID(), seconds: 600 },
+      later(MINUTE),
+    );
+    const done = await store.finish(
+      userId,
+      input.id,
+      { ...finish, activeSeconds: 900 },
+      later(20 * MINUTE),
+    );
+    expect(done.kind === "finished" && done.session.activeSeconds).toBe(900);
+    const parts = await db
+      .select({ seconds: practiceTime.seconds, savedAt: practiceTime.savedAt })
+      .from(practiceTime)
+      .where(eq(practiceTime.sessionId, input.id))
+      .orderBy(practiceTime.savedAt);
+    expect(parts).toEqual([
+      { seconds: 600, savedAt: later(MINUTE) },
+      { seconds: 300, savedAt: later(20 * MINUTE) },
+    ]);
+  });
+
+  it("keeps the saved time when a finish counts less", async () => {
+    const userId = await users.create();
+    const input = coding(userId);
+    await store.start(input);
+    await store.addTime(
+      userId,
+      input.id,
+      { id: randomUUID(), seconds: 600 },
+      later(MINUTE),
+    );
+    const done = await store.finish(
+      userId,
+      input.id,
+      { ...finish, activeSeconds: 100 },
+      later(20 * MINUTE),
+    );
+    expect(done.kind === "finished" && done.session.activeSeconds).toBe(600);
+    expect(await store.timeSince(userId, start)).toBe(600);
+  });
+
+  it("sums only the learner's own time since a moment", async () => {
+    const userId = await users.create();
+    const other = await users.create();
+    const mine = coding(userId);
+    const theirs = coding(other);
+    await store.start(mine);
+    await store.start(theirs);
+    const add = (who: string, id: string, seconds: number, at: Date) =>
+      store.addTime(who, id, { id: randomUUID(), seconds }, at);
+    await add(userId, mine.id, 300, later(MINUTE));
+    await add(userId, mine.id, 120, later(60 * MINUTE));
+    await add(other, theirs.id, 999, later(60 * MINUTE));
+    expect(await store.timeSince(userId, start)).toBe(420);
+    expect(await store.timeSince(userId, later(30 * MINUTE))).toBe(120);
+    expect(await store.timeSince(userId, later(61 * MINUTE))).toBe(0);
+  });
+
   it("goes with the account", async () => {
     const userId = await users.create();
     const input = coding(userId);
     await store.start(input);
     await store.addRun(userId, input.id, run());
+    await store.addTime(
+      userId,
+      input.id,
+      { id: randomUUID(), seconds: 60 },
+      later(MINUTE),
+    );
     await users.removeAll();
     const rows = await db
       .select()
       .from(practiceRuns)
       .where(eq(practiceRuns.sessionId, input.id));
     expect(rows).toEqual([]);
+    const time = await db
+      .select()
+      .from(practiceTime)
+      .where(eq(practiceTime.sessionId, input.id));
+    expect(time).toEqual([]);
   });
 });

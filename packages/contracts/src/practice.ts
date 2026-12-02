@@ -194,6 +194,23 @@ export const FinishPracticeBody = Type.Object(
 );
 export type FinishPracticeBody = Static<typeof FinishPracticeBody>;
 
+/** Time in use since the last save, sent as the page hides */
+export const PracticeTimeBody = Type.Object(
+  {
+    /** Made by the app, so a retried save counts once */
+    id: Type.String({ pattern: UUID }),
+    seconds: Type.Integer({ minimum: 1, maximum: 86400 }),
+  },
+  { additionalProperties: false },
+);
+export type PracticeTimeBody = Static<typeof PracticeTimeBody>;
+
+export const PracticeTimeResponse = Type.Object(
+  { activeSeconds: Type.Integer({ minimum: 0, maximum: 86400 }) },
+  { additionalProperties: false },
+);
+export type PracticeTimeResponse = Static<typeof PracticeTimeResponse>;
+
 /** Error codes the practice routes answer with */
 export const PRACTICE_ERRORS = {
   idReused: "practice_id_reused",

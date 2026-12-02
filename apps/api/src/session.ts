@@ -15,6 +15,7 @@ import type { FastifyInstance, FastifyReply } from "fastify";
 import { toFetchHeaders } from "./auth-routes.ts";
 import { type CodeRunner, registerCodeRoutes } from "./code.ts";
 import { registerContentRoutes, type ServedContent } from "./content.ts";
+import { registerHoursRoutes } from "./hours.ts";
 import { registerPracticeRoutes } from "./practice.ts";
 import { registerRecallRoutes } from "./recall.ts";
 
@@ -157,6 +158,14 @@ export async function registerSignedInRoutes(
       registerPracticeRoutes(practice, {
         store: deps.practice,
         chapters: deps.content.chapters,
+        now: deps.now ?? (() => new Date()),
+      }),
+    );
+
+    await scope.register((hours) =>
+      registerHoursRoutes(hours, {
+        practice: deps.practice,
+        recall: deps.recall,
         now: deps.now ?? (() => new Date()),
       }),
     );
