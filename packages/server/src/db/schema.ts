@@ -297,9 +297,11 @@ export const practiceSessions = pgTable(
     finishedAt: timestamp("finished_at", { withTimezone: true }),
     // Time with the page in use, set by the hours count
     activeSeconds: integer("active_seconds"),
+    // Time in use before the first run that passed every case, for coding
+    firstPassSeconds: integer("first_pass_seconds"),
     // The answer that was scored, for design exercises
     answer: text("answer"),
-    // The self-scored criteria from the rubric, worked out when the session finishes
+    // Every criterion in the rubric, worked out when the session finishes
     total: smallint("total"),
     max: smallint("max"),
     passed: boolean("passed"),
@@ -334,6 +336,10 @@ export const practiceSessions = pgTable(
       sql`${table.activeSeconds} between 0 and 86400`,
     ),
     check(
+      "practice_sessions_first_pass",
+      sql`${table.firstPassSeconds} between 0 and 86400`,
+    ),
+    check(
       "practice_sessions_answer",
       sql`char_length(${table.answer}) <= 20000`,
     ),
@@ -345,7 +351,7 @@ export const practiceSessions = pgTable(
   ],
 );
 
-// The learner's level for each self-scored criterion
+// The level for each criterion, from the learner or from the last run's tests
 export const practiceScores = pgTable(
   "practice_scores",
   {

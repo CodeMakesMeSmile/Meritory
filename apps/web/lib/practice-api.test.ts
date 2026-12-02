@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   finishPractice,
+  getPractice,
   listPractice,
   lockPractice,
   startPractice,
@@ -33,11 +34,17 @@ describe("practice api", () => {
       mode: "practice",
     });
     await listPractice("dsa", "a&b=c");
+    await getPractice(ID);
     await lockPractice(ID, "answer");
-    await finishPractice(ID, { scores: { approach: 3 } });
+    await finishPractice(ID, {
+      scores: { approach: 3 },
+      lookedUp: false,
+      explained: true,
+    });
     expect(calls.map(([url, init]) => [init.method, url])).toEqual([
       ["POST", "/api/v1/practice/sessions"],
       ["GET", "/api/v1/practice/sessions?trackId=dsa&exerciseId=a%26b%3Dc"],
+      ["GET", `/api/v1/practice/sessions/${ID}`],
       ["POST", `/api/v1/practice/sessions/${ID}/lock`],
       ["POST", `/api/v1/practice/sessions/${ID}/finish`],
     ]);

@@ -11,7 +11,7 @@ const Time = Type.String({ format: "date-time" });
 export const MAX_PRACTICE_ANSWER = 20000;
 
 /** A lesson is one line */
-export const MAX_LESSON = 200;
+export const MAX_LESSON = 140;
 
 /** Saved runs in one session, so a session stays a few megabytes at most */
 export const MAX_RUNS = 100;
@@ -170,6 +170,7 @@ export const FinishPracticeBody = Type.Object(
   {
     /** A design answer, which a rehearsal sends when it locks instead */
     answer: Type.Optional(Answer),
+    /** The criteria the learner scores, since the last run's tests set the rest */
     scores: Type.Record(
       Type.String({ pattern: ID_PATTERN, maxLength: 80 }),
       Type.Integer({ minimum: 1, maximum: 4 }),
@@ -181,9 +182,13 @@ export const FinishPracticeBody = Type.Object(
       ),
     ),
     lesson: Type.Optional(Lesson),
-    lookedUp: Type.Optional(Type.Boolean()),
-    explained: Type.Optional(Type.Boolean()),
+    lookedUp: Type.Boolean(),
+    explained: Type.Boolean(),
     activeSeconds: Type.Optional(Type.Integer({ minimum: 0, maximum: 86400 })),
+    /** Time in use before the first run that passed every case, for coding */
+    firstPassSeconds: Type.Optional(
+      Type.Integer({ minimum: 0, maximum: 86400 }),
+    ),
   },
   { additionalProperties: false },
 );
@@ -199,4 +204,6 @@ export const PRACTICE_ERRORS = {
   notLocked: "practice_not_locked",
   runLimit: "practice_run_limit",
   scoresDontMatch: "practice_scores_dont_match",
+  noRun: "practice_no_run",
+  causeDoesntFit: "practice_cause_doesnt_fit",
 } as const;

@@ -1,18 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { type Rubric, readDraft, scoreResult, writeDraft } from "./practice";
+import { readDraft, writeDraft } from "./practice";
 import {
-  debriefCriteria,
   editAnswer,
   isLocked,
   lockRun,
+  markScored,
   NO_REHEARSALS,
   type Rehearsals,
   readRehearsals,
-  recordResult,
   rehearsalMinutes,
   secondsLeft,
   secondsUsed,
-  setDebrief,
   startRun,
   timedOut,
   timeMark,
@@ -31,21 +29,6 @@ vi.stubGlobal("window", { localStorage });
 const SESSION = "6eb9b581-dd5d-4009-9975-04eccd55e61a";
 const begin = (minutes: number, at: number) =>
   startRun({ id: SESSION, startedAt: at, endsAt: at + minutes * 60_000 });
-
-const levels = ["One", "Two", "Three", "Four"];
-
-const rubric = {
-  id: "design-review",
-  title: "Design review",
-  criteria: [
-    { id: "requirements", name: "Requirements", scoredBy: "self", levels },
-    { id: "trade-offs", name: "Trade-offs", scoredBy: "self", levels },
-    { id: "estimates", name: "Estimates", scoredBy: "self", levels },
-  ],
-  pass: { total: 9, lowest: 2 },
-  hash: "h",
-  version: 1,
-} as Rubric;
 
 const T0 = Date.UTC(2026, 10, 20, 15, 0, 0);
 const MINUTE = 60_000;
@@ -134,57 +117,23 @@ describe("timeMark", () => {
   });
 });
 
-describe("results and debrief", () => {
+describe("results", () => {
   const locked = (scores: Record<string, number>): Rehearsals => ({
     current: { ...lockRun(begin(45, T0), T0 + 45 * MINUTE), scores },
     past: [],
   });
 
-  it("asks about criteria under level 3", () => {
-    expect(
-      debriefCriteria(rubric, {
-        requirements: 3,
-        "trade-offs": 1,
-        estimates: 2,
-      }),
-    ).toEqual([
-      { id: "trade-offs", name: "Trade-offs", level: 1 },
-      { id: "estimates", name: "Estimates", level: 2 },
-    ]);
-  });
-
-  it("shows the result with the past rehearsals, newest first", () => {
-    const scores = { requirements: 4, "trade-offs": 3, estimates: 3 };
-    const older = {
-      startedAt: T0 - 86_400_000,
-      total: 6,
-      max: 12,
-      passed: false,
-    };
-    const state = { ...locked(scores), past: [older] };
-    const next = recordResult(state, scoreResult(rubric, [], scores));
+  it("shows the result once the answer is locked, and only once", () => {
+    const state = locked({ requirements: 4 });
+    const next = markScored(state);
     expect(next.current?.scored).toBe(true);
-    expect(next.past).toEqual([
-      { startedAt: T0, total: 10, max: 12, passed: true },
-      older,
-    ]);
-    expect(recordResult(next, scoreResult(rubric, [], scores))).toBe(next);
+    expect(next.past).toEqual([]);
+    expect(markScored(next)).toBe(next);
   });
 
-  it("won't record a run that's still going", () => {
+  it("won't show a result for a run that's still going", () => {
     const state = { current: begin(45, T0), past: [] };
-    expect(recordResult(state, scoreResult(rubric, [], {}))).toBe(state);
-  });
-
-  it("saves the debrief on the run", () => {
-    const scores = { requirements: 3, "trade-offs": 1, estimates: 3 };
-    const scored = recordResult(
-      locked(scores),
-      scoreResult(rubric, [], scores),
-    );
-    const next = setDebrief(scored, "trade-offs", "froze");
-    expect(next.current?.debrief).toEqual({ "trade-offs": "froze" });
-    expect(next.past).toEqual(scored.past);
+    expect(markScored(state)).toBe(state);
   });
 });
 
@@ -236,7 +185,6 @@ describe("rehearsal storage", () => {
           lockedAt: T0 + 99 * MINUTE,
           scores: { a: 9, b: 2 },
           scored: true,
-          debrief: { a: "froze", b: "maybe" },
         },
         past: [
           { startedAt: T0, total: 9, max: 12, passed: true },
@@ -255,7 +203,6 @@ describe("rehearsal storage", () => {
         lockedAt: null,
         scores: { b: 2 },
         scored: false,
-        debrief: { a: "froze" },
       },
       past: [],
     });

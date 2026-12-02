@@ -1,0 +1,2 @@
+ALTER TABLE "practice_sessions" ADD COLUMN "first_pass_seconds" integer;--> statement-breakpoint
+ALTER TABLE "practice_sessions" ADD CONSTRAINT "practice_sessions_first_pass" CHECK ("practice_sessions"."first_pass_seconds" between 0 and 86400);

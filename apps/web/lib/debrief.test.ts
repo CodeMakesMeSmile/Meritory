@@ -1,0 +1,184 @@
+import type { PracticeSession } from "@meritory/contracts";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  checkAnswers,
+  type DebriefAnswers,
+  durationText,
+  finishBody,
+  NO_ANSWERS,
+  readOpenDebrief,
+  saveDebrief,
+  writeOpenDebrief,
+} from "./debrief";
+
+const store = new Map<string, string>();
+vi.stubGlobal("window", {
+  localStorage: {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => store.set(key, value),
+    removeItem: (key: string) => store.delete(key),
+  },
+});
+
+const ID = "6eb9b581-dd5d-4009-9975-04eccd55e61a";
+
+const answered: DebriefAnswers = {
+  lookedUp: false,
+  explained: true,
+  cause: "code-bug",
+  lesson: "  Return an empty list when no pair works  ",
+};
+
+describe("checkAnswers", () => {
+  it("asks for both yes or no answers", () => {
+    expect(checkAnswers(NO_ANSWERS, false)).toEqual({
+      lookedUp: "Pick yes or no to save your Debrief.",
+      explained: "Pick yes or no to save your Debrief.",
+    });
+  });
+
+  it("asks for a cause only on a miss", () => {
+    const noCause = { ...answered, cause: null };
+    expect(checkAnswers(noCause, true)).toEqual({
+      cause: "Pick the main cause to save your Debrief.",
+    });
+    expect(checkAnswers(noCause, false)).toEqual({});
+  });
+
+  it("holds the lesson to 140 characters, not counting spaces around it", () => {
+    expect(
+      checkAnswers({ ...answered, lesson: ` ${"x".repeat(140)} ` }, true),
+    ).toEqual({});
+    expect(
+      checkAnswers({ ...answered, lesson: "x".repeat(141) }, true).lesson,
+    ).toBe("One line to remember must be 140 characters or less.");
+  });
+});
+
+describe("finishBody", () => {
+  it("sends the cause only on a miss, and the lesson trimmed", () => {
+    const base = { scores: { approach: 3 }, activeSeconds: 900 };
+    expect(finishBody(answered, true, base)).toEqual({
+      ...base,
+      lookedUp: false,
+      explained: true,
+      cause: "code-bug",
+      lesson: "Return an empty list when no pair works",
+    });
+    expect(finishBody({ ...answered, lesson: "   " }, false, base)).toEqual({
+      ...base,
+      lookedUp: false,
+      explained: true,
+    });
+  });
+});
+
+describe("saveDebrief", () => {
+  const body = finishBody(answered, true, { scores: { approach: 3 } });
+  const session = {
+    finishedAt: "2026-12-02T15:00:00.000Z",
+    lookedUp: false,
+    explained: true,
+    cause: "code-bug",
+    lesson: "Return an empty list when no pair works",
+  } as PracticeSession;
+
+  const realFetch = globalThis.fetch;
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+
+  function answer(...responses: (Response | Error)[]) {
+    const fetch = vi.fn();
+    for (const response of responses) {
+      if (response instanceof Error) fetch.mockRejectedValueOnce(response);
+      else fetch.mockResolvedValueOnce(response);
+    }
+    globalThis.fetch = fetch;
+    return fetch;
+  }
+
+  const json = (status: number, value: unknown) =>
+    new Response(JSON.stringify(value), { status });
+
+  it("saves", async () => {
+    answer(json(200, session));
+    expect(await saveDebrief(ID, body)).toEqual({ saved: true });
+  });
+
+  it("keeps the Debrief with a way to try again when the save fails", async () => {
+    answer(new TypeError("offline"));
+    expect(await saveDebrief(ID, body)).toEqual({
+      saved: false,
+      problem:
+        "Your Debrief didn't save. It's kept in this browser, so nothing is lost. Check your connection, then try again.",
+    });
+    answer(json(401, {}));
+    expect(await saveDebrief(ID, body)).toMatchObject({
+      saved: false,
+      problem: expect.stringContaining("signed out"),
+    });
+  });
+
+  it("counts a retry as saved when the first save landed", async () => {
+    const fetch = answer(
+      json(409, { code: "practice_finished" }),
+      json(200, session),
+    );
+    expect(await saveDebrief(ID, body)).toEqual({ saved: true });
+    expect(fetch.mock.calls[1]?.[0]).toBe(`/api/v1/practice/sessions/${ID}`);
+  });
+
+  it("won't count a session finished with other answers", async () => {
+    answer(
+      json(409, { code: "practice_finished" }),
+      json(200, { ...session, cause: "froze" }),
+    );
+    expect(await saveDebrief(ID, body)).toMatchObject({ saved: false });
+  });
+});
+
+describe("open Debriefs", () => {
+  beforeEach(() => store.clear());
+
+  it("keeps one per exercise and mode until it saves", () => {
+    const open = { sessionId: ID, answers: answered, scores: { approach: 3 } };
+    writeOpenDebrief("dsa", "price-pair", "practice", open);
+    expect(readOpenDebrief("dsa", "price-pair", "practice")).toEqual(open);
+    expect(readOpenDebrief("dsa", "price-pair", "rehearsal")).toBeNull();
+    writeOpenDebrief("dsa", "price-pair", "practice", null);
+    expect(store.size).toBe(0);
+  });
+
+  it("drops what doesn't fit", () => {
+    store.set(
+      "meritory.debrief.dsa.price-pair.practice",
+      JSON.stringify({
+        sessionId: ID,
+        answers: { lookedUp: "yes", explained: true, cause: "bad", lesson: 4 },
+        scores: { approach: 9, "code-quality": 2 },
+      }),
+    );
+    expect(readOpenDebrief("dsa", "price-pair", "practice")).toEqual({
+      sessionId: ID,
+      answers: { lookedUp: null, explained: true, cause: null, lesson: "" },
+      scores: { "code-quality": 2 },
+    });
+    store.set(
+      "meritory.debrief.dsa.price-pair.practice",
+      JSON.stringify({ sessionId: "1; drop table", answers: {} }),
+    );
+    expect(readOpenDebrief("dsa", "price-pair", "practice")).toBeNull();
+    store.set("meritory.debrief.dsa.price-pair.practice", "{");
+    expect(readOpenDebrief("dsa", "price-pair", "practice")).toBeNull();
+  });
+});
+
+describe("durationText", () => {
+  it("rounds up, so a short session isn't 0", () => {
+    expect(durationText(5)).toBe("1 minute");
+    expect(durationText(60)).toBe("1 minute");
+    expect(durationText(61)).toBe("2 minutes");
+    expect(durationText(23 * 60)).toBe("23 minutes");
+  });
+});

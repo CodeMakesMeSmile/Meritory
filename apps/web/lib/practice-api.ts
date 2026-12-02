@@ -55,6 +55,12 @@ export function listPractice(trackId: string, exerciseId: string) {
   return send<PracticeListResponse>(`sessions?${query}`, { method: "GET" });
 }
 
+export function getPractice(id: string) {
+  return send<PracticeSession>(`sessions/${encodeURIComponent(id)}`, {
+    method: "GET",
+  });
+}
+
 export function lockPractice(id: string, answer: string) {
   return send<PracticeSession>(`sessions/${encodeURIComponent(id)}/lock`, {
     method: "POST",

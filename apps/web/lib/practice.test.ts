@@ -29,7 +29,6 @@ const rubric = {
   criteria: [
     { id: "requirements", name: "Requirements", scoredBy: "self", levels },
     { id: "trade-offs", name: "Trade-offs", scoredBy: "self", levels },
-    { id: "tests", name: "Tests", scoredBy: "tests", levels },
   ],
   pass: { total: 6, lowest: 2 },
   hash: "h",
@@ -79,7 +78,7 @@ describe("scoreResult", () => {
     ]);
   });
 
-  it("counts a missing score as 0 and leaves out test-scored criteria", () => {
+  it("counts a missing score as 0", () => {
     const result = scoreResult(rubric, [], { requirements: 4 });
     expect(result.total).toBe(4);
     expect(result.max).toBe(8);

@@ -1,5 +1,5 @@
 import rateLimit from "@fastify/rate-limit";
-import { scoreResult, selfCriteria } from "@meritory/content/score";
+import { scoreResult, selfCriteria, testScores } from "@meritory/content/score";
 import {
   type ErrorResponse,
   FinishPracticeBody,
@@ -89,26 +89,36 @@ export function findExercise(
 }
 
 /**
- * The result from the rubric the session started on. When the rubric has
- * changed since, the server no longer has it, so the scores are kept as given
- * and there's no pass mark.
+ * The result from the rubric the session started on, with the criteria tests
+ * score set from the last run. When the rubric has changed since, the server
+ * no longer has it, so the scores are kept as given and there's no pass mark.
  */
 function resultOf(
   exercise: ServedExercise | undefined,
   session: StoredPracticeSession,
-  scores: Record<string, number>,
+  given: Record<string, number>,
 ) {
   if (exercise && exercise.rubric.version === session.rubricVersion) {
     const ids = selfCriteria(exercise.rubric).map((c) => c.id);
-    const given = Object.keys(scores);
-    if (given.length !== ids.length || !ids.every((id) => given.includes(id))) {
+    const keys = Object.keys(given);
+    if (keys.length !== ids.length || !ids.every((id) => keys.includes(id))) {
       return null;
     }
+    const scores = {
+      ...given,
+      ...testScores(exercise.rubric, session.runs.at(-1)),
+    };
     const result = scoreResult(exercise.rubric, exercise.requires, scores);
-    return { total: result.total, max: result.max, passed: result.passed };
+    return {
+      scores,
+      total: result.total,
+      max: result.max,
+      passed: result.passed,
+    };
   }
-  const levels = Object.values(scores);
+  const levels = Object.values(given);
   return {
+    scores: given,
     total: levels.reduce((sum, level) => sum + level, 0),
     max: levels.length * 4,
     passed: null,
@@ -313,6 +323,26 @@ export async function registerPracticeRoutes(
           message: "A rehearsal sends its answer when it locks.",
         });
       }
+      const coding = session.kind === "coding";
+      if (
+        body.firstPassSeconds !== undefined &&
+        (!coding ||
+          (body.activeSeconds !== undefined &&
+            body.firstPassSeconds > body.activeSeconds))
+      ) {
+        return refuse(reply, 400, {
+          code: "validation_failed",
+          message:
+            "Only coding has a first passing run, and it can't come after the session's time.",
+        });
+      }
+      // Correctness comes from a run, so coding needs one
+      if (coding && session.runs.length === 0) {
+        return refuse(reply, 409, {
+          code: PRACTICE_ERRORS.noRun,
+          message: "Run the tests before you finish.",
+        });
+      }
       const result = resultOf(
         findExercise(deps.chapters, session),
         session,
@@ -322,6 +352,16 @@ export async function registerPracticeRoutes(
         return refuse(reply, 400, {
           code: PRACTICE_ERRORS.scoresDontMatch,
           message: "Score every criterion you score yourself, and only those.",
+        });
+      }
+      // The cause is asked only on a miss, and a miss always has one
+      if ((result.passed === false) !== (body.cause !== undefined)) {
+        return refuse(reply, 400, {
+          code: PRACTICE_ERRORS.causeDoesntFit,
+          message:
+            result.passed === false
+              ? "Pick the main cause of the miss."
+              : "Only a miss has a cause.",
         });
       }
       const finished = await deps.store.finish(

@@ -5,6 +5,7 @@ import {
   type ComponentProps,
   type ComponentType,
   type KeyboardEvent,
+  type ReactNode,
   useEffect,
   useId,
   useMemo,
@@ -15,6 +16,7 @@ import { Alert } from "@/components/alert";
 import { Button } from "@/components/button";
 import type { CodeEditor, CodeEditorHandle } from "@/components/code-editor";
 import { CountSquares } from "@/components/count-squares";
+import { useActiveTime } from "@/lib/active-time";
 import {
   CODE_RUN_ERRORS,
   type CodingExercise,
@@ -30,8 +32,17 @@ import {
   takeOldLanguage,
   writeCode,
 } from "@/lib/code";
-import { startPractice } from "@/lib/practice-api";
+import {
+  type DebriefAnswers,
+  durationText,
+  NO_ANSWERS,
+  readOpenDebrief,
+  writeOpenDebrief,
+} from "@/lib/debrief";
+import type { Rubric, Scores } from "@/lib/practice";
+import { listPractice, startPractice } from "@/lib/practice-api";
 import { saveSettings } from "@/lib/recall-api";
+import { Debrief, type DebriefRun } from "./debrief";
 
 const LANGUAGES = Object.keys(LANGUAGE_NAMES) as CodeLanguage[];
 
@@ -59,6 +70,10 @@ export function CodePractice({
   languages,
   preferred,
   nonce,
+  rubric,
+  requires,
+  chapterHref,
+  intro,
 }: {
   trackId: string;
   chapterId: string;
@@ -70,6 +85,11 @@ export function CodePractice({
   preferred: CodeLanguage;
   /** This request's CSP nonce, for the editor's style sheets */
   nonce?: string;
+  rubric: Rubric;
+  requires: string[];
+  chapterHref: string;
+  /** The statement, which the Debrief replaces */
+  intro: ReactNode;
 }) {
   const offered = useMemo(() => offeredLanguages(languages), [languages]);
   const [language, setLanguage] = useState<CodeLanguage>("typescript");
@@ -85,6 +105,13 @@ export function CodePractice({
   const leaving = useRef(false);
   const resultRef = useRef<HTMLHeadingElement>(null);
   const [full, setFull] = useState(false);
+  // The last saved run, which the Debrief leads with
+  const [lastRun, setLastRun] = useState<DebriefRun | null>(null);
+  const [debriefing, setDebriefing] = useState(false);
+  const [answers, setAnswers] = useState<DebriefAnswers>(NO_ANSWERS);
+  const [scores, setScores] = useState<Scores>({});
+  const [needsRun, setNeedsRun] = useState(false);
+  const active = useActiveTime(trackId, exerciseId, "practice");
   const editor = useEditor();
   const editorRef = useRef<CodeEditorHandle>(null);
   const plainRef = useRef<HTMLTextAreaElement>(null);
@@ -110,6 +137,45 @@ export function CodePractice({
     );
     setLoaded(true);
   }, [runs, trackId, exerciseId, signature, offered, preferred]);
+
+  useEffect(() => {
+    let live = true;
+    setLastRun(null);
+    setDebriefing(false);
+    const open = readOpenDebrief(trackId, exerciseId, "practice");
+    // The open session's last run, so Finish and debrief works after a reload
+    void listPractice(trackId, exerciseId).then((listed) => {
+      if (!live || !listed.ok) return;
+      const resumed = listed.value.open.find((s) => s.mode === "practice");
+      const last = resumed?.runs.at(-1);
+      if (!resumed || !last) {
+        if (open) writeOpenDebrief(trackId, exerciseId, "practice", null);
+        return;
+      }
+      session.current = resumed.id;
+      setLastRun({ ...last, ranAt: new Date(last.ranAt) });
+      if (open?.sessionId === resumed.id) {
+        setAnswers(open.answers);
+        setScores(open.scores);
+        setDebriefing(true);
+      } else if (open) {
+        writeOpenDebrief(trackId, exerciseId, "practice", null);
+      }
+    });
+    return () => {
+      live = false;
+    };
+  }, [trackId, exerciseId]);
+
+  // Kept while it's open, so a reload or a failed save loses nothing
+  useEffect(() => {
+    if (!debriefing || !session.current) return;
+    writeOpenDebrief(trackId, exerciseId, "practice", {
+      sessionId: session.current,
+      answers,
+      scores,
+    });
+  }, [debriefing, answers, scores, trackId, exerciseId]);
 
   useEffect(() => {
     if (!loaded) return;
@@ -196,6 +262,23 @@ export function CodePractice({
     setRunning(false);
     if (outcome.ok) {
       setResult(outcome.result);
+      const { run: saved, tests, message } = outcome.result;
+      if (saved) {
+        const messages = new Map(tests.map((t) => [t.name, t.message]));
+        setLastRun({
+          ...saved,
+          tests: saved.tests.map((t) => ({
+            ...t,
+            message: messages.get(t.name),
+          })),
+          message,
+          ranAt: new Date(saved.ranAt),
+        });
+        setNeedsRun(false);
+      }
+      if (tests.length > 0 && tests.every((t) => t.status === "pass")) {
+        active.markFirstPass();
+      }
       // After the results render
       window.setTimeout(() => resultRef.current?.focus(), 0);
     } else {
@@ -225,8 +308,74 @@ export function CodePractice({
 
   const passed = result?.tests.filter((t) => t.status === "pass").length ?? 0;
 
+  function finish() {
+    if (running) return;
+    if (!lastRun || !session.current) {
+      setNeedsRun(true);
+      return;
+    }
+    runs.cancel();
+    setConfirmReset(false);
+    setDebriefing(true);
+  }
+
+  function closeDebrief() {
+    setDebriefing(false);
+    writeOpenDebrief(trackId, exerciseId, "practice", null);
+  }
+
+  // A new session, from the starter code, once a Debrief has saved
+  function practiceAgain() {
+    session.current = null;
+    setLastRun(null);
+    setAnswers(NO_ANSWERS);
+    setScores({});
+    setDebriefing(false);
+    reset();
+  }
+
+  if (debriefing && lastRun && session.current) {
+    const firstPass = active.firstPass();
+    const used = active.now();
+    return (
+      <Debrief
+        kind="coding"
+        rubric={rubric}
+        requires={requires}
+        sessionId={session.current}
+        scores={scores}
+        onScore={(id, level) => setScores((now) => ({ ...now, [id]: level }))}
+        run={lastRun}
+        answers={answers}
+        onAnswers={setAnswers}
+        time={{
+          heading:
+            firstPass !== null
+              ? `First passing run after ${durationText(firstPass)}`
+              : // A pass this browser didn't time, such as one from another device
+                lastRun.total > 0 && lastRun.passed === lastRun.total
+                ? `Every case passed within ${durationText(used)}`
+                : `No passing run in ${durationText(used)}`,
+          note: "Counted only while this page was open and you were typing or clicking.",
+        }}
+        extra={{
+          activeSeconds: used,
+          ...(firstPass === null ? {} : { firstPassSeconds: firstPass }),
+        }}
+        chapterHref={chapterHref}
+        onBack={closeDebrief}
+        onSaved={() => {
+          writeOpenDebrief(trackId, exerciseId, "practice", null);
+          active.reset();
+        }}
+        onPracticeAgain={practiceAgain}
+      />
+    );
+  }
+
   return (
     <div className="flex flex-col gap-8">
+      {intro}
       <section
         aria-labelledby={`${id}-heading`}
         className="flex flex-col gap-3"
@@ -306,7 +455,7 @@ export function CodePractice({
         <p id={`${id}-keys`} className="text-small text-secondary">
           Tab indents. To leave the box, press Esc, then Tab.
         </p>
-        <div className="flex flex-wrap items-center justify-end gap-3">
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
           {confirmReset ? (
             <>
               <span className="text-small">
@@ -334,19 +483,41 @@ export function CodePractice({
               variant="secondary"
               disabled={running}
               onClick={() => setConfirmReset(true)}
+              className="w-full sm:w-48"
             >
               Start over
             </Button>
           )}
           <Button
             type="button"
+            variant="secondary"
+            waiting={!lastRun}
+            disabled={running}
+            onClick={finish}
+            aria-describedby={needsRun ? `${id}-needs-run` : undefined}
+            className="w-full sm:w-48"
+          >
+            Finish and debrief
+          </Button>
+          {/* First on a phone, where the buttons stack */}
+          <Button
+            type="button"
             onClick={run}
             disabled={running}
-            className="w-full sm:w-48"
+            className="-order-1 w-full sm:order-none sm:w-48"
           >
             {running ? "Running tests" : "Run tests"}
           </Button>
         </div>
+        {needsRun && !lastRun && (
+          <p
+            id={`${id}-needs-run`}
+            role="status"
+            className="text-small sm:text-right"
+          >
+            Run the tests first.
+          </p>
+        )}
         {problem && <Alert tone="danger">{problem}</Alert>}
       </section>
 

@@ -89,6 +89,12 @@ export default async function ExercisePage({ params, searchParams }: Props) {
       ? rehearsalMinutes(rubric.id, settings?.settings.rehearsalMinutes)
       : null;
   const rehearsing = minutes !== null && query.mode === "rehearse";
+  const chapterHref = chapterPath(track.id, chapter.id);
+  const statement = (
+    <article className="border border-border bg-card p-5 md:p-8">
+      <Markdown text={exercise.statement} />
+    </article>
+  );
 
   return (
     <AppShell page="chapter" user={me}>
@@ -109,7 +115,7 @@ export default async function ExercisePage({ params, searchParams }: Props) {
               <li aria-hidden="true">/</li>
               <li>
                 <Link
-                  href={chapterPath(track.id, chapter.id)}
+                  href={chapterHref}
                   className={`${linkClass} flex h-control items-center`}
                 >
                   {chapter.title}
@@ -123,38 +129,46 @@ export default async function ExercisePage({ params, searchParams }: Props) {
             {DIFFICULTY[exercise.difficulty].toLowerCase()}
           </p>
         </header>
-        <article className="border border-border bg-card p-5 md:p-8">
-          <Markdown text={exercise.statement} />
-        </article>
         {exercise.kind === "design" && rubric ? (
-          <div className="flex flex-col gap-6">
-            {minutes !== null && (
-              <ModeTabs path={path} rehearsing={rehearsing} />
-            )}
-            {rehearsing && minutes !== null ? (
-              <Rehearsal
-                trackId={track.id}
-                chapterId={chapter.id}
-                exerciseId={exercise.id}
-                version={exercise.version}
-                minutes={minutes}
-                rubric={rubric}
-                requires={exercise.requires ?? []}
-                answer={exercise.answer}
-              />
-            ) : (
-              <DesignPractice
-                trackId={track.id}
-                chapterId={chapter.id}
-                exerciseId={exercise.id}
-                version={exercise.version}
-                rubric={rubric}
-                requires={exercise.requires ?? []}
-                answer={exercise.answer}
-              />
-            )}
-          </div>
-        ) : exercise.kind === "coding" ? (
+          rehearsing && minutes !== null ? (
+            <Rehearsal
+              trackId={track.id}
+              chapterId={chapter.id}
+              exerciseId={exercise.id}
+              version={exercise.version}
+              minutes={minutes}
+              rubric={rubric}
+              requires={exercise.requires ?? []}
+              answer={exercise.answer}
+              chapterHref={chapterHref}
+              intro={
+                <>
+                  {statement}
+                  <ModeTabs path={path} rehearsing={rehearsing} />
+                </>
+              }
+            />
+          ) : (
+            <DesignPractice
+              trackId={track.id}
+              chapterId={chapter.id}
+              exerciseId={exercise.id}
+              version={exercise.version}
+              rubric={rubric}
+              requires={exercise.requires ?? []}
+              answer={exercise.answer}
+              chapterHref={chapterHref}
+              intro={
+                <>
+                  {statement}
+                  {minutes !== null && (
+                    <ModeTabs path={path} rehearsing={rehearsing} />
+                  )}
+                </>
+              }
+            />
+          )
+        ) : exercise.kind === "coding" && rubric ? (
           <CodePractice
             trackId={track.id}
             chapterId={chapter.id}
@@ -163,8 +177,14 @@ export default async function ExercisePage({ params, searchParams }: Props) {
             languages={exercise.languages}
             preferred={settings?.settings.codeLanguage ?? "typescript"}
             nonce={requestHeaders.get(NONCE_HEADER) ?? undefined}
+            rubric={rubric}
+            requires={exercise.requires ?? []}
+            chapterHref={chapterHref}
+            intro={statement}
           />
-        ) : null}
+        ) : (
+          statement
+        )}
       </div>
     </AppShell>
   );
