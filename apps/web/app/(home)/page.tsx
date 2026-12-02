@@ -94,9 +94,11 @@ function TransferChecks({
                 <span className="text-body font-semibold group-hover:underline">
                   {check.title}
                 </span>
-                <span className="flex gap-3 text-small">
+                <span className="flex flex-wrap gap-x-3 text-small">
                   {track && (
-                    <span className="text-gold">{trackLabel(track)}</span>
+                    <span className="whitespace-nowrap text-gold">
+                      {trackLabel(track)}
+                    </span>
                   )}
                   <span className="text-secondary">
                     Transfer check for {check.forTitle}
