@@ -6,6 +6,7 @@ import type {
   RecallDueResponse,
   RecallSessionResponse,
   SettingsResponse,
+  TransferChecksResponse,
   WeekHoursResponse,
 } from "@meritory/contracts";
 import { headers } from "next/headers";
@@ -73,6 +74,15 @@ export function getSession(path: string): Promise<RecallSessionResponse> {
 
 export function getInterviewDate(path: string): Promise<InterviewDateResponse> {
   return serverGet<InterviewDateResponse>("/v1/me/interview-date", path);
+}
+
+export function getTransferChecks(
+  path: string,
+): Promise<TransferChecksResponse> {
+  return serverGet<TransferChecksResponse>(
+    "/v1/practice/transfer-checks",
+    path,
+  );
 }
 
 export function getWeekHours(path: string): Promise<WeekHoursResponse> {
