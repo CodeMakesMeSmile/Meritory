@@ -428,3 +428,41 @@ export const practiceTime = pgTable(
     check("practice_time_seconds", sql`${table.seconds} between 1 and 86400`),
   ],
 );
+
+// The sibling exercise to try a few days after a Debrief, to check the skill carries over
+export const transferChecks = pgTable(
+  "transfer_checks",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    trackId: text("track_id").notNull(),
+    chapterId: text("chapter_id").notNull(),
+    // The sibling to try
+    exerciseId: text("exercise_id").notNull(),
+    // The finished session that set it
+    fromSessionId: uuid("from_session_id")
+      .notNull()
+      .unique()
+      .references(() => practiceSessions.id, { onDelete: "cascade" }),
+    // The learner's own calendar day it's due, so a later time zone change keeps the date
+    dueOn: date("due_on", { mode: "string" }).notNull(),
+    // The session started on or after that day, which is the check itself
+    checkSessionId: uuid("check_session_id")
+      .unique()
+      .references(() => practiceSessions.id, { onDelete: "set null" }),
+    doneAt: timestamp("done_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    // One open check for each exercise
+    uniqueIndex("transfer_checks_open_idx")
+      .on(table.userId, table.trackId, table.exerciseId)
+      .where(sql`${table.doneAt} is null`),
+    check(
+      "transfer_checks_done_has_session",
+      sql`${table.doneAt} is null or ${table.checkSessionId} is not null`,
+    ),
+  ],
+);

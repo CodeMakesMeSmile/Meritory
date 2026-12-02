@@ -9,6 +9,7 @@ import {
   inArray,
   isNotNull,
   isNull,
+  lte,
   sql,
 } from "drizzle-orm";
 import type { Database } from "../db/client.ts";
@@ -17,6 +18,7 @@ import {
   practiceScores,
   practiceSessions,
   practiceTime,
+  transferChecks,
 } from "../db/schema.ts";
 
 type SessionRow = typeof practiceSessions.$inferSelect;
@@ -53,12 +55,30 @@ export interface StoredRun {
   ranAt: Date;
 }
 
+export interface ScheduledCheck {
+  trackId: string;
+  chapterId: string;
+  exerciseId: string;
+  /** The learner's own calendar day, as YYYY-MM-DD */
+  dueOn: string;
+}
+
 export interface StoredPracticeSession
   extends Omit<SessionRow, "userId" | "updatedAt" | "kind" | "mode"> {
   kind: PracticeKind;
   mode: PracticeMode;
   scores: Record<string, number>;
   runs: StoredRun[];
+  /** When this session is a transfer check, the exercise whose Debrief set it */
+  checkFor: string | null;
+  /** The transfer check this session's Debrief set */
+  setCheck: ScheduledCheck | null;
+}
+
+export interface DueCheck extends ScheduledCheck {
+  id: string;
+  /** The exercise whose Debrief set it */
+  forExerciseId: string;
 }
 
 export type StoredPracticeSummary = Pick<
@@ -147,6 +167,26 @@ const RUN_COLUMNS = {
   ranAt: practiceRuns.ranAt,
 };
 
+const CHECK_COLUMNS = {
+  id: transferChecks.id,
+  fromSessionId: transferChecks.fromSessionId,
+  trackId: transferChecks.trackId,
+  chapterId: transferChecks.chapterId,
+  exerciseId: transferChecks.exerciseId,
+  dueOn: transferChecks.dueOn,
+};
+
+function scheduled(row: ScheduledCheck | undefined): ScheduledCheck | null {
+  return row
+    ? {
+        trackId: row.trackId,
+        chapterId: row.chapterId,
+        exerciseId: row.exerciseId,
+        dueOn: row.dueOn,
+      }
+    : null;
+}
+
 const lesserOf = (a: Date, b: Date) => (a.getTime() < b.getTime() ? a : b);
 
 /** Adds each session's scores and runs, leaving the code of each run in the database */
@@ -156,7 +196,7 @@ async function withDetails(
 ): Promise<StoredPracticeSession[]> {
   if (rows.length === 0) return [];
   const ids = rows.map((row) => row.id);
-  const [scores, runs] = await Promise.all([
+  const [scores, runs, checking, set] = await Promise.all([
     db
       .select()
       .from(practiceScores)
@@ -166,6 +206,21 @@ async function withDetails(
       .from(practiceRuns)
       .where(inArray(practiceRuns.sessionId, ids))
       .orderBy(asc(practiceRuns.ranAt)),
+    db
+      .select({
+        sessionId: transferChecks.checkSessionId,
+        exerciseId: practiceSessions.exerciseId,
+      })
+      .from(transferChecks)
+      .innerJoin(
+        practiceSessions,
+        eq(practiceSessions.id, transferChecks.fromSessionId),
+      )
+      .where(inArray(transferChecks.checkSessionId, ids)),
+    db
+      .select(CHECK_COLUMNS)
+      .from(transferChecks)
+      .where(inArray(transferChecks.fromSessionId, ids)),
   ]);
   return rows.map(({ userId: _user, updatedAt: _updated, ...row }) => ({
     ...row,
@@ -183,6 +238,9 @@ async function withDetails(
         language: run.language as StoredRun["language"],
         status: run.status as RunStatus,
       })),
+    checkFor:
+      checking.find((check) => check.sessionId === row.id)?.exerciseId ?? null,
+    setCheck: scheduled(set.find((check) => check.fromSessionId === row.id)),
   }));
 }
 
@@ -240,8 +298,14 @@ export function createPracticeStore(
   }
 
   return {
-    /** Starts a session, or hands back the open one for this exercise and mode */
-    async start(input: NewPracticeSession): Promise<StartResult> {
+    /**
+     * Starts a session, or hands back the open one for this exercise and mode.
+     * A new session on or after a transfer check's day is that check.
+     */
+    async start(
+      input: NewPracticeSession,
+      today?: string,
+    ): Promise<StartResult> {
       const open = await openSession(db, input);
       if (open) return { kind: "resumed", session: await detailsOf(db, open) };
       const [made] = await db
@@ -249,7 +313,24 @@ export function createPracticeStore(
         .values(input)
         .onConflictDoNothing()
         .returning();
-      if (made) return { kind: "started", session: await detailsOf(db, made) };
+      if (made) {
+        if (today) {
+          await db
+            .update(transferChecks)
+            .set({ checkSessionId: made.id })
+            .where(
+              and(
+                eq(transferChecks.userId, input.userId),
+                eq(transferChecks.trackId, input.trackId),
+                eq(transferChecks.exerciseId, input.exerciseId),
+                isNull(transferChecks.doneAt),
+                isNull(transferChecks.checkSessionId),
+                lte(transferChecks.dueOn, today),
+              ),
+            );
+        }
+        return { kind: "started", session: await detailsOf(db, made) };
+      }
       // Another request opened one first, or the id is already taken
       const raced = await openSession(db, input);
       if (raced)
@@ -399,6 +480,49 @@ export function createPracticeStore(
       });
     },
 
+    /** The exercise's open transfer check, if it has one */
+    async openCheck(
+      userId: string,
+      trackId: string,
+      exerciseId: string,
+    ): Promise<ScheduledCheck | null> {
+      const [row] = await db
+        .select(CHECK_COLUMNS)
+        .from(transferChecks)
+        .where(
+          and(
+            eq(transferChecks.userId, userId),
+            eq(transferChecks.trackId, trackId),
+            eq(transferChecks.exerciseId, exerciseId),
+            isNull(transferChecks.doneAt),
+          ),
+        );
+      return scheduled(row);
+    },
+
+    /** Open transfer checks due on or before the learner's day, oldest first */
+    async dueChecks(userId: string, today: string): Promise<DueCheck[]> {
+      const rows = await db
+        .select({
+          ...CHECK_COLUMNS,
+          forExerciseId: practiceSessions.exerciseId,
+        })
+        .from(transferChecks)
+        .innerJoin(
+          practiceSessions,
+          eq(practiceSessions.id, transferChecks.fromSessionId),
+        )
+        .where(
+          and(
+            eq(transferChecks.userId, userId),
+            isNull(transferChecks.doneAt),
+            lte(transferChecks.dueOn, today),
+          ),
+        )
+        .orderBy(asc(transferChecks.dueOn), asc(transferChecks.createdAt));
+      return rows.map(({ fromSessionId: _from, ...row }) => row);
+    },
+
     /** Practice time in use saved since a moment, across every session */
     async timeSince(userId: string, since: Date): Promise<number> {
       const [row] = await db
@@ -415,12 +539,17 @@ export function createPracticeStore(
       return row?.seconds ?? 0;
     },
 
-    /** Saves the scores and debrief, after which the session can't change */
+    /**
+     * Saves the scores and debrief, after which the session can't change.
+     * Finishing a transfer check completes it, and any other session sets the
+     * next one unless that exercise already has one open.
+     */
     async finish(
       userId: string,
       id: string,
       input: FinishInput,
       now: Date,
+      next?: ScheduledCheck | null,
     ): Promise<FinishResult> {
       return db.transaction(async (tx) => {
         const session = await ownSessionForUpdate(tx, userId, id);
@@ -473,6 +602,22 @@ export function createPracticeStore(
           })
           .where(eq(practiceSessions.id, id))
           .returning();
+        const [checking] = await tx
+          .update(transferChecks)
+          .set({ doneAt: now })
+          .where(
+            and(
+              eq(transferChecks.checkSessionId, id),
+              isNull(transferChecks.doneAt),
+            ),
+          )
+          .returning({ id: transferChecks.id });
+        if (!checking && next) {
+          await tx
+            .insert(transferChecks)
+            .values({ ...next, userId, fromSessionId: id })
+            .onConflictDoNothing();
+        }
         return {
           kind: "finished",
           session: await detailsOf(tx, row as SessionRow),
