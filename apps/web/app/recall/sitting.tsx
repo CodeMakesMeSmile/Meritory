@@ -26,6 +26,7 @@ import {
 } from "react";
 import { Button, buttonClass, linkClass } from "@/components/button";
 import { CountSquares } from "@/components/count-squares";
+import { useActiveClock } from "@/lib/active-time";
 import {
   readStoppedAt,
   setShortcutsOn,
@@ -170,7 +171,8 @@ export function Sitting({ items, now }: { items: SittingCard[]; now: string }) {
   const [undone, setUndone] = useState(false);
   // Cards done before Stop for now, when this sitting carries on from one
   const [before, setBefore] = useState<number | null>(null);
-  const cardStart = useRef(Date.now());
+  // Time on the card while the page is in view and in use
+  const cardClock = useActiveClock();
   // Set before the first await, so a second press in the same frame waits too
   const inFlight = useRef(false);
   // Ratings sent by I don't know, which can be undone on any card type
@@ -221,7 +223,7 @@ export function Sitting({ items, now }: { items: SittingCard[]; now: string }) {
         setLine(null);
         if (advance) {
           setIndex((at) => at + 1);
-          cardStart.current = Date.now();
+          cardClock.restart();
         }
         return;
       }
@@ -247,7 +249,7 @@ export function Sitting({ items, now }: { items: SittingCard[]; now: string }) {
       );
       if (advance) {
         setIndex((at) => at + 1);
-        cardStart.current = Date.now();
+        cardClock.restart();
       }
     },
     [items, router],
@@ -261,7 +263,7 @@ export function Sitting({ items, now }: { items: SittingCard[]; now: string }) {
             card: item.session,
             rating,
             answeredAt: new Date(),
-            durationMs: Date.now() - cardStart.current,
+            durationMs: cardClock.elapsed(),
           }
         : null,
     [item],
@@ -316,7 +318,7 @@ export function Sitting({ items, now }: { items: SittingCard[]; now: string }) {
   function nextCard() {
     setChecked(null);
     setIndex((at) => at + 1);
-    cardStart.current = Date.now();
+    cardClock.restart();
   }
 
   // Moves on from a rating the API turned down for good, leaving the card as it was
@@ -341,7 +343,7 @@ export function Sitting({ items, now }: { items: SittingCard[]; now: string }) {
       setChecked(null);
       setUndone(true);
       setIndex(line.at);
-      cardStart.current = Date.now();
+      cardClock.restart();
       setAnnouncement("Rating undone.");
       return;
     }

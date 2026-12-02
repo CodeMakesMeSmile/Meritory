@@ -48,6 +48,7 @@ export {
 export {
   createPracticeStore,
   type FinishInput,
+  MAX_ACTIVE_SECONDS,
   type NewPracticeSession,
   type NewRun,
   type PracticeLimits,
@@ -55,6 +56,8 @@ export {
   type StoredPracticeSession,
   type StoredPracticeSummary,
   type StoredRun,
+  type TimePart,
+  type TimeResult,
 } from "./practice/practice-store.ts";
 export {
   type CardKey,

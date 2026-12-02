@@ -20,6 +20,7 @@ export {
   MAX_CODE_BYTES,
   MAX_CODE_LENGTH,
 } from "./code.ts";
+export { WeekHoursResponse } from "./hours.ts";
 export {
   CodeRunResult,
   DEADLINE_GRACE_MS,
@@ -39,6 +40,8 @@ export {
   PracticeRun,
   PracticeSession,
   PracticeSummary,
+  PracticeTimeBody,
+  PracticeTimeResponse,
   StartPracticeBody,
 } from "./practice.ts";
 export {

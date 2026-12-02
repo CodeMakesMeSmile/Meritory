@@ -1,18 +1,22 @@
+import { randomUUID } from "node:crypto";
 import {
   and,
   asc,
   count,
   desc,
   eq,
+  gte,
   inArray,
   isNotNull,
   isNull,
+  sql,
 } from "drizzle-orm";
 import type { Database } from "../db/client.ts";
 import {
   practiceRuns,
   practiceScores,
   practiceSessions,
+  practiceTime,
 } from "../db/schema.ts";
 
 type SessionRow = typeof practiceSessions.$inferSelect;
@@ -103,6 +107,17 @@ export type LockResult =
   | Closed
   | { kind: "not_rehearsal" };
 
+/** The most time one session can hold, a whole day */
+export const MAX_ACTIVE_SECONDS = 86_400;
+
+export interface TimePart {
+  /** Made by the app, so a retried save counts once */
+  id: string;
+  seconds: number;
+}
+
+export type TimeResult = { kind: "saved"; activeSeconds: number } | Closed;
+
 export type FinishResult =
   | { kind: "finished"; session: StoredPracticeSession }
   | Closed
@@ -181,6 +196,16 @@ async function ownSessionForUpdate(tx: Tx, userId: string, id: string) {
     )
     .for("update");
   return row;
+}
+
+async function timeOf(db: Reader, sessionId: string) {
+  const [row] = await db
+    .select({
+      seconds: sql<number>`coalesce(sum(${practiceTime.seconds}), 0)::int`,
+    })
+    .from(practiceTime)
+    .where(eq(practiceTime.sessionId, sessionId));
+  return row?.seconds ?? 0;
 }
 
 async function detailsOf(db: Reader, row: SessionRow) {
@@ -348,6 +373,48 @@ export function createPracticeStore(
       });
     },
 
+    /** Adds time in use to an open session, up to a day in all */
+    async addTime(
+      userId: string,
+      sessionId: string,
+      part: TimePart,
+      now: Date,
+    ): Promise<TimeResult> {
+      return db.transaction(async (tx) => {
+        const session = await ownSessionForUpdate(tx, userId, sessionId);
+        if (!session) return { kind: "not_found" };
+        if (session.finishedAt) return { kind: "already_finished" };
+        const counted = await timeOf(tx, sessionId);
+        const seconds = Math.min(part.seconds, MAX_ACTIVE_SECONDS - counted);
+        if (seconds <= 0) return { kind: "saved", activeSeconds: counted };
+        const [added] = await tx
+          .insert(practiceTime)
+          .values({ id: part.id, sessionId, userId, seconds, savedAt: now })
+          .onConflictDoNothing()
+          .returning({ seconds: practiceTime.seconds });
+        return {
+          kind: "saved",
+          activeSeconds: counted + (added?.seconds ?? 0),
+        };
+      });
+    },
+
+    /** Practice time in use saved since a moment, across every session */
+    async timeSince(userId: string, since: Date): Promise<number> {
+      const [row] = await db
+        .select({
+          seconds: sql<number>`coalesce(sum(${practiceTime.seconds}), 0)::int`,
+        })
+        .from(practiceTime)
+        .where(
+          and(
+            eq(practiceTime.userId, userId),
+            gte(practiceTime.savedAt, since),
+          ),
+        );
+      return row?.seconds ?? 0;
+    },
+
     /** Saves the scores and debrief, after which the session can't change */
     async finish(
       userId: string,
@@ -361,6 +428,21 @@ export function createPracticeStore(
         if (session.finishedAt) return { kind: "already_finished" };
         if (session.mode === "rehearsal" && !session.lockedAt)
           return { kind: "not_locked" };
+        // The finish carries the time since the last save, so it tops up the parts
+        const counted = await timeOf(tx, id);
+        const active = Math.min(
+          Math.max(input.activeSeconds ?? 0, counted),
+          MAX_ACTIVE_SECONDS,
+        );
+        if (active > counted) {
+          await tx.insert(practiceTime).values({
+            id: randomUUID(),
+            sessionId: id,
+            userId,
+            seconds: active - counted,
+            savedAt: now,
+          });
+        }
         const scores = Object.entries(input.scores);
         if (scores.length > 0) {
           await tx.insert(practiceScores).values(
@@ -384,7 +466,8 @@ export function createPracticeStore(
             lesson: input.lesson?.trim() || null,
             lookedUp: input.lookedUp ?? null,
             explained: input.explained ?? null,
-            activeSeconds: input.activeSeconds ?? null,
+            activeSeconds:
+              input.activeSeconds === undefined && active === 0 ? null : active,
             firstPassSeconds: input.firstPassSeconds ?? null,
             finishedAt: now,
           })

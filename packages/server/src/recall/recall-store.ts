@@ -23,6 +23,7 @@ import {
   lt,
   ne,
   notExists,
+  sql,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Database } from "../db/client.ts";
@@ -500,6 +501,30 @@ export function createRecallStore(db: Database["db"]) {
      * Reviews since then of cards last seen before then, so new cards and
      * same-day repeats don't count toward a reviews cap
      */
+    /** Time spent on reviews since a moment, leaving out ones later undone */
+    async reviewMsSince(userId: string, since: Date): Promise<number> {
+      const undo = alias(recallReviews, "undo");
+      const [row] = await db
+        .select({
+          ms: sql<number>`coalesce(sum(${recallReviews.durationMs}), 0)::bigint`,
+        })
+        .from(recallReviews)
+        .where(
+          and(
+            eq(recallReviews.userId, userId),
+            isNotNull(recallReviews.rating),
+            gte(recallReviews.reviewTime, since),
+            notExists(
+              db
+                .select({ id: undo.id })
+                .from(undo)
+                .where(eq(undo.undoes, recallReviews.id)),
+            ),
+          ),
+        );
+      return Number(row?.ms ?? 0);
+    },
+
     async reviewsSince(userId: string, since: Date): Promise<number> {
       const undo = alias(recallReviews, "undo");
       const [row] = await db
