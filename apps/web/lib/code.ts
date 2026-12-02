@@ -15,6 +15,14 @@ export const LANGUAGE_NAMES: Record<CodeLanguage, string> = {
   python: "Python",
 };
 
+/** The most code one answer can hold, the same cap the API checks */
+export const MAX_CODE = 65536;
+
+export const INDENT: Record<CodeLanguage, string> = {
+  typescript: "  ",
+  python: "    ",
+};
+
 const TS_TYPES: Record<string, string> = {
   int: "number",
   long: "number",
