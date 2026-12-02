@@ -566,12 +566,6 @@ export function CodePractice({
               ))}
             </ol>
           )}
-          {result.status === "pass" && (
-            <p className="text-body">
-              Nice work. Try the sibling exercise next, or come back in a few
-              days and solve this one again from memory.
-            </p>
-          )}
         </section>
       )}
     </div>

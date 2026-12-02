@@ -239,6 +239,65 @@ describe("Debrief", () => {
     expect(text(html)).not.toContain("Save debrief");
   });
 
+  const pair = {
+    trackId: "dsa",
+    chapterId: "arrays-and-hashing",
+  };
+
+  it("says when the transfer check falls, before saving", () => {
+    const words = text(
+      render({
+        run: codingRun(8),
+        initial: {
+          transfer: {
+            checkFor: null,
+            nextCheck: {
+              ...pair,
+              exerciseId: "pairs-with-gap",
+              title: "Pairs a set gap apart",
+              dueOn: "2026-12-04",
+            },
+          },
+        },
+      }),
+    );
+    expect(words).toContain(
+      "What happens next Transfer check on Friday, December 4: Pairs a set gap apart, the sibling of this problem. It shows on Home that day.",
+    );
+    expect(words.indexOf("What happens next")).toBeGreaterThan(
+      words.indexOf("One line to remember"),
+    );
+    expect(words).not.toContain("Transfer check for");
+  });
+
+  it("marks a transfer check's own Debrief, which sets no next check", () => {
+    const words = text(
+      render({
+        initial: {
+          transfer: {
+            checkFor: {
+              ...pair,
+              exerciseId: "price-pair",
+              title: "Two prices for a gift card",
+            },
+            nextCheck: null,
+          },
+        },
+      }),
+    );
+    expect(words).toContain(
+      "Debrief Transfer check for Two prices for a gift card",
+    );
+    expect(words).not.toContain("What happens next");
+  });
+
+  it("leaves What happens next out when there's no check to set", () => {
+    const words = text(
+      render({ initial: { transfer: { checkFor: null, nextCheck: null } } }),
+    );
+    expect(words).not.toContain("What happens next");
+  });
+
   it("shows the line to remember once saved", () => {
     const words = text(
       render({

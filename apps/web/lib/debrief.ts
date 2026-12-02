@@ -199,6 +199,30 @@ export function writeOpenDebrief(
   );
 }
 
+/** What a session means for transfer checks, as the API says */
+export type DebriefTransfer = Pick<PracticeSession, "checkFor" | "nextCheck">;
+
+/** "Friday, December 4" for a YYYY-MM-DD day, which is the same anywhere */
+export function checkDay(day: string) {
+  const [year = 0, month = 1, date = 1] = day.split("-").map(Number);
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: "UTC",
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+  }).format(new Date(Date.UTC(year, month - 1, date)));
+}
+
+/** Reads the session for its transfer check, and nothing when it can't */
+export async function readTransfer(
+  sessionId: string,
+): Promise<DebriefTransfer | null> {
+  const session = await getPractice(sessionId);
+  if (!session.ok) return null;
+  const { checkFor, nextCheck } = session.value;
+  return { checkFor, nextCheck };
+}
+
 /** "41 minutes", rounded up so a short session isn't 0 */
 export function durationText(seconds: number) {
   const minutes = Math.max(1, Math.ceil(seconds / 60));
