@@ -12,9 +12,12 @@ import {
   PracticeTimeBody,
   PracticeTimeResponse,
   StartPracticeBody,
+  TransferChecksResponse,
 } from "@meritory/contracts";
+import { addDays } from "@meritory/learning";
 import type {
   PracticeStore,
+  ScheduledCheck,
   StoredPracticeSession,
   StoredRun,
 } from "@meritory/server";
@@ -27,7 +30,12 @@ export interface PracticeDependencies {
   chapters: ServedChapter[];
   /** The server's clock, which tests replace */
   now: () => Date;
+  /** The learner's own calendar day, as YYYY-MM-DD */
+  today: (userId: string) => Promise<string>;
 }
+
+/** Days from a Debrief to its transfer check, so it tests transfer and not short-term memory */
+export const TRANSFER_DAYS = 3;
 
 /** Requests each user may make in a minute */
 export const PRACTICE_LIMITS = {
@@ -61,7 +69,9 @@ export function runJson(run: StoredRun) {
   return { ...run, ranAt: run.ranAt.toISOString() };
 }
 
-function sessionJson(session: StoredPracticeSession): PracticeSession {
+function sessionJson(
+  session: StoredPracticeSession,
+): Omit<PracticeSession, "checkFor" | "nextCheck"> {
   return {
     id: session.id,
     trackId: session.trackId,
@@ -85,6 +95,16 @@ function sessionJson(session: StoredPracticeSession): PracticeSession {
     explained: session.explained,
     runs: session.runs.map(runJson),
   };
+}
+
+/** The sibling to check, or nothing when it isn't in the content */
+function siblingOf(
+  chapters: ServedChapter[],
+  key: { trackId: string; chapterId: string; exerciseId: string },
+) {
+  const exercise = findExercise(chapters, key);
+  if (!exercise) return undefined;
+  return findExercise(chapters, { ...key, exerciseId: exercise.sibling });
 }
 
 export function findExercise(
@@ -130,6 +150,69 @@ function resultOf(
     total: levels.reduce((sum, level) => sum + level, 0),
     max: levels.length * 4,
     passed: null,
+  };
+}
+
+/** The session with what it means for transfer checks */
+async function described(
+  deps: PracticeDependencies,
+  userId: string,
+  session: StoredPracticeSession,
+): Promise<PracticeSession> {
+  const json = sessionJson(session);
+  const titled = (check: ScheduledCheck) => {
+    const exercise = findExercise(deps.chapters, check);
+    return exercise ? { ...check, title: exercise.title } : null;
+  };
+  if (session.checkFor) {
+    const original = findExercise(deps.chapters, {
+      ...session,
+      exerciseId: session.checkFor,
+    });
+    return {
+      ...json,
+      checkFor: original
+        ? {
+            trackId: session.trackId,
+            chapterId: session.chapterId,
+            exerciseId: original.id,
+            title: original.title,
+          }
+        : null,
+      nextCheck: null,
+    };
+  }
+  if (session.setCheck) {
+    return { ...json, checkFor: null, nextCheck: titled(session.setCheck) };
+  }
+  const sibling = siblingOf(deps.chapters, session);
+  if (!sibling) return { ...json, checkFor: null, nextCheck: null };
+  const waiting = await deps.store.openCheck(
+    userId,
+    session.trackId,
+    sibling.id,
+  );
+  if (waiting) return { ...json, checkFor: null, nextCheck: titled(waiting) };
+  if (session.finishedAt) return { ...json, checkFor: null, nextCheck: null };
+  return {
+    ...json,
+    checkFor: null,
+    nextCheck: titled(await nextCheckFor(deps, userId, session)),
+  };
+}
+
+/** The check a finish today would set */
+async function nextCheckFor(
+  deps: PracticeDependencies,
+  userId: string,
+  session: Pick<StoredPracticeSession, "trackId" | "chapterId" | "exerciseId">,
+): Promise<ScheduledCheck> {
+  const sibling = siblingOf(deps.chapters, session);
+  return {
+    trackId: session.trackId,
+    chapterId: session.chapterId,
+    exerciseId: sibling?.id ?? "",
+    dueOn: addDays(await deps.today(userId), TRANSFER_DAYS),
   };
 }
 
@@ -189,22 +272,26 @@ export async function registerPracticeRoutes(
         });
       }
       const now = deps.now();
-      const result = await deps.store.start({
-        id,
-        userId: user.id,
-        trackId,
-        chapterId,
-        exerciseId,
-        exerciseVersion: exercise.version,
-        kind: exercise.kind,
-        rubricId: exercise.rubric.id,
-        rubricVersion: exercise.rubric.version,
-        mode,
-        startedAt: now,
-        endsAt: timed
-          ? new Date(now.getTime() + (minutes ?? 0) * 60_000)
-          : null,
-      });
+      const today = await deps.today(user.id);
+      const result = await deps.store.start(
+        {
+          id,
+          userId: user.id,
+          trackId,
+          chapterId,
+          exerciseId,
+          exerciseVersion: exercise.version,
+          kind: exercise.kind,
+          rubricId: exercise.rubric.id,
+          rubricVersion: exercise.rubric.version,
+          mode,
+          startedAt: now,
+          endsAt: timed
+            ? new Date(now.getTime() + (minutes ?? 0) * 60_000)
+            : null,
+        },
+        today,
+      );
       if (result.kind === "id_reused") {
         return refuse(reply, 409, {
           code: PRACTICE_ERRORS.idReused,
@@ -213,7 +300,7 @@ export async function registerPracticeRoutes(
       }
       return reply
         .code(result.kind === "started" ? 201 : 200)
-        .send(sessionJson(result.session));
+        .send(await described(deps, user.id, result.session));
     },
   );
 
@@ -233,7 +320,9 @@ export async function registerPracticeRoutes(
       const { trackId, exerciseId } = request.query;
       const listed = await deps.store.list(user.id, trackId, exerciseId);
       return {
-        open: listed.open.map(sessionJson),
+        open: await Promise.all(
+          listed.open.map((session) => described(deps, user.id, session)),
+        ),
         finished: listed.finished.map((s) => ({
           ...s,
           startedAt: s.startedAt.toISOString(),
@@ -258,7 +347,7 @@ export async function registerPracticeRoutes(
       const { user } = request.current as CurrentSession;
       const session = await deps.store.session(user.id, request.params.id);
       if (!session) return refuse(reply, 404, NOT_FOUND);
-      return sessionJson(session);
+      return described(deps, user.id, session);
     },
   );
 
@@ -285,7 +374,7 @@ export async function registerPracticeRoutes(
       );
       switch (result.kind) {
         case "locked":
-          return sessionJson(result.session);
+          return described(deps, user.id, result.session);
         case "too_late":
           return refuse(reply, 409, {
             code: PRACTICE_ERRORS.deadlinePassed,
@@ -302,6 +391,47 @@ export async function registerPracticeRoutes(
         default:
           return refuse(reply, 404, NOT_FOUND);
       }
+    },
+  );
+
+  scope.get(
+    "/practice/transfer-checks",
+    {
+      schema: {
+        summary: "Transfer checks due on or before your day",
+        tags: ["practice"],
+        response: { 200: TransferChecksResponse },
+      },
+      config: perMinute(PRACTICE_LIMITS.reads, "practice-reads"),
+    },
+    async (request) => {
+      const { user } = request.current as CurrentSession;
+      const due = await deps.store.dueChecks(
+        user.id,
+        await deps.today(user.id),
+      );
+      // A check whose exercise left the content can't be done, so it's left out
+      const checks = due.flatMap((check) => {
+        const exercise = findExercise(deps.chapters, check);
+        const original = findExercise(deps.chapters, {
+          ...check,
+          exerciseId: check.forExerciseId,
+        });
+        if (!exercise || !original) return [];
+        return [
+          {
+            id: check.id,
+            trackId: check.trackId,
+            chapterId: check.chapterId,
+            exerciseId: check.exerciseId,
+            title: exercise.title,
+            kind: exercise.kind,
+            forTitle: original.title,
+            dueOn: check.dueOn,
+          },
+        ];
+      });
+      return { checks } satisfies TransferChecksResponse;
     },
   );
 
@@ -404,15 +534,19 @@ export async function registerPracticeRoutes(
               : "Only a miss has a cause.",
         });
       }
+      const next = siblingOf(deps.chapters, session)
+        ? await nextCheckFor(deps, user.id, session)
+        : null;
       const finished = await deps.store.finish(
         user.id,
         session.id,
         { ...body, ...result },
         deps.now(),
+        next,
       );
       switch (finished.kind) {
         case "finished":
-          return sessionJson(finished.session);
+          return described(deps, user.id, finished.session);
         case "not_locked":
           return refuse(reply, 409, {
             code: PRACTICE_ERRORS.notLocked,

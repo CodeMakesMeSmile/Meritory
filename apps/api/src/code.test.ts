@@ -64,6 +64,8 @@ const OPEN: StoredPracticeSession = {
   finishedAt: null,
   activeSeconds: null,
   firstPassSeconds: null,
+  checkFor: null,
+  setCheck: null,
   answer: null,
   total: null,
   max: null,

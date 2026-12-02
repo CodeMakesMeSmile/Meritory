@@ -16,7 +16,10 @@ export interface ServedCoding {
 /** What a practice session fixes when it starts, and the rubric its scores are checked against */
 export interface ServedExercise {
   id: string;
+  title: string;
   kind: "coding" | "design";
+  /** The paired exercise in the same chapter, tried a few days later */
+  sibling: string;
   version: number;
   requires: string[];
   rubric: {
@@ -71,7 +74,9 @@ export function indexContent(bundle: Pick<Bundle, "tracks">): ServedChapter[] {
         return [
           {
             id: exercise.id,
+            title: exercise.title,
             kind: exercise.kind,
+            sibling: exercise.sibling,
             version: exercise.version,
             requires: exercise.requires ?? [],
             rubric: {
