@@ -16,6 +16,10 @@ vi.mock("@/lib/server-api", () => ({
   getSettings: async () => null,
 }));
 
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ "x-nonce": "abc" }),
+}));
+
 const { default: ExercisePage } = await import("./page.tsx");
 
 const levels = ["Weak.", "Thin.", "Solid.", "Strong."];
@@ -218,6 +222,8 @@ describe("exercise page", () => {
     expect(html).toContain(
       "export function pairSum(nums: number[], target: number): number[]",
     );
+    // The code shows while the editor loads after the page
+    expect(html).toContain('aria-busy="true"');
     expect(html).not.toContain("Score my answer");
     expect(html).not.toContain("Answer mode");
   });

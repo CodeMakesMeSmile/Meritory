@@ -2,6 +2,8 @@
 
 import type { CodeLanguage, CodeRunResponse } from "@meritory/contracts";
 import {
+  type ComponentProps,
+  type ComponentType,
   type KeyboardEvent,
   useEffect,
   useId,
@@ -11,11 +13,14 @@ import {
 } from "react";
 import { Alert } from "@/components/alert";
 import { Button } from "@/components/button";
+import type { CodeEditor, CodeEditorHandle } from "@/components/code-editor";
 import { CountSquares } from "@/components/count-squares";
 import {
   CODE_RUN_ERRORS,
   type CodingExercise,
+  INDENT,
   LANGUAGE_NAMES,
+  MAX_CODE,
   readCode,
   runCode,
   runCounter,
@@ -38,11 +43,6 @@ export function offeredLanguages(
   const offered = LANGUAGES.filter((language) => listed.includes(language));
   return offered.length > 0 ? offered : LANGUAGES;
 }
-const INDENT: Record<CodeLanguage, string> = {
-  typescript: "  ",
-  python: "    ",
-};
-const MAX_CODE = 65536;
 
 const STATUS = {
   pass: { label: "Passed", className: "text-success" },
@@ -58,6 +58,7 @@ export function CodePractice({
   signature,
   languages,
   preferred,
+  nonce,
 }: {
   trackId: string;
   chapterId: string;
@@ -67,6 +68,8 @@ export function CodePractice({
   languages?: readonly string[];
   /** The language from Settings, which every exercise starts in */
   preferred: CodeLanguage;
+  /** This request's CSP nonce, for the editor's style sheets */
+  nonce?: string;
 }) {
   const offered = useMemo(() => offeredLanguages(languages), [languages]);
   const [language, setLanguage] = useState<CodeLanguage>("typescript");
@@ -81,7 +84,10 @@ export function CodePractice({
   const session = useRef<string | null>(null);
   const leaving = useRef(false);
   const resultRef = useRef<HTMLHeadingElement>(null);
-  const editorRef = useRef<HTMLTextAreaElement>(null);
+  const [full, setFull] = useState(false);
+  const editor = useEditor();
+  const editorRef = useRef<CodeEditorHandle>(null);
+  const plainRef = useRef<HTMLTextAreaElement>(null);
   const id = useId();
 
   useEffect(() => {
@@ -123,6 +129,12 @@ export function CodePractice({
     setResult(null);
     setProblem(null);
     setConfirmReset(false);
+    setFull(false);
+  }
+
+  function edit(next: string) {
+    setCode(next);
+    if (next.length < MAX_CODE) setFull(false);
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -206,7 +218,9 @@ export function CodePractice({
     setResult(null);
     setProblem(null);
     setConfirmReset(false);
+    setFull(false);
     editorRef.current?.focus();
+    plainRef.current?.focus();
   }
 
   const passed = result?.tests.filter((t) => t.status === "pass").length ?? 0;
@@ -242,26 +256,53 @@ export function CodePractice({
             </label>
           ))}
         </fieldset>
-        <label htmlFor={`${id}-code`} className="text-small text-secondary">
+        <p id={`${id}-label`} className="text-small text-secondary">
           Fill in the {LANGUAGE_NAMES[language]} below. Your draft stays in this
           browser, and each test run is saved to your account.
-        </label>
-        <textarea
-          id={`${id}-code`}
-          ref={editorRef}
-          aria-describedby={`${id}-keys`}
-          value={code}
-          maxLength={MAX_CODE}
-          spellCheck={false}
-          autoCapitalize="off"
-          autoComplete="off"
-          autoCorrect="off"
-          wrap="off"
-          onKeyDown={onKeyDown}
-          onChange={(event) => setCode(event.target.value)}
-          rows={16}
-          className="focus-ring min-h-80 resize-y border border-border bg-card p-3 font-mono text-small"
-        />
+        </p>
+        {editor.status === "ready" ? (
+          <editor.Editor
+            ref={editorRef}
+            code={code}
+            language={language}
+            nonce={nonce}
+            labelledBy={`${id}-label`}
+            describedBy={`${id}-keys`}
+            onChange={edit}
+            onFull={() => setFull(true)}
+          />
+        ) : editor.status === "loading" ? (
+          // The code as it will look, so nothing moves when the editor arrives
+          <pre
+            aria-busy="true"
+            className="max-h-[70vh] min-h-80 overflow-auto border border-border bg-card p-3 font-mono text-code whitespace-pre-wrap"
+          >
+            {code}
+          </pre>
+        ) : (
+          <textarea
+            id={`${id}-code`}
+            ref={plainRef}
+            aria-labelledby={`${id}-label`}
+            aria-describedby={`${id}-keys`}
+            value={code}
+            maxLength={MAX_CODE}
+            spellCheck={false}
+            autoCapitalize="off"
+            autoComplete="off"
+            autoCorrect="off"
+            wrap="off"
+            onKeyDown={onKeyDown}
+            onChange={(event) => edit(event.target.value)}
+            rows={16}
+            className="focus-ring min-h-80 resize-y border border-border bg-card p-3 font-mono text-code"
+          />
+        )}
+        {full && (
+          <p role="status" className="text-small">
+            Your code has reached the 64 KB limit, so the rest wasn't added.
+          </p>
+        )}
         <p id={`${id}-keys`} className="text-small text-secondary">
           Tab indents. To leave the box, press Esc, then Tab.
         </p>
@@ -362,4 +403,26 @@ export function CodePractice({
       )}
     </div>
   );
+}
+
+type Editor = typeof CodeEditor;
+
+/** Loads CodeMirror after the page, and falls back to a plain box if it can't */
+function useEditor():
+  | { status: "loading" | "failed" }
+  | { status: "ready"; Editor: ComponentType<ComponentProps<Editor>> } {
+  const [loaded, setLoaded] = useState<Editor | "failed" | null>(null);
+  useEffect(() => {
+    let live = true;
+    import("@/components/code-editor").then(
+      (module) => live && setLoaded(() => module.CodeEditor),
+      () => live && setLoaded("failed"),
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
+  if (loaded === "failed") return { status: "failed" };
+  if (!loaded) return { status: "loading" };
+  return { status: "ready", Editor: loaded };
 }
