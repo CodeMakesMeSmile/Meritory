@@ -83,6 +83,7 @@ export interface FinishInput {
   lookedUp?: boolean;
   explained?: boolean;
   activeSeconds?: number;
+  firstPassSeconds?: number;
 }
 
 export type StartResult =
@@ -384,6 +385,7 @@ export function createPracticeStore(
             lookedUp: input.lookedUp ?? null,
             explained: input.explained ?? null,
             activeSeconds: input.activeSeconds ?? null,
+            firstPassSeconds: input.firstPassSeconds ?? null,
             finishedAt: now,
           })
           .where(eq(practiceSessions.id, id))

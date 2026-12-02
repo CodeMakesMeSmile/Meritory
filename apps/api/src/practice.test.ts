@@ -36,6 +36,8 @@ const DESIGN = {
   exerciseId: "unified-data-api",
 };
 
+const DEBRIEF = { lookedUp: false, explained: true };
+
 let app: Awaited<ReturnType<typeof buildApp>> | undefined;
 let content: ServedContent;
 
@@ -115,7 +117,7 @@ describe("practice routes refuse bad requests before the database", () => {
     {
       method: "POST" as const,
       url: `/v1/practice/sessions/${id}/finish`,
-      payload: { scores: {} },
+      payload: { scores: {}, ...DEBRIEF },
     },
   ];
 
@@ -162,12 +164,12 @@ describe("practice routes refuse bad requests before the database", () => {
         {
           method: "POST" as const,
           url: `/v1/practice/sessions/${id}/finish`,
-          payload: { scores: { [attack]: 3 } },
+          payload: { scores: { [attack]: 3 }, ...DEBRIEF },
         },
         {
           method: "POST" as const,
           url: `/v1/practice/sessions/${id}/finish`,
-          payload: { scores: {}, cause: attack },
+          payload: { scores: {}, cause: attack, ...DEBRIEF },
         },
       ]) {
         const res = await api.inject({ ...route, headers });
@@ -196,7 +198,7 @@ describe("practice routes refuse bad requests before the database", () => {
         method: "POST",
         url: `/v1/practice/sessions/${id}/finish`,
         headers,
-        payload: { scores: {}, lesson },
+        payload: { scores: {}, lesson, ...DEBRIEF },
       });
       expect(res.statusCode).toBe(400);
     }
@@ -259,7 +261,7 @@ describe.skipIf(!url)("practice routes against Postgres", () => {
           headers: { cookie: `session=${cookie}`, origin: ORIGIN },
           payload,
         });
-    return { anna: as("anna"), other: as("other") };
+    return { anna: as("anna"), other: as("other"), annaId: anna };
   }
 
   const designCriteria = () =>
@@ -294,7 +296,8 @@ describe.skipIf(!url)("practice routes against Postgres", () => {
       (await other("POST", `${base}/lock`, { answer: "x" })).statusCode,
     ).toBe(404);
     expect(
-      (await other("POST", `${base}/finish`, { scores: {} })).statusCode,
+      (await other("POST", `${base}/finish`, { scores: {}, ...DEBRIEF }))
+        .statusCode,
     ).toBe(404);
     const listed = await other(
       "GET",
@@ -315,8 +318,9 @@ describe.skipIf(!url)("practice routes against Postgres", () => {
       new Date(NOW.getTime() + 45 * MINUTE).toISOString(),
     );
     const base = `/v1/practice/sessions/${started.json().id}`;
-    const scores = Object.fromEntries(designCriteria().map((id) => [id, 3]));
-    expect((await anna("POST", `${base}/finish`, { scores })).json().code).toBe(
+    const scores = Object.fromEntries(designCriteria().map((id) => [id, 2]));
+    const debrief = { scores, cause: "froze", ...DEBRIEF };
+    expect((await anna("POST", `${base}/finish`, debrief)).json().code).toBe(
       "practice_not_locked",
     );
     clock = new Date(NOW.getTime() + 30 * MINUTE);
@@ -324,21 +328,33 @@ describe.skipIf(!url)("practice routes against Postgres", () => {
     const locked = await anna("POST", `${base}/lock`, { answer });
     expect(locked.json()).toMatchObject({ answer });
     expect(
-      (await anna("POST", `${base}/finish`, { scores, answer: "x" }))
+      (await anna("POST", `${base}/finish`, { ...debrief, answer: "x" }))
         .statusCode,
     ).toBe(400);
+    expect(
+      (
+        await anna("POST", `${base}/finish`, {
+          ...debrief,
+          firstPassSeconds: 60,
+        })
+      ).statusCode,
+    ).toBe(400);
     const finished = await anna("POST", `${base}/finish`, {
-      scores,
-      cause: "froze",
+      ...debrief,
+      lesson: "Say the trade-off out loud",
       activeSeconds: 1800,
     });
     expect(finished.statusCode).toBe(200);
     expect(finished.json()).toMatchObject({
-      total: 3 * designCriteria().length,
+      total: 2 * designCriteria().length,
+      passed: false,
       cause: "froze",
+      lesson: "Say the trade-off out loud",
+      lookedUp: false,
+      explained: true,
       finishedAt: clock.toISOString(),
     });
-    expect((await anna("POST", `${base}/finish`, { scores })).json().code).toBe(
+    expect((await anna("POST", `${base}/finish`, debrief)).json().code).toBe(
       "practice_finished",
     );
     const listed = await anna(
@@ -376,11 +392,71 @@ describe.skipIf(!url)("practice routes against Postgres", () => {
     const [first, ...rest] = designCriteria();
     const some = Object.fromEntries(rest.map((c) => [c, 4]));
     for (const scores of [some, { ...some, [first as string]: 4, extra: 2 }]) {
-      const res = await anna("POST", base, { scores });
+      const res = await anna("POST", base, { scores, ...DEBRIEF });
       expect(res.json().code).toBe("practice_scores_dont_match");
     }
     const all = { ...some, [first as string]: 4 };
-    const done = await anna("POST", base, { scores: all, answer: "Answer" });
+    const withCause = { scores: all, cause: "froze", ...DEBRIEF };
+    expect((await anna("POST", base, withCause)).json().code).toBe(
+      "practice_cause_doesnt_fit",
+    );
+    const done = await anna("POST", base, {
+      scores: all,
+      answer: "Answer",
+      ...DEBRIEF,
+    });
     expect(done.json()).toMatchObject({ passed: true, answer: "Answer" });
+  });
+
+  it("sets Correctness from the last run and asks for a cause on a miss", async () => {
+    const { anna, annaId } = await twoLearners();
+    const id = (await anna("POST", "/v1/practice/sessions", startBody())).json()
+      .id;
+    const base = `/v1/practice/sessions/${id}/finish`;
+    const self = { approach: 3, "code-quality": 3, communication: 2 };
+    expect(
+      (await anna("POST", base, { scores: self, ...DEBRIEF })).json().code,
+    ).toBe("practice_no_run");
+    const tests = (passing: number) =>
+      Array.from({ length: 11 }, (_, i) => ({
+        name: `case ${i}`,
+        status: i < passing ? ("pass" as const) : ("fail" as const),
+      }));
+    for (const passing of [11, 8]) {
+      await store.addRun(annaId, id, {
+        language: "typescript",
+        status: passing === 11 ? "pass" : "fail",
+        tests: tests(passing),
+        code: "export {}",
+        durationMs: 40,
+        ranAt: new Date(NOW.getTime() + (11 - passing) * 1000),
+      });
+    }
+    expect(
+      (await anna("POST", base, { scores: self, ...DEBRIEF })).json().code,
+    ).toBe("practice_cause_doesnt_fit");
+    const miss = { scores: self, cause: "code-bug", ...DEBRIEF };
+    expect(
+      (
+        await anna("POST", base, {
+          ...miss,
+          activeSeconds: 600,
+          firstPassSeconds: 900,
+        })
+      ).statusCode,
+    ).toBe(400);
+    const done = await anna("POST", base, {
+      ...miss,
+      activeSeconds: 900,
+      firstPassSeconds: 600,
+    });
+    expect(done.statusCode).toBe(200);
+    expect(done.json()).toMatchObject({
+      scores: { ...self, correctness: 2 },
+      total: 10,
+      max: 16,
+      passed: false,
+      cause: "code-bug",
+    });
   });
 });

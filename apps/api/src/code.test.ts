@@ -63,6 +63,7 @@ const OPEN: StoredPracticeSession = {
   lockedAt: null,
   finishedAt: null,
   activeSeconds: null,
+  firstPassSeconds: null,
   answer: null,
   total: null,
   max: null,

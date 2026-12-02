@@ -25,13 +25,42 @@ export function selfCriteria<R extends ScoredRubric>(
   return rubric.criteria.filter((criterion) => criterion.scoredBy === "self");
 }
 
-/** Applies the rubric's pass rule and the exercise's required criteria */
+/** The parts of a checked run its tests level reads */
+export interface CheckedRun {
+  status: "pass" | "fail" | "error";
+  passed: number;
+  total: number;
+}
+
+/**
+ * The level tests give a run, from the rubric's wording: every case passes,
+ * one or two fail, at least half pass, or fewer pass or the code doesn't run
+ */
+export function testsLevel(run: CheckedRun | undefined): number {
+  if (!run || run.status === "error" || run.total === 0) return 1;
+  const failed = run.total - run.passed;
+  if (failed === 0) return 4;
+  if (failed <= 2) return 3;
+  return run.passed * 2 >= run.total ? 2 : 1;
+}
+
+/** Levels for the criteria tests score, all from the same run */
+export function testScores(rubric: ScoredRubric, run: CheckedRun | undefined) {
+  const level = testsLevel(run);
+  return Object.fromEntries(
+    rubric.criteria
+      .filter((criterion) => criterion.scoredBy === "tests")
+      .map((criterion) => [criterion.id, level]),
+  );
+}
+
+/** Applies the rubric's pass rule and the exercise's required criteria to every criterion */
 export function scoreResult(
   rubric: ScoredRubric,
   requires: readonly string[],
   scores: Scores,
 ): Result {
-  const criteria = selfCriteria(rubric);
+  const { criteria } = rubric;
   const total = criteria.reduce((sum, c) => sum + (scores[c.id] ?? 0), 0);
   const short = criteria.flatMap((criterion) => {
     const score = scores[criterion.id] ?? 0;
