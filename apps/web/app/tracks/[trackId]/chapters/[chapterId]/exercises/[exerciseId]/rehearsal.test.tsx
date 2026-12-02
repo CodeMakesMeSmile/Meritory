@@ -46,7 +46,6 @@ function render(stage: Stage, rehearsals: Rehearsals, now: number) {
       onPick={noop}
       onShowResult={noop}
       onDebrief={noop}
-      onBack={noop}
     />,
   );
 }
@@ -157,30 +156,27 @@ describe("rehearsal stages", () => {
     expect(html).not.toContain('role="timer"');
   });
 
-  it("debriefs the criteria under level 3, then shows the model answer", () => {
+  it("shows the result and model answer, then leads to the Debrief", () => {
     const run: Run = {
       ...lockRun(written, T0 + 45 * MINUTE),
       scores: { requirements: 3, "trade-offs": 1, estimates: 2 },
       scored: true,
-      debrief: { "trade-offs": "froze" },
     };
     const html = render("done", { current: run, past: [] }, T0 + 50 * MINUTE);
     expect(html).toContain("Not a pass yet");
-    expect(html).toContain("You scored 6 of 12.");
+    expect(html).toContain(
+      "You scored 6 of 12. It passes at 8, with no criterion below 2.",
+    );
+    expect(html).toContain("Trade-offs needs level 2 or more.");
     expect(html).toContain("Locked when time ran out, after 45:00.");
-    expect(html).toContain("What got in the way?");
-    expect(html).toContain("Trade-offs, level 1");
-    expect(html).toContain("Estimates, level 2");
-    expect(html).not.toContain("Requirements, level 3");
-    expect(html).toContain("I knew it but froze");
-    expect(html).toMatch(/checked="" value="froze"/);
-    expect(html).not.toMatch(/checked="" value="unknown"/);
+    expect(html).not.toContain("What got in the way?");
     expect(html).toContain("THE MODEL ANSWER");
-    expect(html).toContain("Back to rehearsals");
+    expect(html).toContain("Finish and debrief");
+    expect(html).not.toContain("Back to rehearsals");
     expect(textarea(html)).toMatch(/readonly/i);
   });
 
-  it("skips the debrief when nothing is under the bar", () => {
+  it("says when it passed", () => {
     const run: Run = {
       ...lockRun(written, T0 + 20 * MINUTE),
       scores: { requirements: 3, "trade-offs": 4, estimates: 3 },
@@ -189,7 +185,6 @@ describe("rehearsal stages", () => {
     const html = render("done", { current: run, past: [] }, T0 + 30 * MINUTE);
     expect(html).toContain("That&#x27;s a pass");
     expect(html).toContain("Locked when you finished, after 20:00.");
-    expect(html).not.toContain("What got in the way?");
     expect(html).toContain("THE MODEL ANSWER");
   });
 });

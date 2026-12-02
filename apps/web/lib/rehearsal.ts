@@ -1,13 +1,5 @@
 import { readStored, writeStored } from "./device-storage";
-import {
-  cleanScores,
-  MAX_ANSWER,
-  REQUIRED_LEVEL,
-  type Result,
-  type Rubric,
-  type Scores,
-  selfCriteria,
-} from "./practice";
+import { cleanScores, MAX_ANSWER, type Scores } from "./practice";
 
 export interface RehearsalMinutes {
   designReview: number;
@@ -42,8 +34,6 @@ export function rehearsalMinutes(
   return setting ? minutes[setting] : null;
 }
 
-export type Debrief = "unknown" | "froze";
-
 export interface Run {
   /** The server's session, which keeps the answer and result */
   sessionId: string;
@@ -56,7 +46,6 @@ export interface Run {
   scores: Scores;
   /** Set once the learner asked for the result */
   scored: boolean;
-  debrief: Record<string, Debrief>;
 }
 
 export interface PastRun {
@@ -89,7 +78,6 @@ export function startRun(session: {
     lockedAt: null,
     scores: {},
     scored: false,
-    debrief: {},
   };
 }
 
@@ -125,34 +113,11 @@ export function editAnswer(run: Run, answer: string, now: number): Run {
   return { ...run, answer: answer.slice(0, MAX_ANSWER) };
 }
 
-/** Shows the result with the past rehearsals until the server's list loads again */
-export function recordResult(state: Rehearsals, result: Result): Rehearsals {
+/** Shows the result once the answer has locked, which the Debrief then saves */
+export function markScored(state: Rehearsals): Rehearsals {
   const run = state.current;
   if (!run || run.scored || run.lockedAt === null) return state;
-  const entry: PastRun = {
-    startedAt: run.startedAt,
-    total: result.total,
-    max: result.max,
-    passed: result.passed,
-  };
-  return {
-    current: { ...run, scored: true },
-    past: [entry, ...state.past.filter((p) => p.startedAt !== run.startedAt)],
-  };
-}
-
-/** Saves a debrief answer on the current run */
-export function setDebrief(
-  state: Rehearsals,
-  criterionId: string,
-  answer: Debrief,
-): Rehearsals {
-  const run = state.current;
-  if (!run) return state;
-  return {
-    ...state,
-    current: { ...run, debrief: { ...run.debrief, [criterionId]: answer } },
-  };
+  return { ...state, current: { ...run, scored: true } };
 }
 
 export type Stage = "start" | "running" | "locked" | "done";
@@ -162,22 +127,6 @@ export function stageOf(state: Rehearsals, now: number): Stage {
   if (!run) return "start";
   if (!isLocked(run, now)) return "running";
   return run.scored ? "done" : "locked";
-}
-
-/** The solid level, or the rubric's lowest pass level if that's higher */
-export function debriefBar(rubric: Rubric) {
-  return Math.max(REQUIRED_LEVEL, rubric.pass.lowest);
-}
-
-/** Criteria scored under the bar, the ones the debrief asks about */
-export function debriefCriteria(rubric: Rubric, scores: Scores) {
-  const bar = debriefBar(rubric);
-  return selfCriteria(rubric).flatMap((criterion) => {
-    const level = scores[criterion.id] ?? 0;
-    return level < bar
-      ? [{ id: criterion.id, name: criterion.name, level }]
-      : [];
-  });
 }
 
 const MARKS = [30, 15, 10, 5, 1];
@@ -205,16 +154,6 @@ function isTime(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0;
 }
 
-function cleanDebrief(value: unknown): Record<string, Debrief> {
-  const debrief: Record<string, Debrief> = {};
-  if (typeof value === "object" && value !== null) {
-    for (const [id, answer] of Object.entries(value)) {
-      if (answer === "unknown" || answer === "froze") debrief[id] = answer;
-    }
-  }
-  return debrief;
-}
-
 const LONGEST = 3 * 60 * 60_000;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -240,7 +179,6 @@ function cleanRun(value: unknown): Run | null {
     lockedAt: locked,
     scores: cleanScores(run.scores),
     scored: run.scored === true && locked !== null,
-    debrief: cleanDebrief(run.debrief),
   };
 }
 
