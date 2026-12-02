@@ -450,6 +450,33 @@ describe.skipIf(!url)("recall store against Postgres", () => {
     });
   });
 
+  describe("time on reviews", () => {
+    it("sums the learner's review time since a moment, minus undone ones", async () => {
+      const me = await user();
+      const other = await user();
+      await store.start(me, CHAPTER, start);
+      await store.start(other, CHAPTER, start);
+      await store.review(me, input({ durationMs: 40_000 }), start);
+      const day = 24 * 60 * MINUTE;
+      await store.review(
+        me,
+        input({ answeredAt: later(2 * day), durationMs: 25_000 }),
+        later(2 * day),
+      );
+      const undone = input({
+        cardId: "card-b",
+        answeredAt: later(2 * day),
+        durationMs: 90_000,
+      });
+      await store.review(me, undone, later(2 * day));
+      await store.undo(me, undone.id, later(2 * day));
+      await store.review(other, input({ durationMs: 70_000 }), start);
+      expect(await store.reviewMsSince(me, start)).toBe(65_000);
+      expect(await store.reviewMsSince(me, later(day))).toBe(25_000);
+      expect(await store.reviewMsSince(me, later(3 * day))).toBe(0);
+    });
+  });
+
   describe("last missed", () => {
     it("follows the latest rating that still counts", async () => {
       const me = await user();

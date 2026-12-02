@@ -119,6 +119,11 @@ describe("practice routes refuse bad requests before the database", () => {
       url: `/v1/practice/sessions/${id}/finish`,
       payload: { scores: {}, ...DEBRIEF },
     },
+    {
+      method: "POST" as const,
+      url: `/v1/practice/sessions/${id}/time`,
+      payload: { id: randomUUID(), seconds: 60 },
+    },
   ];
 
   it("answers 401 without a session", async () => {
@@ -171,6 +176,11 @@ describe("practice routes refuse bad requests before the database", () => {
           url: `/v1/practice/sessions/${id}/finish`,
           payload: { scores: {}, cause: attack, ...DEBRIEF },
         },
+        {
+          method: "POST" as const,
+          url: `/v1/practice/sessions/${id}/time`,
+          payload: { id: attack, seconds: 60 },
+        },
       ]) {
         const res = await api.inject({ ...route, headers });
         expect(res.statusCode, `${route.url} ${attack}`).toBe(400);
@@ -201,6 +211,19 @@ describe("practice routes refuse bad requests before the database", () => {
         payload: { scores: {}, lesson, ...DEBRIEF },
       });
       expect(res.statusCode).toBe(400);
+    }
+  });
+
+  it("refuses time that isn't a whole number of seconds up to a day", async () => {
+    const api = await start({ practice: UNREACHABLE });
+    for (const seconds of [0, -5, 1.5, 86401, "60"]) {
+      const res = await api.inject({
+        method: "POST",
+        url: `/v1/practice/sessions/${id}/time`,
+        headers: { cookie: "session=good", origin: ORIGIN },
+        payload: { id: randomUUID(), seconds },
+      });
+      expect(res.statusCode, String(seconds)).toBe(400);
     }
   });
 
@@ -305,6 +328,47 @@ describe.skipIf(!url)("practice routes against Postgres", () => {
     );
     expect(listed.json()).toEqual({ open: [], finished: [] });
     expect((await anna("GET", base)).statusCode).toBe(200);
+  });
+
+  it("saves time for the owner while the session is open", async () => {
+    const { anna, other } = await twoLearners();
+    const id = (await anna("POST", "/v1/practice/sessions", startBody())).json()
+      .id;
+    const time = `/v1/practice/sessions/${id}/time`;
+    const part = { id: randomUUID(), seconds: 600 };
+    const saved = await anna("POST", time, part);
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json()).toEqual({ activeSeconds: 600 });
+    // A retried save counts once
+    expect((await anna("POST", time, part)).json()).toEqual({
+      activeSeconds: 600,
+    });
+    expect(
+      (await other("POST", time, { id: randomUUID(), seconds: 60 })).statusCode,
+    ).toBe(404);
+    const design = (
+      await anna("POST", "/v1/practice/sessions", startBody(DESIGN))
+    ).json().id;
+    await anna("POST", `/v1/practice/sessions/${design}/time`, {
+      id: randomUUID(),
+      seconds: 300,
+    });
+    const finished = await anna(
+      "POST",
+      `/v1/practice/sessions/${design}/finish`,
+      {
+        scores: Object.fromEntries(designCriteria().map((c) => [c, 3])),
+        activeSeconds: 420,
+        ...DEBRIEF,
+      },
+    );
+    expect(finished.statusCode).toBe(200);
+    const late = await anna("POST", `/v1/practice/sessions/${design}/time`, {
+      id: randomUUID(),
+      seconds: 60,
+    });
+    expect(late.statusCode).toBe(409);
+    expect(late.json().code).toBe("practice_finished");
   });
 
   it("runs a rehearsal from start to finish", async () => {

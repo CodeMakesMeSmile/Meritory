@@ -404,3 +404,27 @@ export const practiceRuns = pgTable(
     ),
   ],
 );
+
+// Practice time in use, saved in parts as the page hides, so each part lands in its own week
+export const practiceTime = pgTable(
+  "practice_time",
+  {
+    // Made by the app, so a retried save counts once
+    id: uuid("id").primaryKey(),
+    sessionId: uuid("session_id")
+      .notNull()
+      .references(() => practiceSessions.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    seconds: integer("seconds").notNull(),
+    savedAt: timestamp("saved_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("practice_time_user_idx").on(table.userId, table.savedAt),
+    index("practice_time_session_idx").on(table.sessionId),
+    check("practice_time_seconds", sql`${table.seconds} between 1 and 86400`),
+  ],
+);
