@@ -3,12 +3,17 @@ import {
   CODE_ERRORS,
   type CodeLanguage,
   CodeRunBody,
-  CodeRunResponse,
+  type CodeRunResponse,
+  CodeRunResult,
   type ErrorResponse,
   MAX_CODE_BYTES,
+  MAX_RUNS,
+  PRACTICE_ERRORS,
 } from "@meritory/contracts";
+import type { PracticeStore } from "@meritory/server";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import type { ServedChapter } from "./content.ts";
+import { runJson } from "./practice.ts";
 import type { CurrentSession } from "./session.ts";
 
 /** What the runner said, in terms the route answers with */
@@ -67,7 +72,14 @@ export interface CodeDependencies {
   /** Unset when RUNNER_URL and RUNNER_TOKEN aren't */
   runner?: CodeRunner;
   chapters: ServedChapter[];
+  /** Every checked run is saved to its practice session */
+  practice: PracticeStore;
+  /** The server's clock, which tests replace */
+  now: () => Date;
 }
+
+/** Test names come from the exercise's cases, so this only guards the database */
+const MAX_TEST_NAME = 200;
 
 /** Runs each user may start in a minute */
 export const CODE_RUN_LIMIT = 20;
@@ -104,7 +116,7 @@ export async function registerCodeRoutes(
         summary: "Check an answer to a coding exercise against its cases",
         tags: ["code"],
         body: CodeRunBody,
-        response: { 200: CodeRunResponse },
+        response: { 200: CodeRunResult },
       },
       config: {
         rateLimit: {
@@ -115,7 +127,8 @@ export async function registerCodeRoutes(
       },
     },
     async (request, reply) => {
-      const { trackId, chapterId, exerciseId, language, code } = request.body;
+      const { sessionId, trackId, chapterId, exerciseId, language, code } =
+        request.body;
       const exercise = deps.chapters
         .find((c) => c.trackId === trackId && c.chapterId === chapterId)
         ?.coding?.find((e) => e.id === exerciseId);
@@ -138,6 +151,31 @@ export async function registerCodeRoutes(
         });
       }
       const { user } = request.current as CurrentSession;
+      // Checked before the run, so a run that can't be saved doesn't use the runner
+      const session = await deps.practice.session(user.id, sessionId);
+      if (
+        !session ||
+        session.trackId !== trackId ||
+        session.chapterId !== chapterId ||
+        session.exerciseId !== exerciseId
+      ) {
+        return refuse(reply, 404, {
+          code: "not_found",
+          message: "That practice session doesn't exist.",
+        });
+      }
+      if (session.finishedAt) {
+        return refuse(reply, 409, {
+          code: PRACTICE_ERRORS.finished,
+          message: "This session is finished. Start a new one to run tests.",
+        });
+      }
+      if (session.runs.length >= MAX_RUNS) {
+        return refuse(reply, 409, {
+          code: PRACTICE_ERRORS.runLimit,
+          message: `This session has ${MAX_RUNS} saved runs. Finish it, then start a new one.`,
+        });
+      }
       // One run each, so no one person holds every runner slot
       if (running.has(user.id)) {
         return refuse(reply, 429, {
@@ -146,6 +184,7 @@ export async function registerCodeRoutes(
         });
       }
       running.add(user.id);
+      const started = deps.now();
       let answer: RunnerAnswer;
       try {
         answer = await deps.runner.run({
@@ -158,8 +197,23 @@ export async function registerCodeRoutes(
         running.delete(user.id);
       }
       switch (answer.kind) {
-        case "ok":
-          return answer.result;
+        case "ok": {
+          const saved = await deps.practice.addRun(user.id, sessionId, {
+            language,
+            status: answer.result.status,
+            tests: answer.result.tests.map((test) => ({
+              name: test.name.slice(0, MAX_TEST_NAME),
+              status: test.status,
+            })),
+            code,
+            durationMs: Math.max(0, deps.now().getTime() - started.getTime()),
+            ranAt: started,
+          });
+          return {
+            ...answer.result,
+            run: saved.kind === "saved" ? runJson(saved.run) : null,
+          };
+        }
         case "busy":
           return refuse(reply, 429, {
             code: CODE_ERRORS.runnerBusy,

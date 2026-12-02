@@ -1,6 +1,12 @@
 import { randomUUID } from "node:crypto";
+import { MAX_RUNS } from "@meritory/contracts";
 import { SQL_ATTACKS } from "@meritory/security-testing";
-import type { RecallStore } from "@meritory/server";
+import type {
+  NewRun,
+  PracticeStore,
+  RecallStore,
+  StoredPracticeSession,
+} from "@meritory/server";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "./app.ts";
 import {
@@ -40,7 +46,66 @@ const SIGNED_IN: CurrentSession = {
 
 const PASSED = { version: 3 as const, status: "pass" as const, tests: [] };
 
-async function start(codeRunner?: CodeRunner) {
+const SESSION_ID = randomUUID();
+
+const OPEN: StoredPracticeSession = {
+  id: SESSION_ID,
+  trackId: "dsa",
+  chapterId: "arrays-and-hashing",
+  exerciseId: "price-pair",
+  exerciseVersion: 1,
+  kind: "coding",
+  rubricId: "coding-practice",
+  rubricVersion: 1,
+  mode: "practice",
+  startedAt: new Date(),
+  endsAt: null,
+  lockedAt: null,
+  finishedAt: null,
+  activeSeconds: null,
+  answer: null,
+  total: null,
+  max: null,
+  passed: null,
+  cause: null,
+  lesson: null,
+  lookedUp: null,
+  explained: null,
+  scores: {},
+  runs: [],
+};
+
+/** The signed-in learner's one session, and the runs saved to it */
+function practiceStore(session: StoredPracticeSession = OPEN) {
+  const saved: NewRun[] = [];
+  const store = {
+    async session(userId: string, id: string) {
+      return userId === SIGNED_IN.user.id && id === session.id ? session : null;
+    },
+    async addRun(_userId: string, _id: string, run: NewRun) {
+      saved.push(run);
+      return {
+        kind: "saved" as const,
+        run: {
+          id: randomUUID(),
+          language: run.language,
+          status: run.status,
+          passed: 0,
+          total: run.tests.length,
+          tests: run.tests,
+          durationMs: run.durationMs,
+          ranAt: run.ranAt,
+        },
+      };
+    },
+  } as unknown as PracticeStore;
+  return { store, saved };
+}
+
+async function start(
+  codeRunner?: CodeRunner,
+  practice: PracticeStore = practiceStore().store,
+) {
   app = await buildApp({
     pingDatabase: async () => true,
     handleAuth: async () => new Response(null),
@@ -53,12 +118,14 @@ async function start(codeRunner?: CodeRunner) {
     accountDeletion: UNREACHABLE as never,
     content: await builtContent(),
     recall: UNREACHABLE,
+    practice,
     codeRunner,
   });
   return app;
 }
 
 const body = (over: Record<string, unknown> = {}) => ({
+  sessionId: SESSION_ID,
   trackId: "dsa",
   chapterId: "arrays-and-hashing",
   exerciseId: "price-pair",
@@ -94,7 +161,7 @@ describe("code runs", () => {
     const api = await start(runner({ kind: "ok", result: PASSED }, seen));
     const res = await post(api, body());
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual(PASSED);
+    expect(res.json()).toMatchObject(PASSED);
     expect(seen[0]?.signature.function).toBe("pricePair");
     expect(seen[0]?.cases.length).toBeGreaterThan(0);
   });
@@ -209,6 +276,74 @@ describe("code runs", () => {
       expect((await post(api, body())).statusCode).toBe(200);
     }
     expect((await post(api, body())).statusCode).toBe(429);
+  });
+});
+
+describe("saved runs", () => {
+  const RESULT = {
+    version: 3 as const,
+    status: "fail" as const,
+    tests: [
+      { name: "finds the pair", status: "pass" as const },
+      { name: "no pair", status: "fail" as const, message: "got [0, 1]" },
+    ],
+  };
+
+  it("saves the run and its code to the session, without runner messages", async () => {
+    const practice = practiceStore();
+    const api = await start(
+      runner({ kind: "ok", result: RESULT }),
+      practice.store,
+    );
+    const res = await post(api, body());
+    expect(res.statusCode).toBe(200);
+    expect(res.json().run).toMatchObject({ total: 2 });
+    expect(practice.saved).toEqual([
+      expect.objectContaining({
+        language: "python",
+        status: "fail",
+        code: "class Solution: pass",
+        tests: [
+          { name: "finds the pair", status: "pass" },
+          { name: "no pair", status: "fail" },
+        ],
+      }),
+    ]);
+  });
+
+  it("won't run without the learner's own session for this exercise", async () => {
+    const seen: unknown[] = [];
+    const api = await start(runner({ kind: "ok", result: PASSED }, seen));
+    expect(
+      (await post(api, body({ sessionId: randomUUID() }))).statusCode,
+    ).toBe(404);
+    const other = await post(api, body({ exerciseId: "pairs-with-gap" }));
+    expect(other.statusCode).toBe(404);
+    expect((await post(api, body({ sessionId: "nope" }))).statusCode).toBe(400);
+    expect(seen).toEqual([]);
+  });
+
+  it("won't run in a finished or full session", async () => {
+    const seen: unknown[] = [];
+    let api = await start(
+      runner({ kind: "ok", result: PASSED }, seen),
+      practiceStore({ ...OPEN, finishedAt: new Date() }).store,
+    );
+    const finished = await post(api, body());
+    expect(finished.statusCode).toBe(409);
+    expect(finished.json().code).toBe("practice_finished");
+    await api.close();
+    api = await start(
+      runner({ kind: "ok", result: PASSED }, seen),
+      practiceStore({
+        ...OPEN,
+        runs: new Array(MAX_RUNS).fill(null),
+      }).store,
+    );
+    const full = await post(api, body());
+    expect(full.statusCode).toBe(409);
+    expect(full.json().code).toBe("practice_run_limit");
+    expect(seen).toEqual([]);
   });
 });
 
