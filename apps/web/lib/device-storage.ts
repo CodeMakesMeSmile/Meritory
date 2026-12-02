@@ -32,11 +32,13 @@ export function writeStored(
   }
 }
 
-// Practice answers, code, and rehearsals from lib/practice, lib/code, and lib/rehearsal
+// What practice keeps in this browser: answers, code, rehearsals, open Debriefs, and time in use
 const DRAFT_PREFIXES = [
   "meritory.practice.",
   "meritory.code.",
   "meritory.rehearsal.",
+  "meritory.debrief.",
+  "meritory.active.",
 ];
 
 /** Forgets this browser's drafts and where recall stopped, so the next person here doesn't see them */

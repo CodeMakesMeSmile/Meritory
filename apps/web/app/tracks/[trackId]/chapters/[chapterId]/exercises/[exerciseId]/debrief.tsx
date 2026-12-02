@@ -1,0 +1,601 @@
+"use client";
+
+import type { FinishPracticeBody } from "@meritory/contracts";
+import Link from "next/link";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { Alert } from "@/components/alert";
+import { Button, buttonClass } from "@/components/button";
+import { CountSquares } from "@/components/count-squares";
+import { Markdown } from "@/components/markdown";
+import {
+  CAUSES,
+  checkAnswers,
+  type DebriefAnswers,
+  type DebriefErrors,
+  type DebriefField,
+  FIELD_ORDER,
+  finishBody,
+  MAX_LESSON,
+  saveDebrief,
+  saveProblem,
+} from "@/lib/debrief";
+import {
+  type Rubric,
+  type Scores,
+  scoreResult,
+  selfCriteria,
+  testScores,
+} from "@/lib/practice";
+import { ScoreCriteria } from "./score-criteria";
+
+export interface DebriefRun {
+  status: "pass" | "fail" | "error";
+  passed: number;
+  total: number;
+  tests: {
+    name: string;
+    status: "pass" | "fail" | "error";
+    message?: string;
+  }[];
+  /** The runner's message when the code didn't run, only for a run in this visit */
+  message?: string;
+  ranAt: Date;
+}
+
+type Kind = "coding" | "design" | "rehearsal";
+
+/** "4:12 pm" */
+function clockTime(date: Date) {
+  return new Intl.DateTimeFormat("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+  })
+    .formatToParts(date)
+    .map((part) =>
+      part.type === "dayPeriod" ? part.value.toLowerCase() : part.value,
+    )
+    .join("");
+}
+
+/** "A", "A and B", or "A, B, and C" */
+function listed(names: string[]) {
+  if (names.length < 3) return names.join(" and ");
+  return `${names.slice(0, -1).join(", ")}, and ${names.at(-1)}`;
+}
+
+/** The pass rule in words, naming the criteria the exercise requires */
+export function passRule(rubric: Rubric, requires: readonly string[]) {
+  const required = rubric.criteria
+    .filter((c) => requires.includes(c.id))
+    .map((c) => c.name);
+  const also =
+    required.length > 0 ? ` and ${listed(required)} at 3 or more` : "";
+  return `It passes at ${rubric.pass.total}, with no criterion below ${rubric.pass.lowest}${also}.`;
+}
+
+/** A short error under a question, read first by screen readers as an error */
+function FieldError({ id, text }: { id: string; text?: string }) {
+  if (!text) return null;
+  return (
+    <p id={id} className="text-small text-danger">
+      <span className="sr-only">Error: </span>
+      {text}
+    </p>
+  );
+}
+
+function YesNo({
+  id,
+  legend,
+  value,
+  error,
+  onPick,
+  fieldRef,
+}: {
+  id: string;
+  legend: string;
+  value: boolean | null;
+  error?: string;
+  onPick: (value: boolean) => void;
+  fieldRef: (el: HTMLFieldSetElement | null) => void;
+}) {
+  return (
+    <fieldset
+      ref={fieldRef}
+      aria-describedby={error ? `${id}-error` : undefined}
+      className="flex flex-col gap-2"
+    >
+      <legend className="mb-2 text-body font-semibold">{legend}</legend>
+      <FieldError id={`${id}-error`} text={error} />
+      <div className="flex flex-wrap gap-3">
+        {[true, false].map((option) => (
+          <label
+            key={String(option)}
+            className={`flex h-control cursor-pointer items-center gap-3 border px-4 has-focus-visible:shadow-(--focus-ring) ${
+              value === option ? "border-accent bg-sunken" : "border-border"
+            }`}
+          >
+            <input
+              type="radio"
+              name={id}
+              checked={value === option}
+              onChange={() => onPick(option)}
+              className="size-4 shrink-0 accent-(--color-accent-default)"
+            />
+            <span className="text-body">{option ? "Yes" : "No"}</span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+function Section({
+  id,
+  heading,
+  children,
+}: {
+  id: string;
+  heading: string;
+  children: ReactNode;
+}) {
+  return (
+    <section aria-labelledby={id} className="flex flex-col gap-3">
+      <h3 id={id} className="text-h3">
+        {heading}
+      </h3>
+      {children}
+    </section>
+  );
+}
+
+/** The test results the Debrief leads with, since objective review works best */
+function RunResults({ run }: { run: DebriefRun }) {
+  const id = useId();
+  const failed = run.tests.filter((t) => t.status !== "pass");
+  const heading =
+    run.total === 0
+      ? "Your code didn't run"
+      : `${run.passed} of ${run.total} cases passed`;
+  return (
+    <Section id={id} heading={heading}>
+      {run.total > 0 && <CountSquares filled={run.passed} total={run.total} />}
+      {run.message && (
+        <pre className="overflow-x-auto border border-danger bg-card p-3 font-mono text-small whitespace-pre-wrap">
+          {run.message}
+        </pre>
+      )}
+      {failed.length > 0 && (
+        <ol className="flex flex-col">
+          {failed.map((test) => (
+            <li
+              key={test.name}
+              className="grid grid-cols-[4rem_1fr] items-baseline gap-x-3 gap-y-1 border-b border-border py-3"
+            >
+              <span className="text-small font-semibold text-danger">
+                {test.status === "error" ? "Error" : "Failed"}
+              </span>
+              <span className="text-body">{test.name}</span>
+              {test.message && (
+                <pre className="col-start-2 overflow-x-auto font-mono text-small whitespace-pre-wrap text-secondary">
+                  {test.message}
+                </pre>
+              )}
+            </li>
+          ))}
+        </ol>
+      )}
+      <p className="text-small text-secondary">
+        From your last run, at {clockTime(run.ranAt)}.
+      </p>
+    </Section>
+  );
+}
+
+/** The levels scored before the Debrief, which it shows but doesn't change */
+function ScoresSummary({
+  rubric,
+  scores,
+  note,
+}: {
+  rubric: Rubric;
+  scores: Scores;
+  note: string;
+}) {
+  const id = useId();
+  return (
+    <Section id={id} heading="Your scores">
+      <p className="text-small text-secondary">{note}</p>
+      <dl className="flex flex-col border-t border-border">
+        {selfCriteria(rubric).map((criterion) => (
+          <div
+            key={criterion.id}
+            className="flex min-h-control items-center justify-between gap-3 border-b border-border py-2"
+          >
+            <dt className="text-body">{criterion.name}</dt>
+            <dd className="shrink-0 font-mono text-small">
+              Level {scores[criterion.id]}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </Section>
+  );
+}
+
+export type DebriefStatus = "open" | "saving" | "failed" | "saved";
+
+export interface DebriefProps {
+  kind: Kind;
+  rubric: Rubric;
+  requires: string[];
+  sessionId: string;
+  /** The levels the learner picked, which coding picks here */
+  scores: Scores;
+  onScore?: (criterionId: string, level: number) => void;
+  /** The last run, for coding */
+  run?: DebriefRun;
+  answers: DebriefAnswers;
+  onAnswers: (answers: DebriefAnswers) => void;
+  /** When the scores shown were given, for design and rehearsal */
+  scoresNote?: string;
+  /** How long it took, said plainly, with a note on how it was counted */
+  time: { heading: string; note: string };
+  /** The parts of the finish request the page knows */
+  extra: Pick<
+    FinishPracticeBody,
+    "answer" | "activeSeconds" | "firstPassSeconds"
+  >;
+  chapterHref: string;
+  onBack: () => void;
+  onSaved: () => void;
+  onPracticeAgain: () => void;
+  /** The state to start in, so tests can show each one */
+  initial?: { status?: DebriefStatus; errors?: DebriefErrors };
+}
+
+/** What happened, how it went, and one line to keep, saved when the session finishes */
+export function Debrief(props: DebriefProps) {
+  const { kind, rubric, requires, scores, run, answers } = props;
+  const id = useId();
+  const [status, setStatus] = useState<DebriefStatus>(
+    props.initial?.status ?? "open",
+  );
+  const [errors, setErrors] = useState<DebriefErrors>(
+    props.initial?.errors ?? {},
+  );
+  const [problem, setProblem] = useState<string | null>(
+    props.initial?.status === "failed"
+      ? saveProblem({ ok: false, reason: "failed" })
+      : null,
+  );
+  const [scoresMissing, setScoresMissing] = useState(false);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const savedRef = useRef<HTMLHeadingElement>(null);
+  const scoringRef = useRef<HTMLHeadingElement>(null);
+  const fields = useRef<Partial<Record<DebriefField, HTMLElement | null>>>({});
+
+  const criteria = selfCriteria(rubric);
+  const allScored = criteria.every((c) => scores[c.id] !== undefined);
+  const levels =
+    kind === "coding" ? { ...scores, ...testScores(rubric, run) } : scores;
+  const result = allScored ? scoreResult(rubric, requires, levels) : null;
+  const miss = result !== null && !result.passed;
+  const tested = rubric.criteria.filter((c) => c.scoredBy === "tests");
+
+  useEffect(() => {
+    headingRef.current?.focus();
+  }, []);
+
+  // After the saved view renders, so the heading is there to take focus
+  useEffect(() => {
+    if (status === "saved") savedRef.current?.focus();
+  }, [status]);
+
+  function answer(next: Partial<DebriefAnswers>) {
+    const merged = { ...answers, ...next };
+    props.onAnswers(merged);
+    // An answer clears its own error, and the rest wait for the next save
+    setErrors((now) => {
+      const left = { ...now };
+      for (const key of Object.keys(next) as DebriefField[]) {
+        if (!checkAnswers(merged, miss)[key]) delete left[key];
+      }
+      return left;
+    });
+  }
+
+  async function save() {
+    if (status === "saving" || status === "saved") return;
+    if (!allScored) {
+      setScoresMissing(true);
+      scoringRef.current?.focus();
+      return;
+    }
+    const found = checkAnswers(answers, miss);
+    setErrors(found);
+    const first = FIELD_ORDER.find((field) => found[field]);
+    if (first) {
+      const el = fields.current[first];
+      (el?.querySelector("input") ?? el)?.focus();
+      return;
+    }
+    const body = finishBody(answers, miss, {
+      scores: Object.fromEntries(
+        criteria.map((c) => [c.id, scores[c.id] ?? 1]),
+      ),
+      ...props.extra,
+    });
+    setStatus("saving");
+    setProblem(null);
+    const outcome = await saveDebrief(props.sessionId, body);
+    if (outcome.saved) {
+      setStatus("saved");
+      props.onSaved();
+      return;
+    }
+    setStatus("failed");
+    setProblem(outcome.problem);
+  }
+
+  if (status === "saved") {
+    const lesson = answers.lesson.trim();
+    return (
+      <section aria-labelledby={`${id}-saved`} className="flex flex-col gap-4">
+        <h2
+          id={`${id}-saved`}
+          ref={savedRef}
+          tabIndex={-1}
+          className="text-h2 focus:outline-none"
+        >
+          Debrief saved
+        </h2>
+        {lesson ? (
+          <div className="flex flex-col gap-1">
+            <p className="text-small text-secondary">Your line to remember</p>
+            <p className="text-body">{lesson}</p>
+          </div>
+        ) : (
+          <p>It's saved to your account with this session.</p>
+        )}
+        <div className="flex flex-wrap justify-end gap-3">
+          <Link
+            href={props.chapterHref}
+            className={`${buttonClass("secondary")} w-full sm:w-60`}
+          >
+            Back to the chapter
+          </Link>
+          <Button
+            type="button"
+            onClick={props.onPracticeAgain}
+            className="w-full sm:w-60"
+          >
+            Practice again
+          </Button>
+        </div>
+      </section>
+    );
+  }
+
+  const saving = status === "saving";
+  const thing = kind === "coding" ? "line" : "choice";
+
+  return (
+    <div className="flex flex-col gap-8">
+      <h2
+        id={`${id}-heading`}
+        ref={headingRef}
+        tabIndex={-1}
+        className="text-h2 focus:outline-none"
+      >
+        Debrief
+      </h2>
+
+      {kind === "coding" && run && <RunResults run={run} />}
+
+      {kind === "coding" ? (
+        <section
+          aria-labelledby={`${id}-score`}
+          className="flex flex-col gap-6"
+        >
+          <div className="flex flex-col gap-2">
+            <h3
+              id={`${id}-score`}
+              ref={scoringRef}
+              tabIndex={-1}
+              className="text-h3 focus:outline-none"
+            >
+              Score yourself
+            </h3>
+            <p className="text-small text-secondary">
+              Correctness comes from the tests. For the rest, pick the level
+              that matches what you did, not what you meant.
+            </p>
+            {scoresMissing && !allScored && (
+              <p role="alert" className="text-small text-danger">
+                <span className="sr-only">Error: </span>
+                Pick a level for each of the {criteria.length} criteria to save
+                your Debrief.
+              </p>
+            )}
+          </div>
+          {tested.map((criterion) => {
+            const level = levels[criterion.id] ?? 1;
+            return (
+              <div key={criterion.id} className="flex flex-col gap-1">
+                <p className="text-body font-semibold">{criterion.name}</p>
+                <p className="text-small font-semibold">
+                  Level {level}, set by the tests
+                </p>
+                <Markdown text={criterion.levels[level - 1] ?? ""} inline />
+              </div>
+            );
+          })}
+          <ScoreCriteria
+            idPrefix={id}
+            criteria={criteria}
+            requires={[]}
+            scores={scores}
+            onPick={(criterion, level) => props.onScore?.(criterion, level)}
+          />
+        </section>
+      ) : (
+        <ScoresSummary
+          rubric={rubric}
+          scores={scores}
+          note={
+            props.scoresNote ?? "From scoring yourself before the model answer."
+          }
+        />
+      )}
+
+      {result && (
+        <section
+          aria-labelledby={`${id}-result`}
+          className="flex flex-col gap-2 border-t border-border pt-4"
+        >
+          <h3 id={`${id}-result`} className="text-h2">
+            {result.passed ? "Passed" : "Not a pass yet"}
+          </h3>
+          <p>
+            You scored {result.total} of {result.max}.{" "}
+            {passRule(rubric, requires)}
+          </p>
+          {result.short.length > 0 && (
+            <ul className="flex list-disc flex-col gap-1 pl-5 marker:text-secondary">
+              {result.short.map((c) => (
+                <li key={c.id}>
+                  {c.name} needs level {c.needs} or more.
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+
+      <section aria-labelledby={`${id}-how`} className="flex flex-col gap-6">
+        <h3 id={`${id}-how`} className="text-h3">
+          How you got there
+        </h3>
+        <div className="flex flex-col gap-1">
+          <p className="text-body font-semibold">{props.time.heading}</p>
+          <p className="text-small text-secondary">{props.time.note}</p>
+        </div>
+        <YesNo
+          id={`${id}-looked`}
+          legend="Did you look anything up?"
+          value={answers.lookedUp}
+          error={errors.lookedUp}
+          onPick={(value) => answer({ lookedUp: value })}
+          fieldRef={(el) => {
+            fields.current.lookedUp = el;
+          }}
+        />
+        <YesNo
+          id={`${id}-explained`}
+          legend={`Could you explain every ${thing}?`}
+          value={answers.explained}
+          error={errors.explained}
+          onPick={(value) => answer({ explained: value })}
+          fieldRef={(el) => {
+            fields.current.explained = el;
+          }}
+        />
+      </section>
+
+      {miss && (
+        <fieldset
+          ref={(el) => {
+            fields.current.cause = el;
+          }}
+          aria-describedby={`${id}-cause-hint${errors.cause ? ` ${id}-cause-error` : ""}`}
+          className="flex flex-col gap-2"
+        >
+          <legend className="mb-1 text-h3">What mostly caused the miss?</legend>
+          <p id={`${id}-cause-hint`} className="text-small text-secondary">
+            {kind === "rehearsal"
+              ? "Pick the one that mattered most. Didn't know the approach means it's one to study in the chapter. Knew it but froze means it's one to rehearse again."
+              : "Pick the one that mattered most."}
+          </p>
+          <FieldError id={`${id}-cause-error`} text={errors.cause} />
+          <div className="mt-2 grid gap-3 sm:grid-cols-2">
+            {CAUSES.map((cause) => {
+              const picked = answers.cause === cause.value;
+              return (
+                <label
+                  key={cause.value}
+                  className={`flex min-h-control cursor-pointer items-center gap-3 border px-3 py-2 has-focus-visible:shadow-(--focus-ring) ${
+                    picked ? "border-accent bg-sunken" : "border-border"
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name={`${id}-cause`}
+                    value={cause.value}
+                    checked={picked}
+                    onChange={() => answer({ cause: cause.value })}
+                    className="size-4 shrink-0 accent-(--color-accent-default)"
+                  />
+                  <span className="text-body">{cause.label}</span>
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
+      )}
+
+      <div className="flex flex-col gap-2">
+        <label htmlFor={`${id}-lesson`} className="text-small font-semibold">
+          One line to remember (optional)
+        </label>
+        <FieldError id={`${id}-lesson-error`} text={errors.lesson} />
+        <input
+          id={`${id}-lesson`}
+          ref={(el) => {
+            fields.current.lesson = el;
+          }}
+          type="text"
+          value={answers.lesson}
+          aria-describedby={`${id}-lesson-hint${errors.lesson ? ` ${id}-lesson-error` : ""}`}
+          aria-invalid={errors.lesson ? true : undefined}
+          onChange={(event) => answer({ lesson: event.target.value })}
+          className={`focus-ring h-control border bg-card px-3 text-body ${
+            errors.lesson ? "border-danger" : "border-border"
+          }`}
+        />
+        <p id={`${id}-lesson-hint`} className="text-small text-secondary">
+          In your own words, up to {MAX_LESSON} characters.
+        </p>
+      </div>
+
+      <p role="status" className="sr-only">
+        {saving ? "Saving your Debrief." : ""}
+      </p>
+      {problem && <Alert tone="danger">{problem}</Alert>}
+      <div className="flex flex-wrap justify-end gap-3">
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={saving}
+          onClick={props.onBack}
+          className="w-full sm:w-60"
+        >
+          Back to my answer
+        </Button>
+        {/* First on a phone, where the buttons stack */}
+        <Button
+          type="button"
+          waiting={saving}
+          onClick={() => void save()}
+          className="-order-1 w-full sm:order-none sm:w-60"
+        >
+          {saving
+            ? "Saving"
+            : status === "failed"
+              ? "Try again"
+              : "Save debrief"}
+        </Button>
+      </div>
+    </div>
+  );
+}

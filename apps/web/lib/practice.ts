@@ -4,6 +4,7 @@ import {
   type Scores,
   scoreResult,
   selfCriteria,
+  testScores,
 } from "@meritory/content/score";
 import { type Chapter, chapterPath, type Track } from "./content";
 import { readStored, writeStored } from "./device-storage";
@@ -19,6 +20,7 @@ export {
   type Scores,
   scoreResult,
   selfCriteria,
+  testScores,
 };
 
 export function exercisePath(

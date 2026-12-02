@@ -1,10 +1,25 @@
 "use client";
 
-import { type RefObject, useEffect, useId, useRef, useState } from "react";
+import {
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { Alert } from "@/components/alert";
 import { Button } from "@/components/button";
 import { Markdown } from "@/components/markdown";
+import { useActiveTime } from "@/lib/active-time";
 import { shortDate } from "@/lib/activity";
+import {
+  type DebriefAnswers,
+  durationText,
+  NO_ANSWERS,
+  readOpenDebrief,
+  writeOpenDebrief,
+} from "@/lib/debrief";
 import {
   clock,
   MAX_ANSWER,
@@ -14,43 +29,35 @@ import {
   wordCount,
 } from "@/lib/practice";
 import {
-  finishPractice,
   listPractice,
   lockPractice,
   type PracticeOutcome,
   startPractice,
 } from "@/lib/practice-api";
 import {
-  type Debrief,
-  debriefBar,
-  debriefCriteria,
   editAnswer,
   isLocked,
   lockRun,
+  markScored,
   minutesText,
   NO_REHEARSALS,
   type PastRun,
   type Rehearsals,
+  type Run,
   readRehearsals,
-  recordResult,
   type Stage,
   secondsLeft,
   secondsUsed,
-  setDebrief,
   stageOf,
   startRun,
   timedOut,
   timeMark,
   writeRehearsals,
 } from "@/lib/rehearsal";
+import { Debrief, passRule } from "./debrief";
 import { ScoreCriteria } from "./score-criteria";
 
 const SHOWN_PAST = 5;
-
-const DEBRIEF_OPTIONS: { value: Debrief; label: string }[] = [
-  { value: "unknown", label: "I didn't know it" },
-  { value: "froze", label: "I knew it but froze" },
-];
 
 const DEADLINE_PASSED = "practice_deadline_passed";
 const FINISHED = "practice_finished";
@@ -100,6 +107,8 @@ export function Rehearsal({
   rubric,
   requires,
   answer,
+  chapterHref,
+  intro,
 }: {
   trackId: string;
   chapterId: string;
@@ -109,6 +118,9 @@ export function Rehearsal({
   rubric: Rubric;
   requires: string[];
   answer: string;
+  chapterHref: string;
+  /** The statement and mode tabs, which the Debrief replaces */
+  intro: ReactNode;
 }) {
   const [rehearsals, setRehearsals] = useState<Rehearsals>(NO_REHEARSALS);
   const [loaded, setLoaded] = useState(false);
@@ -125,10 +137,26 @@ export function Rehearsal({
   const answerRef = useRef<HTMLTextAreaElement>(null);
   const lockedRef = useRef<HTMLHeadingElement>(null);
   const resultRef = useRef<HTMLHeadingElement>(null);
+  // The run the Debrief is about, kept after it saves so the saved view can show
+  const [debriefRun, setDebriefRun] = useState<Run | null>(null);
+  const [answers, setAnswers] = useState<DebriefAnswers>(NO_ANSWERS);
+  const active = useActiveTime(trackId, exerciseId, "rehearsal");
 
   useEffect(() => {
     let live = true;
-    setRehearsals(readRehearsals(trackId, exerciseId, version));
+    const stored = readRehearsals(trackId, exerciseId, version);
+    setRehearsals(stored);
+    const open = readOpenDebrief(trackId, exerciseId, "rehearsal");
+    if (
+      open &&
+      stored.current?.scored &&
+      open.sessionId === stored.current.sessionId
+    ) {
+      setDebriefRun(stored.current);
+      setAnswers(open.answers);
+    } else if (open) {
+      writeOpenDebrief(trackId, exerciseId, "rehearsal", null);
+    }
     setNow(Date.now());
     setLoaded(true);
     void loadPast(trackId, exerciseId).then((past) => {
@@ -142,6 +170,18 @@ export function Rehearsal({
   useEffect(() => {
     if (loaded) writeRehearsals(trackId, exerciseId, version, rehearsals);
   }, [loaded, trackId, exerciseId, version, rehearsals]);
+
+  // Kept while it's open, so a reload or a failed save loses nothing
+  const debriefId = debriefRun?.sessionId ?? null;
+  const saved = debriefRun !== null && rehearsals.current === null;
+  useEffect(() => {
+    if (!debriefId || saved) return;
+    writeOpenDebrief(trackId, exerciseId, "rehearsal", {
+      sessionId: debriefId,
+      answers,
+      scores: {},
+    });
+  }, [debriefId, saved, answers, trackId, exerciseId]);
 
   const run = rehearsals.current;
   const stage = stageOf(rehearsals, now);
@@ -237,32 +277,20 @@ export function Rehearsal({
     focusSoon(answerRef);
   }
 
+  // The answer is locked first, and the Debrief saves the scores with it
   async function showResult() {
     const current = rehearsals.current;
     if (!current || busy) return;
     setBusy(true);
     setProblem(null);
     const locked = await saveLock(current);
-    const finished = locked
-      ? await finishPractice(current.sessionId, { scores: current.scores })
-      : null;
     setBusy(false);
-    if (!finished) {
+    if (!locked) {
       setProblem(savingProblem({ ok: false, reason: "failed" }));
       return;
     }
-    if (!finished.ok && finished.code !== FINISHED) {
-      setProblem(savingProblem(finished));
-      return;
-    }
-    setRehearsals((s) =>
-      s.current
-        ? recordResult(s, scoreResult(rubric, requires, s.current.scores))
-        : s,
-    );
+    setRehearsals(markScored);
     focusSoon(resultRef);
-    const past = await loadPast(trackId, exerciseId);
-    if (past) setRehearsals((s) => ({ ...s, past }));
   }
 
   function finish() {
@@ -275,8 +303,63 @@ export function Rehearsal({
     focusSoon(lockedRef);
   }
 
+  if (debriefRun) {
+    const out = timedOut(debriefRun);
+    return (
+      <Debrief
+        kind="rehearsal"
+        rubric={rubric}
+        requires={requires}
+        sessionId={debriefRun.sessionId}
+        scores={debriefRun.scores}
+        answers={answers}
+        onAnswers={setAnswers}
+        scoresNote={
+          out
+            ? "From scoring yourself when the timer ran out."
+            : "From scoring yourself after you finished."
+        }
+        time={
+          out
+            ? {
+                heading: `Used all ${minutesText(minutes)}`,
+                note: "The rehearsal timer ran out before you finished.",
+              }
+            : {
+                heading: `Finished in ${durationText(secondsUsed(debriefRun, now))}`,
+                note: "You finished before the rehearsal timer ran out.",
+              }
+        }
+        extra={{ activeSeconds: active.now() }}
+        chapterHref={chapterHref}
+        onBack={() => {
+          setDebriefRun(null);
+          writeOpenDebrief(trackId, exerciseId, "rehearsal", null);
+          focusSoon(resultRef);
+        }}
+        onSaved={() => {
+          writeOpenDebrief(trackId, exerciseId, "rehearsal", null);
+          active.reset();
+          setRehearsals((s) => ({ ...s, current: null }));
+          void loadPast(trackId, exerciseId).then((past) => {
+            if (past) setRehearsals((s) => ({ ...s, past }));
+          });
+        }}
+        onPracticeAgain={() => {
+          setDebriefRun(null);
+          setAnswers(NO_ANSWERS);
+          setAnnouncement("");
+          setNotice(null);
+          setProblem(null);
+          focusSoon(startRef);
+        }}
+      />
+    );
+  }
+
   return (
-    <>
+    <div className="flex flex-col gap-8">
+      {intro}
       <p aria-live="polite" className="sr-only">
         {announcement}
       </p>
@@ -314,18 +397,11 @@ export function Rehearsal({
           )
         }
         onShowResult={() => void showResult()}
-        onDebrief={(id, value) =>
-          setRehearsals((s) => setDebrief(s, id, value))
-        }
-        onBack={() => {
-          setRehearsals((s) => ({ ...s, current: null }));
-          setAnnouncement("");
-          setNotice(null);
-          setProblem(null);
-          focusSoon(startRef);
+        onDebrief={() => {
+          if (run?.scored) setDebriefRun(run);
         }}
       />
-    </>
+    </div>
   );
 }
 
@@ -352,8 +428,7 @@ interface StageProps {
   onFinish: () => void;
   onPick: (criterionId: string, level: number) => void;
   onShowResult: () => void;
-  onDebrief: (criterionId: string, value: Debrief) => void;
-  onBack: () => void;
+  onDebrief: () => void;
 }
 
 /** What each stage shows, kept apart from the clock so it can be tested */
@@ -533,7 +608,6 @@ function Debriefing(props: StageProps) {
   const run = rehearsals.current;
   if (!run) return null;
   const result = scoreResult(rubric, requires, run.scores);
-  const toAsk = debriefCriteria(rubric, run.scores);
 
   return (
     <>
@@ -550,9 +624,8 @@ function Debriefing(props: StageProps) {
           {result.passed ? "That's a pass" : "Not a pass yet"}
         </h2>
         <p>
-          You scored {result.total} of {result.max}. It passes at{" "}
-          {rubric.pass.total}, with no criterion below {rubric.pass.lowest}
-          {requires.length > 0 ? " and the required ones at 3 or more" : ""}.
+          You scored {result.total} of {result.max}.{" "}
+          {passRule(rubric, requires)}
         </p>
         {result.short.length > 0 && (
           <ul className="flex list-disc flex-col gap-1 pl-5 marker:text-secondary">
@@ -564,56 +637,6 @@ function Debriefing(props: StageProps) {
           </ul>
         )}
       </section>
-
-      {toAsk.length > 0 && (
-        <section
-          aria-labelledby={`${id}-debrief`}
-          className="flex flex-col gap-6"
-        >
-          <div className="flex flex-col gap-2">
-            <h2 id={`${id}-debrief`} className="text-h2">
-              What got in the way?
-            </h2>
-            <p className="text-small text-secondary">
-              For each criterion under level {debriefBar(rubric)}, pick what
-              happened. Didn't know it means it's one to study in the chapter.
-              Froze means it's one to rehearse again.
-            </p>
-          </div>
-          {toAsk.map((criterion) => (
-            <fieldset key={criterion.id} className="flex flex-col gap-2">
-              <legend className="mb-2 text-body font-semibold">
-                {criterion.name}, level {criterion.level}
-              </legend>
-              <div className="grid gap-3 sm:grid-cols-2">
-                {DEBRIEF_OPTIONS.map((option) => {
-                  const picked = run.debrief[criterion.id] === option.value;
-                  return (
-                    <label
-                      key={option.value}
-                      className={`flex min-h-control cursor-pointer items-center gap-3 border px-3 py-3 has-focus-visible:shadow-(--focus-ring) ${
-                        picked ? "border-accent bg-sunken" : "border-border"
-                      }`}
-                    >
-                      <input
-                        type="radio"
-                        name={`${id}-${criterion.id}`}
-                        value={option.value}
-                        checked={picked}
-                        onChange={() =>
-                          props.onDebrief(criterion.id, option.value)
-                        }
-                        className="size-4 shrink-0 accent-(--color-accent-default)"
-                      />
-                      {option.label}
-                    </label>
-                  );
-                })}
-              </div>
-            </fieldset>
-          ))}
-        </section>
-      )}
 
       <section aria-labelledby={`${id}-model`} className="flex flex-col gap-3">
         <h2 id={`${id}-model`} className="text-h2">
@@ -627,11 +650,10 @@ function Debriefing(props: StageProps) {
       <div className="flex justify-end">
         <Button
           type="button"
-          variant="secondary"
-          onClick={props.onBack}
+          onClick={props.onDebrief}
           className="w-full sm:w-50"
         >
-          Back to rehearsals
+          Finish and debrief
         </Button>
       </div>
     </>

@@ -1,8 +1,18 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { Alert } from "@/components/alert";
 import { Button } from "@/components/button";
 import { Markdown } from "@/components/markdown";
+import { useActiveTime } from "@/lib/active-time";
+import {
+  type DebriefAnswers,
+  durationText,
+  NO_ANSWERS,
+  readOpenDebrief,
+  saveProblem,
+  writeOpenDebrief,
+} from "@/lib/debrief";
 import {
   clock,
   type Draft,
@@ -16,6 +26,7 @@ import {
   writeDraft,
 } from "@/lib/practice";
 import { startPractice } from "@/lib/practice-api";
+import { Debrief, passRule } from "./debrief";
 import { ScoreCriteria } from "./score-criteria";
 
 type Stage = "writing" | "scoring" | "done";
@@ -29,6 +40,8 @@ export function DesignPractice({
   rubric,
   requires,
   answer,
+  chapterHref,
+  intro,
 }: {
   trackId: string;
   chapterId: string;
@@ -37,6 +50,9 @@ export function DesignPractice({
   rubric: Rubric;
   requires: string[];
   answer: string;
+  chapterHref: string;
+  /** The statement and mode tabs, which the Debrief replaces */
+  intro: ReactNode;
 }) {
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
   // One try each visit, since the server hands back the open session anyway
@@ -47,6 +63,13 @@ export function DesignPractice({
   const [clearing, setClearing] = useState(false);
   const scoringRef = useRef<HTMLHeadingElement>(null);
   const resultRef = useRef<HTMLHeadingElement>(null);
+  // The server's session, which the Debrief finishes
+  const [sessionId, setSessionId] = useState<string | null>(null);
+  const [debriefing, setDebriefing] = useState(false);
+  const [answers, setAnswers] = useState<DebriefAnswers>(NO_ANSWERS);
+  const [opening, setOpening] = useState(false);
+  const [openProblem, setOpenProblem] = useState<string | null>(null);
+  const active = useActiveTime(trackId, exerciseId, "practice");
   const answerId = useId();
   const hintId = useId();
   const criteria = selfCriteria(rubric);
@@ -55,8 +78,26 @@ export function DesignPractice({
     const saved = readDraft(trackId, exerciseId, version);
     setDraft(saved);
     setStage(saved.scored ? "done" : "writing");
+    const open = readOpenDebrief(trackId, exerciseId, "practice");
+    if (open && saved.scored) {
+      setSessionId(open.sessionId);
+      setAnswers(open.answers);
+      setDebriefing(true);
+    } else if (open) {
+      writeOpenDebrief(trackId, exerciseId, "practice", null);
+    }
     setLoaded(true);
   }, [trackId, exerciseId, version]);
+
+  // Kept while it's open, so a reload or a failed save loses nothing
+  useEffect(() => {
+    if (!debriefing || !sessionId) return;
+    writeOpenDebrief(trackId, exerciseId, "practice", {
+      sessionId,
+      answers,
+      scores: {},
+    });
+  }, [debriefing, sessionId, answers, trackId, exerciseId]);
 
   useEffect(() => {
     if (loaded) writeDraft(trackId, exerciseId, version, draft);
@@ -72,6 +113,8 @@ export function DesignPractice({
       chapterId,
       exerciseId,
       mode: "practice",
+    }).then((outcome) => {
+      if (outcome.ok) setSessionId(outcome.value.id);
     });
   }, [started, trackId, chapterId, exerciseId]);
 
@@ -102,8 +145,73 @@ export function DesignPractice({
   const allScored = criteria.every((c) => draft.scores[c.id] !== undefined);
   const result = scoreResult(rubric, requires, draft.scores);
 
+  // The open session, started again if the first try didn't reach the server
+  async function openDebrief() {
+    if (opening) return;
+    setOpenProblem(null);
+    let id = sessionId;
+    if (!id) {
+      setOpening(true);
+      const outcome = await startPractice({
+        id: crypto.randomUUID(),
+        trackId,
+        chapterId,
+        exerciseId,
+        mode: "practice",
+      });
+      setOpening(false);
+      if (!outcome.ok) {
+        setOpenProblem(saveProblem(outcome));
+        return;
+      }
+      id = outcome.value.id;
+      setSessionId(id);
+    }
+    setRunning(false);
+    setDebriefing(true);
+  }
+
+  if (debriefing && sessionId) {
+    const used = active.now();
+    return (
+      <Debrief
+        kind="design"
+        rubric={rubric}
+        requires={requires}
+        sessionId={sessionId}
+        scores={draft.scores}
+        answers={answers}
+        onAnswers={setAnswers}
+        time={{
+          heading: `Finished in ${durationText(used)}`,
+          note: "Counted only while this page was open and you were typing or clicking.",
+        }}
+        extra={{ answer: draft.answer, activeSeconds: used }}
+        chapterHref={chapterHref}
+        onBack={() => {
+          setDebriefing(false);
+          writeOpenDebrief(trackId, exerciseId, "practice", null);
+        }}
+        onSaved={() => {
+          writeOpenDebrief(trackId, exerciseId, "practice", null);
+          active.reset();
+          // The next answer starts a new session
+          sessionTried.current = false;
+          setDraft(EMPTY_DRAFT);
+          setStage("writing");
+        }}
+        onPracticeAgain={() => {
+          setSessionId(null);
+          setAnswers(NO_ANSWERS);
+          setDebriefing(false);
+        }}
+      />
+    );
+  }
+
   return (
     <div className="flex flex-col gap-8">
+      {intro}
       <section
         aria-labelledby={`${answerId}-heading`}
         className="flex flex-col gap-3"
@@ -236,10 +344,8 @@ export function DesignPractice({
               {result.passed ? "That's a pass" : "Not a pass yet"}
             </h2>
             <p>
-              You scored {result.total} of {result.max}. It passes at{" "}
-              {rubric.pass.total}, with no criterion below {rubric.pass.lowest}
-              {requires.length > 0 ? " and the required ones at 3 or more" : ""}
-              .
+              You scored {result.total} of {result.max}.{" "}
+              {passRule(rubric, requires)}
             </p>
             {result.short.length > 0 && (
               <ul className="flex list-disc flex-col gap-1 pl-5 marker:text-secondary">
@@ -312,9 +418,18 @@ export function DesignPractice({
                 >
                   Start again
                 </Button>
+                <Button
+                  type="button"
+                  waiting={opening}
+                  onClick={() => void openDebrief()}
+                  className="w-full sm:w-50"
+                >
+                  Finish and debrief
+                </Button>
               </>
             )}
           </div>
+          {openProblem && <Alert tone="danger">{openProblem}</Alert>}
         </section>
       )}
     </div>
