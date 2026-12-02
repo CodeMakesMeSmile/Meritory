@@ -2,11 +2,13 @@ import type { PracticeSession } from "@meritory/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   checkAnswers,
+  checkDay,
   type DebriefAnswers,
   durationText,
   finishBody,
   NO_ANSWERS,
   readOpenDebrief,
+  readTransfer,
   saveDebrief,
   writeOpenDebrief,
 } from "./debrief";
@@ -171,6 +173,38 @@ describe("open Debriefs", () => {
     expect(readOpenDebrief("dsa", "price-pair", "practice")).toBeNull();
     store.set("meritory.debrief.dsa.price-pair.practice", "{");
     expect(readOpenDebrief("dsa", "price-pair", "practice")).toBeNull();
+  });
+});
+
+describe("transfer checks", () => {
+  const realFetch = globalThis.fetch;
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+
+  it("names the learner's day the same anywhere", () => {
+    expect(checkDay("2026-12-04")).toBe("Friday, December 4");
+    expect(checkDay("2027-01-01")).toBe("Friday, January 1");
+  });
+
+  it("reads the check from the session, and nothing when it can't", async () => {
+    const nextCheck = {
+      trackId: "dsa",
+      chapterId: "arrays-and-hashing",
+      exerciseId: "pairs-with-gap",
+      title: "Pairs a set gap apart",
+      dueOn: "2026-12-04",
+    };
+    globalThis.fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ id: ID, checkFor: null, nextCheck })),
+      ) as typeof fetch;
+    expect(await readTransfer(ID)).toEqual({ checkFor: null, nextCheck });
+    globalThis.fetch = vi
+      .fn()
+      .mockRejectedValueOnce(new TypeError("offline")) as typeof fetch;
+    expect(await readTransfer(ID)).toBeNull();
   });
 });
 

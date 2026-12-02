@@ -1,6 +1,7 @@
 import type {
   InterviewDateResponse,
   RecallDueResponse,
+  TransferChecksResponse,
   WeekHoursResponse,
 } from "@meritory/contracts";
 import {
@@ -30,10 +31,12 @@ import {
 } from "@/lib/content";
 import { hoursText, weekMinutes } from "@/lib/hours";
 import { dayName } from "@/lib/interview";
+import { exercisePath } from "@/lib/practice";
 import {
   getContent,
   getDue,
   getInterviewDate,
+  getTransferChecks,
   getWeekHours,
   requireMe,
 } from "@/lib/server-api";
@@ -52,6 +55,69 @@ type Chapters = { track: Track; chapter: Chapter }[];
 type DueLoad = Promise<RecallDueResponse | null>;
 type InterviewLoad = Promise<InterviewDateResponse | null>;
 type HoursLoad = Promise<WeekHoursResponse | null>;
+type ChecksLoad = Promise<TransferChecksResponse | null>;
+
+function DueTag() {
+  return (
+    <span className="flex items-center gap-1 border border-border px-1 font-mono text-tag">
+      <span aria-hidden="true" className="hatch size-3" />
+      DUE
+    </span>
+  );
+}
+
+/** Siblings due a few days after a Debrief, first in the queue, each opening its exercise */
+function TransferChecks({
+  load,
+  chapters,
+}: {
+  load: ChecksLoad;
+  chapters: Chapters;
+}) {
+  const due = use(load);
+  if (!due || due.checks.length === 0) return null;
+  return (
+    <ul aria-label="Transfer checks due" className="flex flex-col gap-3">
+      {due.checks.map((check) => {
+        const track = chapters.find((c) => c.track.id === check.trackId)?.track;
+        return (
+          <li key={check.id}>
+            <Link
+              href={exercisePath(
+                check.trackId,
+                check.chapterId,
+                check.exerciseId,
+              )}
+              className="focus-ring group flex flex-wrap items-center justify-between gap-4 border border-border bg-card px-5 py-4"
+            >
+              <span className="flex flex-col gap-1">
+                <span className="text-body font-semibold group-hover:underline">
+                  {check.title}
+                </span>
+                <span className="flex flex-wrap gap-x-3 text-small">
+                  {track && (
+                    <span className="whitespace-nowrap text-gold">
+                      {trackLabel(track)}
+                    </span>
+                  )}
+                  <span className="text-secondary">
+                    Transfer check for {check.forTitle}
+                  </span>
+                </span>
+              </span>
+              <span className="flex items-center gap-4">
+                <DueTag />
+                <span className="font-mono text-small text-secondary">
+                  {check.kind === "coding" ? "Coding" : "Design"}
+                </span>
+              </span>
+            </Link>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
 
 function QueueItem({ row }: { row: QueueRow }) {
   return (
@@ -64,10 +130,7 @@ function QueueItem({ row }: { row: QueueRow }) {
         </span>
       </div>
       <span className="flex items-center gap-4">
-        <span className="flex items-center gap-1 border border-border px-1 font-mono text-tag">
-          <span aria-hidden="true" className="hatch size-3" />
-          DUE
-        </span>
+        <DueTag />
         <span className="font-mono text-small text-secondary">
           {plural(row.due + row.offered, "card")}
         </span>
@@ -456,6 +519,11 @@ export default async function Home({
     unstable_rethrow(error);
     return null;
   });
+  // Extra to the queue, so a failed read only leaves the checks out
+  const checks: ChecksLoad = getTransferChecks("/").catch((error: unknown) => {
+    unstable_rethrow(error);
+    return null;
+  });
   // Its own section says when it didn't load
   const hours: HoursLoad = getWeekHours("/").catch((error: unknown) => {
     unstable_rethrow(error);
@@ -484,6 +552,9 @@ export default async function Home({
         <LinkedNotice linked={linked} />
         <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_23rem]">
           <div className="flex min-w-0 flex-col gap-3">
+            <Suspense fallback={null}>
+              <TransferChecks load={checks} chapters={chapters} />
+            </Suspense>
             <Suspense fallback={<StepsLoader label="Loading your cards" />}>
               <HomeBody load={load} chapters={chapters} />
             </Suspense>

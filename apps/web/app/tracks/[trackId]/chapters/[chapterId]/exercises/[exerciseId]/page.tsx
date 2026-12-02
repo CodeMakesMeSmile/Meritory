@@ -9,7 +9,12 @@ import { chapterPath, findChapter, trackLabel } from "@/lib/content";
 import { NONCE_HEADER } from "@/lib/csp";
 import { exercisePath, findExercise } from "@/lib/practice";
 import { rehearsalMinutes } from "@/lib/rehearsal";
-import { getContent, getSettings, requireMe } from "@/lib/server-api";
+import {
+  getContent,
+  getSettings,
+  getTransferChecks,
+  requireMe,
+} from "@/lib/server-api";
 import { CodePractice } from "./code-practice";
 import { DesignPractice } from "./design-practice";
 import { Rehearsal } from "./rehearsal";
@@ -70,7 +75,7 @@ const DIFFICULTY = { easy: "Easy", medium: "Medium", hard: "Hard" } as const;
 export default async function ExercisePage({ params, searchParams }: Props) {
   const { trackId, chapterId, exerciseId } = await params;
   const here = exercisePath(trackId, chapterId, exerciseId);
-  const [{ path, found }, query, me, settings, requestHeaders] =
+  const [{ path, found }, query, me, settings, requestHeaders, checks] =
     await Promise.all([
       load(params),
       searchParams,
@@ -81,6 +86,11 @@ export default async function ExercisePage({ params, searchParams }: Props) {
         return null;
       }),
       headers(),
+      // Only adds a line, so a failed read leaves it out
+      getTransferChecks(here).catch((error: unknown) => {
+        unstable_rethrow(error);
+        return null;
+      }),
     ]);
   if (!found) notFound();
   const { track, chapter, exercise, rubric } = found;
@@ -90,6 +100,9 @@ export default async function ExercisePage({ params, searchParams }: Props) {
       : null;
   const rehearsing = minutes !== null && query.mode === "rehearse";
   const chapterHref = chapterPath(track.id, chapter.id);
+  const checking = checks?.checks.find(
+    (check) => check.trackId === track.id && check.exerciseId === exercise.id,
+  );
   const statement = (
     <article className="border border-border bg-card p-5 md:p-8">
       <Markdown text={exercise.statement} />
@@ -128,6 +141,11 @@ export default async function ExercisePage({ params, searchParams }: Props) {
             {exercise.kind === "design" ? "Written answer" : "Coding"},{" "}
             {DIFFICULTY[exercise.difficulty].toLowerCase()}
           </p>
+          {checking && (
+            <p className="text-small text-secondary">
+              Transfer check for {checking.forTitle}
+            </p>
+          )}
         </header>
         {exercise.kind === "design" && rubric ? (
           rehearsing && minutes !== null ? (

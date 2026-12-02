@@ -8,6 +8,7 @@ import { HTML_ATTACKS, SQL_ATTACKS } from "@meritory/security-testing";
 import {
   createDatabase,
   createPracticeStore,
+  createRecallStore,
   type PracticeStore,
   type RecallStore,
 } from "@meritory/server";
@@ -65,6 +66,8 @@ const signedIn = (id: string): CurrentSession => ({
 
 async function start(options: {
   practice: PracticeStore;
+  recall?: RecallStore;
+  chapters?: ServedContent["chapters"];
   sessions?: Record<string, CurrentSession>;
   now?: () => Date;
 }) {
@@ -81,8 +84,10 @@ async function start(options: {
     accountSessions: UNREACHABLE as never,
     signInMethods: UNREACHABLE as never,
     accountDeletion: UNREACHABLE as never,
-    content,
-    recall: UNREACHABLE as unknown as RecallStore,
+    content: options.chapters
+      ? { ...content, chapters: options.chapters }
+      : content,
+    recall: options.recall ?? (UNREACHABLE as unknown as RecallStore),
     practice: options.practice,
     now: options.now,
   });
@@ -109,6 +114,7 @@ describe("practice routes refuse bad requests before the database", () => {
       url: "/v1/practice/sessions?trackId=dsa&exerciseId=price-pair",
     },
     { method: "GET" as const, url: `/v1/practice/sessions/${id}` },
+    { method: "GET" as const, url: "/v1/practice/transfer-checks" },
     {
       method: "POST" as const,
       url: `/v1/practice/sessions/${id}/lock`,
@@ -255,6 +261,7 @@ describe.skipIf(!url)("practice routes against Postgres", () => {
     deadlineGraceMs: DEADLINE_GRACE_MS,
     listed: LISTED_SESSIONS,
   });
+  const recall = createRecallStore(database.db);
   const users = testUsers(database.db);
 
   afterAll(async () => {
@@ -264,11 +271,13 @@ describe.skipIf(!url)("practice routes against Postgres", () => {
 
   let clock = NOW;
 
-  async function twoLearners() {
+  async function twoLearners(chapters?: ServedContent["chapters"]) {
     const [anna, other] = [await users.create(), await users.create()];
     clock = NOW;
     const api = await start({
       practice: store,
+      recall,
+      chapters,
       sessions: {
         "session=anna": signedIn(anna),
         "session=other": signedIn(other),
@@ -284,7 +293,12 @@ describe.skipIf(!url)("practice routes against Postgres", () => {
           headers: { cookie: `session=${cookie}`, origin: ORIGIN },
           payload,
         });
-    return { anna: as("anna"), other: as("other"), annaId: anna };
+    return {
+      anna: as("anna"),
+      other: as("other"),
+      annaId: anna,
+      otherId: other,
+    };
   }
 
   const designCriteria = () =>
@@ -369,6 +383,141 @@ describe.skipIf(!url)("practice routes against Postgres", () => {
     });
     expect(late.statusCode).toBe(409);
     expect(late.json().code).toBe("practice_finished");
+  });
+
+  const designFinish = (over: object = {}) => ({
+    scores: Object.fromEntries(designCriteria().map((c) => [c, 3])),
+    ...DEBRIEF,
+    ...over,
+  });
+
+  const SIBLING = {
+    trackId: "system-design",
+    chapterId: "case-studies",
+    exerciseId: "webhook-delivery-service",
+    title: "A webhook delivery service for many customers",
+  };
+
+  it("sets a transfer check 3 days out, on the learner's own day", async () => {
+    const { anna, other, annaId, otherId } = await twoLearners();
+    // 3 p.m. in Toronto on December 2 is already 5 a.m. on December 3 in Tokyo
+    clock = new Date("2026-12-02T20:00:00Z");
+    await recall.saveSettings(annaId, { timeZone: "America/Toronto" });
+    await recall.saveSettings(otherId, { timeZone: "Asia/Tokyo" });
+    for (const [who, dueOn] of [
+      [anna, "2026-12-05"],
+      [other, "2026-12-06"],
+    ] as const) {
+      const started = await who(
+        "POST",
+        "/v1/practice/sessions",
+        startBody(DESIGN),
+      );
+      expect(started.json()).toMatchObject({
+        checkFor: null,
+        nextCheck: { ...SIBLING, dueOn },
+      });
+      const finished = await who(
+        "POST",
+        `/v1/practice/sessions/${started.json().id}/finish`,
+        designFinish(),
+      );
+      expect(finished.json().nextCheck).toEqual({ ...SIBLING, dueOn });
+    }
+    // A second Debrief keeps the first date
+    clock = new Date("2026-12-03T20:00:00Z");
+    const again = await anna(
+      "POST",
+      "/v1/practice/sessions",
+      startBody(DESIGN),
+    );
+    expect(again.json().nextCheck.dueOn).toBe("2026-12-05");
+  });
+
+  it("lists a check from its day, and the next session there is the check", async () => {
+    const { anna, other, annaId } = await twoLearners();
+    clock = new Date("2026-12-02T20:00:00Z");
+    await recall.saveSettings(annaId, { timeZone: "America/Toronto" });
+    const first = await anna(
+      "POST",
+      "/v1/practice/sessions",
+      startBody(DESIGN),
+    );
+    await anna(
+      "POST",
+      `/v1/practice/sessions/${first.json().id}/finish`,
+      designFinish(),
+    );
+    const checks = "/v1/practice/transfer-checks";
+    // 3 a.m. on December 5 is still December 4's day
+    clock = new Date("2026-12-05T08:00:00Z");
+    expect((await anna("GET", checks)).json()).toEqual({ checks: [] });
+    clock = new Date("2026-12-05T09:00:00Z");
+    const due = await anna("GET", checks);
+    expect(due.statusCode).toBe(200);
+    expect(due.headers["cache-control"]).toBe("no-store");
+    expect(due.json()).toEqual({
+      checks: [
+        {
+          id: expect.any(String),
+          ...SIBLING,
+          kind: "design",
+          forTitle: "A unified API over hundreds of data providers",
+          dueOn: "2026-12-05",
+        },
+      ],
+    });
+    expect((await other("GET", checks)).json()).toEqual({ checks: [] });
+
+    const checking = await anna(
+      "POST",
+      "/v1/practice/sessions",
+      startBody({ ...DESIGN, exerciseId: SIBLING.exerciseId }),
+    );
+    expect(checking.json()).toMatchObject({
+      checkFor: {
+        trackId: "system-design",
+        chapterId: "case-studies",
+        exerciseId: "unified-data-api",
+        title: "A unified API over hundreds of data providers",
+      },
+      nextCheck: null,
+    });
+    await anna(
+      "POST",
+      `/v1/practice/sessions/${checking.json().id}/finish`,
+      designFinish(),
+    );
+    expect((await anna("GET", checks)).json()).toEqual({ checks: [] });
+  });
+
+  it("sets no check when the sibling isn't in the content", async () => {
+    const chapters = content.chapters.map((chapter) => ({
+      ...chapter,
+      exercises: chapter.exercises?.map((exercise) =>
+        exercise.id === "unified-data-api"
+          ? { ...exercise, sibling: "not-in-the-content" }
+          : exercise,
+      ),
+    }));
+    const { anna } = await twoLearners(chapters);
+    const started = await anna(
+      "POST",
+      "/v1/practice/sessions",
+      startBody(DESIGN),
+    );
+    expect(started.json().nextCheck).toBeNull();
+    const finished = await anna(
+      "POST",
+      `/v1/practice/sessions/${started.json().id}/finish`,
+      designFinish(),
+    );
+    expect(finished.statusCode).toBe(200);
+    expect(finished.json().nextCheck).toBeNull();
+    clock = new Date("2026-12-20T20:00:00Z");
+    expect((await anna("GET", "/v1/practice/transfer-checks")).json()).toEqual({
+      checks: [],
+    });
   });
 
   it("runs a rehearsal from start to finish", async () => {

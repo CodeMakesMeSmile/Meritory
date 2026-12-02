@@ -9,6 +9,7 @@ const api = vi.hoisted(() => ({
   due: null as unknown,
   interview: null as unknown,
   hours: null as unknown,
+  checks: null as unknown,
 }));
 
 vi.mock("next/navigation", () => ({
@@ -26,6 +27,10 @@ vi.mock("@/lib/server-api", () => ({
   getInterviewDate: async () => {
     if (api.interview === "down") throw new Error("GET failed");
     return api.interview;
+  },
+  getTransferChecks: async () => {
+    if (api.checks === "down") throw new Error("GET failed");
+    return api.checks;
   },
   getWeekHours: async () => {
     if (api.hours === "down") throw new Error("GET /v1/hours/week failed");
@@ -111,6 +116,7 @@ beforeEach(() => {
   api.content = content();
   api.interview = null;
   api.hours = hours(0, 0);
+  api.checks = { checks: [] };
 });
 
 describe("Home", () => {
@@ -350,6 +356,58 @@ describe("Reviews cap", () => {
       );
       expect(words).not.toContain("Since Monday");
       expect(words).toContain("Start recall");
+    });
+  });
+
+  describe("transfer checks", () => {
+    const check = {
+      id: "c1",
+      trackId: "dsa",
+      chapterId: "arrays",
+      exerciseId: "pair-gap",
+      title: "Pairs a set gap apart",
+      kind: "coding",
+      forTitle: "Two prices for a gift card",
+      dueOn: "2026-12-04",
+    };
+
+    it("puts a due check first, opening its exercise", async () => {
+      api.due = due({ chapters: [counts("arrays", 3, 7, 2)] });
+      api.checks = { checks: [check] };
+      const html = await home();
+      expect(html).toContain(
+        'href="/tracks/dsa/chapters/arrays/exercises/pair-gap"',
+      );
+      const words = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+      expect(words).toContain(
+        "Pairs a set gap apart DSA Transfer check for Two prices for a gift card DUE Coding",
+      );
+      expect(words.indexOf("Pairs a set gap apart")).toBeLessThan(
+        words.indexOf("Arrays and hashing"),
+      );
+    });
+
+    it("shows a due check above Start here and Nothing due", async () => {
+      api.checks = { checks: [{ ...check, kind: "design" }] };
+      api.due = due();
+      let html = await home();
+      expect(html.indexOf("Pairs a set gap apart")).toBeLessThan(
+        html.indexOf("Start with"),
+      );
+      expect(html).toContain("Design</span>");
+      api.due = due({ chapters: [counts("arrays", 0, 0)] });
+      html = await home();
+      expect(html.indexOf("Pairs a set gap apart")).toBeLessThan(
+        html.indexOf("Nothing due right now"),
+      );
+    });
+
+    it("leaves the checks out when they don't load", async () => {
+      api.due = due({ chapters: [counts("arrays", 3, 7, 2)] });
+      api.checks = "down";
+      const html = await home();
+      expect(html).not.toContain("Transfer check");
+      expect(html).toContain("Start recall");
     });
   });
 });

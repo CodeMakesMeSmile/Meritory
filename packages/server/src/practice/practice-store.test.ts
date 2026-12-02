@@ -417,6 +417,120 @@ describe.skipIf(!url)("practice store against Postgres", () => {
     expect(await store.timeSince(userId, later(61 * MINUTE))).toBe(0);
   });
 
+  const check = (exerciseId: string, dueOn: string) => ({
+    trackId: "dsa",
+    chapterId: "arrays-and-hashing",
+    exerciseId,
+    dueOn,
+  });
+
+  it("sets a transfer check when a session finishes, and not twice", async () => {
+    const userId = await users.create();
+    const first = coding(userId);
+    await store.start(first);
+    const done = await store.finish(
+      userId,
+      first.id,
+      finish,
+      later(MINUTE),
+      check("pairs-with-gap", "2026-12-05"),
+    );
+    expect(done.kind === "finished" && done.session.setCheck).toEqual(
+      check("pairs-with-gap", "2026-12-05"),
+    );
+    const again = coding(userId);
+    await store.start(again);
+    const second = await store.finish(
+      userId,
+      again.id,
+      finish,
+      later(2 * MINUTE),
+      check("pairs-with-gap", "2026-12-08"),
+    );
+    expect(second.kind === "finished" && second.session.setCheck).toBeNull();
+    expect(await store.openCheck(userId, "dsa", "pairs-with-gap")).toEqual(
+      check("pairs-with-gap", "2026-12-05"),
+    );
+  });
+
+  it("makes a session on or after the day the check, and finishing completes it", async () => {
+    const userId = await users.create();
+    const first = coding(userId);
+    await store.start(first);
+    await store.finish(
+      userId,
+      first.id,
+      finish,
+      later(MINUTE),
+      check("pairs-with-gap", "2026-12-05"),
+    );
+    const sibling = (over: Partial<NewPracticeSession> = {}) =>
+      coding(userId, { exerciseId: "pairs-with-gap", ...over });
+
+    // A day early it's ordinary practice, which sets its own sibling's check
+    const early = sibling();
+    const started = await store.start(early, "2026-12-04");
+    expect(started.kind !== "id_reused" && started.session.checkFor).toBeNull();
+    await store.finish(
+      userId,
+      early.id,
+      finish,
+      later(2 * MINUTE),
+      check("price-pair", "2026-12-07"),
+    );
+    expect(
+      await store.openCheck(userId, "dsa", "pairs-with-gap"),
+    ).not.toBeNull();
+
+    const onTheDay = sibling();
+    const checking = await store.start(onTheDay, "2026-12-05");
+    expect(checking.kind !== "id_reused" && checking.session.checkFor).toBe(
+      "price-pair",
+    );
+    const done = await store.finish(
+      userId,
+      onTheDay.id,
+      finish,
+      later(3 * MINUTE),
+      check("price-pair", "2026-12-08"),
+    );
+    // The check is done, and it sets nothing new
+    expect(done.kind === "finished" && done.session.checkFor).toBe(
+      "price-pair",
+    );
+    expect(done.kind === "finished" && done.session.setCheck).toBeNull();
+    expect(await store.openCheck(userId, "dsa", "pairs-with-gap")).toBeNull();
+    expect(await store.openCheck(userId, "dsa", "price-pair")).toEqual(
+      check("price-pair", "2026-12-07"),
+    );
+  });
+
+  it("lists checks once they're due, for the owner only", async () => {
+    const userId = await users.create();
+    const other = await users.create();
+    const first = coding(userId);
+    await store.start(first);
+    await store.finish(
+      userId,
+      first.id,
+      finish,
+      later(MINUTE),
+      check("pairs-with-gap", "2026-12-05"),
+    );
+    expect(await store.dueChecks(userId, "2026-12-04")).toEqual([]);
+    const due = await store.dueChecks(userId, "2026-12-05");
+    expect(due).toEqual([
+      {
+        id: expect.any(String),
+        ...check("pairs-with-gap", "2026-12-05"),
+        forExerciseId: "price-pair",
+      },
+    ]);
+    expect(await store.dueChecks(userId, "2026-12-20")).toHaveLength(1);
+    expect(await store.dueChecks(other, "2026-12-20")).toEqual([]);
+    expect(await store.openCheck(other, "dsa", "pairs-with-gap")).toBeNull();
+  });
+
   it("goes with the account", async () => {
     const userId = await users.create();
     const input = coding(userId);

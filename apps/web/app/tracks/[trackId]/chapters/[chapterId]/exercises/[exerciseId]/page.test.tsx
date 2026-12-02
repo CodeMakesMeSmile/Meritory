@@ -2,10 +2,14 @@ import type { ContentResponse } from "@meritory/contracts";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const api = vi.hoisted(() => ({ content: null as unknown }));
+const api = vi.hoisted(() => ({
+  content: null as unknown,
+  checks: null as unknown,
+}));
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: () => {}, refresh: () => {} }),
+  unstable_rethrow: () => {},
   notFound: () => {
     throw new Error("NEXT_NOT_FOUND");
   },
@@ -14,6 +18,10 @@ vi.mock("@/lib/server-api", () => ({
   requireMe: async () => ({ id: "1", name: "Rowan", email: "a@b.test" }),
   getContent: async () => api.content,
   getSettings: async () => null,
+  getTransferChecks: async () => {
+    if (api.checks === "down") throw new Error("GET failed");
+    return api.checks;
+  },
 }));
 
 vi.mock("next/headers", () => ({
@@ -165,6 +173,33 @@ function currentTab(html: string) {
 describe("exercise page", () => {
   beforeEach(() => {
     api.content = content();
+    api.checks = { checks: [] };
+  });
+
+  const due = (exerciseId: string) => ({
+    checks: [
+      {
+        id: "c1",
+        trackId: "system-design",
+        chapterId: "case-studies",
+        exerciseId,
+        title: "A unified API",
+        kind: "design",
+        forTitle: "Webhooks for many customers",
+        dueOn: "2026-12-04",
+      },
+    ],
+  });
+
+  it("says it's a transfer check while one is due", async () => {
+    api.checks = due("unified-api");
+    expect(await render("unified-api")).toContain(
+      "Transfer check for Webhooks for many customers",
+    );
+    api.checks = due("customer-story");
+    expect(await render("unified-api")).not.toContain("Transfer check");
+    api.checks = "down";
+    expect(await render("unified-api")).toContain("Your answer");
   });
 
   it("shows the statement and the answer box, but not the model answer", async () => {

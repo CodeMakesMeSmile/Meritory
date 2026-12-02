@@ -98,6 +98,16 @@ const Nullable = <T extends Parameters<typeof Type.Union>[0][number]>(
   schema: T,
 ) => Type.Union([schema, Type.Null()]);
 
+/** An exercise named by its title, which is empty once it leaves the content */
+const ExerciseRef = Type.Object({
+  trackId: Type.String(),
+  chapterId: Type.String(),
+  exerciseId: Type.String(),
+  title: Type.String(),
+});
+
+const CheckDate = Type.String({ format: "date" });
+
 export const PracticeSession = Type.Object(
   {
     id: Type.String(),
@@ -122,6 +132,12 @@ export const PracticeSession = Type.Object(
     lookedUp: Nullable(Type.Boolean()),
     explained: Nullable(Type.Boolean()),
     runs: Type.Array(PracticeRun),
+    /** When this session is a transfer check, the exercise whose Debrief set it */
+    checkFor: Nullable(ExerciseRef),
+    /** The transfer check a finish sets or set, or the one already waiting */
+    nextCheck: Nullable(
+      Type.Object({ ...ExerciseRef.properties, dueOn: CheckDate }),
+    ),
   },
   { $id: "PracticeSession" },
 );
@@ -193,6 +209,24 @@ export const FinishPracticeBody = Type.Object(
   { additionalProperties: false },
 );
 export type FinishPracticeBody = Static<typeof FinishPracticeBody>;
+
+/** Transfer checks due on or before the learner's day, oldest first */
+export const TransferChecksResponse = Type.Object(
+  {
+    checks: Type.Array(
+      Type.Object({
+        id: Type.String(),
+        ...ExerciseRef.properties,
+        kind: Type.Union([Type.Literal("coding"), Type.Literal("design")]),
+        /** The title of the exercise whose Debrief set it */
+        forTitle: Type.String(),
+        dueOn: CheckDate,
+      }),
+    ),
+  },
+  { additionalProperties: false },
+);
+export type TransferChecksResponse = Static<typeof TransferChecksResponse>;
 
 /** Time in use since the last save, sent as the page hides */
 export const PracticeTimeBody = Type.Object(
