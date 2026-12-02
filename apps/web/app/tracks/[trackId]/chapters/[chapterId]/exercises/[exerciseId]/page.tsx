@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import Link from "next/link";
 import { notFound, unstable_rethrow } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
 import { linkClass } from "@/components/button";
 import { Markdown } from "@/components/markdown";
 import { chapterPath, findChapter, trackLabel } from "@/lib/content";
+import { NONCE_HEADER } from "@/lib/csp";
 import { exercisePath, findExercise } from "@/lib/practice";
 import { rehearsalMinutes } from "@/lib/rehearsal";
 import { getContent, getSettings, requireMe } from "@/lib/server-api";
@@ -68,16 +70,18 @@ const DIFFICULTY = { easy: "Easy", medium: "Medium", hard: "Hard" } as const;
 export default async function ExercisePage({ params, searchParams }: Props) {
   const { trackId, chapterId, exerciseId } = await params;
   const here = exercisePath(trackId, chapterId, exerciseId);
-  const [{ path, found }, query, me, settings] = await Promise.all([
-    load(params),
-    searchParams,
-    requireMe(here),
-    // Suggested clocks and language stand in when Settings doesn't load
-    getSettings(here).catch((error: unknown) => {
-      unstable_rethrow(error);
-      return null;
-    }),
-  ]);
+  const [{ path, found }, query, me, settings, requestHeaders] =
+    await Promise.all([
+      load(params),
+      searchParams,
+      requireMe(here),
+      // Suggested clocks and language stand in when Settings doesn't load
+      getSettings(here).catch((error: unknown) => {
+        unstable_rethrow(error);
+        return null;
+      }),
+      headers(),
+    ]);
   if (!found) notFound();
   const { track, chapter, exercise, rubric } = found;
   const minutes =
@@ -158,6 +162,7 @@ export default async function ExercisePage({ params, searchParams }: Props) {
             signature={exercise.signature}
             languages={exercise.languages}
             preferred={settings?.settings.codeLanguage ?? "typescript"}
+            nonce={requestHeaders.get(NONCE_HEADER) ?? undefined}
           />
         ) : null}
       </div>
