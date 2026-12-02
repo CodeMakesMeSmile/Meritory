@@ -5,7 +5,6 @@ import {
   editAnswer,
   isLocked,
   lockRun,
-  MAX_PAST,
   NO_REHEARSALS,
   type Rehearsals,
   readRehearsals,
@@ -28,6 +27,10 @@ const localStorage = {
   clear: () => store.clear(),
 };
 vi.stubGlobal("window", { localStorage });
+
+const SESSION = "6eb9b581-dd5d-4009-9975-04eccd55e61a";
+const begin = (minutes: number, at: number) =>
+  startRun({ id: SESSION, startedAt: at, endsAt: at + minutes * 60_000 });
 
 const levels = ["One", "Two", "Three", "Four"];
 
@@ -69,7 +72,7 @@ describe("rehearsalMinutes", () => {
 
 describe("the countdown", () => {
   it("counts down from the full length", () => {
-    const run = startRun(45, T0);
+    const run = begin(45, T0);
     expect(secondsLeft(run, T0)).toBe(45 * 60);
     expect(secondsLeft(run, T0 + 1)).toBe(45 * 60);
     expect(secondsLeft(run, T0 + 10 * MINUTE)).toBe(35 * 60);
@@ -77,13 +80,13 @@ describe("the countdown", () => {
   });
 
   it("locks at zero, even if nothing locked it yet", () => {
-    const run = startRun(5, T0);
+    const run = begin(5, T0);
     expect(isLocked(run, T0 + 5 * MINUTE - 1)).toBe(false);
     expect(isLocked(run, T0 + 5 * MINUTE)).toBe(true);
   });
 
   it("won't change the answer once it's locked", () => {
-    let run = startRun(5, T0);
+    let run = begin(5, T0);
     run = editAnswer(run, "First draft", T0 + MINUTE);
     expect(run.answer).toBe("First draft");
     expect(editAnswer(run, "Too late", T0 + 5 * MINUTE).answer).toBe(
@@ -96,14 +99,14 @@ describe("the countdown", () => {
   });
 
   it("locks at the deadline when it's noticed late", () => {
-    const run = lockRun(startRun(5, T0), T0 + 60 * MINUTE);
+    const run = lockRun(begin(5, T0), T0 + 60 * MINUTE);
     expect(run.lockedAt).toBe(T0 + 5 * MINUTE);
     expect(timedOut(run)).toBe(true);
     expect(secondsUsed(run, T0 + 60 * MINUTE)).toBe(5 * 60);
   });
 
   it("keeps the time left when finished early", () => {
-    const run = lockRun(startRun(45, T0), T0 + 30 * MINUTE);
+    const run = lockRun(begin(45, T0), T0 + 30 * MINUTE);
     expect(timedOut(run)).toBe(false);
     expect(secondsLeft(run, T0 + 40 * MINUTE)).toBe(15 * 60);
     expect(secondsUsed(run, T0 + 40 * MINUTE)).toBe(30 * 60);
@@ -133,7 +136,7 @@ describe("timeMark", () => {
 
 describe("results and debrief", () => {
   const locked = (scores: Record<string, number>): Rehearsals => ({
-    current: { ...lockRun(startRun(45, T0), T0 + 45 * MINUTE), scores },
+    current: { ...lockRun(begin(45, T0), T0 + 45 * MINUTE), scores },
     past: [],
   });
 
@@ -150,31 +153,30 @@ describe("results and debrief", () => {
     ]);
   });
 
-  it("keeps the result with the past rehearsals, newest first", () => {
+  it("shows the result with the past rehearsals, newest first", () => {
     const scores = { requirements: 4, "trade-offs": 3, estimates: 3 };
     const older = {
       startedAt: T0 - 86_400_000,
       total: 6,
       max: 12,
       passed: false,
-      debrief: {},
     };
     const state = { ...locked(scores), past: [older] };
     const next = recordResult(state, scoreResult(rubric, [], scores));
     expect(next.current?.scored).toBe(true);
     expect(next.past).toEqual([
-      { startedAt: T0, total: 10, max: 12, passed: true, debrief: {} },
+      { startedAt: T0, total: 10, max: 12, passed: true },
       older,
     ]);
     expect(recordResult(next, scoreResult(rubric, [], scores))).toBe(next);
   });
 
   it("won't record a run that's still going", () => {
-    const state = { current: startRun(45, T0), past: [] };
+    const state = { current: begin(45, T0), past: [] };
     expect(recordResult(state, scoreResult(rubric, [], {}))).toBe(state);
   });
 
-  it("saves the debrief on the run and its past entry", () => {
+  it("saves the debrief on the run", () => {
     const scores = { requirements: 3, "trade-offs": 1, estimates: 3 };
     const scored = recordResult(
       locked(scores),
@@ -182,7 +184,7 @@ describe("results and debrief", () => {
     );
     const next = setDebrief(scored, "trade-offs", "froze");
     expect(next.current?.debrief).toEqual({ "trade-offs": "froze" });
-    expect(next.past[0]?.debrief).toEqual({ "trade-offs": "froze" });
+    expect(next.past).toEqual(scored.past);
   });
 });
 
@@ -197,7 +199,7 @@ describe("rehearsal storage", () => {
       scored: false,
     };
     writeDraft("system-design", "unified-api", 1, draft);
-    const run = editAnswer(startRun(45, T0), "Rehearsed answer", T0 + MINUTE);
+    const run = editAnswer(begin(45, T0), "Rehearsed answer", T0 + MINUTE);
     writeRehearsals("system-design", "unified-api", 1, {
       current: run,
       past: [],
@@ -218,7 +220,7 @@ describe("rehearsal storage", () => {
   });
 
   it("keeps rehearsals per exercise version", () => {
-    writeRehearsals("t", "e", 1, { current: startRun(5, T0), past: [] });
+    writeRehearsals("t", "e", 1, { current: begin(5, T0), past: [] });
     expect(readRehearsals("t", "e", 2)).toEqual(NO_REHEARSALS);
   });
 
@@ -227,6 +229,7 @@ describe("rehearsal storage", () => {
       "meritory.rehearsal.t.e.v1",
       JSON.stringify({
         current: {
+          sessionId: SESSION,
           startedAt: T0,
           endsAt: T0 + 5 * MINUTE,
           answer: 7,
@@ -245,6 +248,7 @@ describe("rehearsal storage", () => {
     );
     expect(readRehearsals("t", "e", 1)).toEqual({
       current: {
+        sessionId: SESSION,
         startedAt: T0,
         endsAt: T0 + 5 * MINUTE,
         answer: "",
@@ -253,10 +257,7 @@ describe("rehearsal storage", () => {
         scored: false,
         debrief: { a: "froze" },
       },
-      past: [
-        { startedAt: T0 + 2, total: 3, max: 12, passed: false, debrief: {} },
-        { startedAt: T0, total: 9, max: 12, passed: true, debrief: {} },
-      ],
+      past: [],
     });
   });
 
@@ -273,17 +274,19 @@ describe("rehearsal storage", () => {
     expect(readRehearsals("t", "e", 1)).toEqual(NO_REHEARSALS);
   });
 
-  it("keeps only the newest past rehearsals", () => {
-    const past = Array.from({ length: MAX_PAST + 5 }, (_, i) => ({
-      startedAt: T0 + i,
-      total: 1,
-      max: 12,
-      passed: false,
-      debrief: {},
-    }));
-    store.set("meritory.rehearsal.t.e.v1", JSON.stringify({ past }));
-    const read = readRehearsals("t", "e", 1).past;
-    expect(read).toHaveLength(MAX_PAST);
-    expect(read[0]?.startedAt).toBe(T0 + MAX_PAST + 4);
+  it("drops a run from before rehearsals had a session", () => {
+    const { sessionId: _old, ...run } = begin(5, T0);
+    store.set("meritory.rehearsal.t.e.v1", JSON.stringify({ current: run }));
+    expect(readRehearsals("t", "e", 1)).toEqual(NO_REHEARSALS);
+  });
+
+  it("keeps only the rehearsal in progress in the browser", () => {
+    writeRehearsals("t", "e", 1, {
+      current: begin(5, T0),
+      past: [{ startedAt: T0, total: 9, max: 12, passed: true }],
+    });
+    expect(JSON.parse(store.get("meritory.rehearsal.t.e.v1") ?? "")).toEqual({
+      current: begin(5, T0),
+    });
   });
 });

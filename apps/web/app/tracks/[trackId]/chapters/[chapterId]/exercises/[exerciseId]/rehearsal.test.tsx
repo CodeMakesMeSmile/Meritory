@@ -51,7 +51,15 @@ function render(stage: Stage, rehearsals: Rehearsals, now: number) {
   );
 }
 
-const written = editAnswer(startRun(45, T0), "Queue the sync jobs", T0);
+const written = editAnswer(
+  startRun({
+    id: "6eb9b581-dd5d-4009-9975-04eccd55e61a",
+    startedAt: T0,
+    endsAt: T0 + 45 * MINUTE,
+  }),
+  "Queue the sync jobs",
+  T0,
+);
 
 function textarea(html: string) {
   return /<textarea[^>]*>/.exec(html)?.[0] ?? "";
@@ -64,13 +72,18 @@ describe("rehearsal stages", () => {
       {
         current: null,
         past: [
-          { startedAt: T0, total: 9, max: 12, passed: true, debrief: {} },
+          { startedAt: T0, total: 9, max: 12, passed: true },
           {
             startedAt: T0 - 2 * 86_400_000,
             total: 6,
             max: 12,
             passed: false,
-            debrief: {},
+          },
+          {
+            startedAt: T0 - 3 * 86_400_000,
+            total: 8,
+            max: 12,
+            passed: null,
           },
         ],
       },
@@ -78,7 +91,7 @@ describe("rehearsal stages", () => {
     );
     expect(html).toContain("Rehearse in 45 minutes");
     expect(html).toMatch(
-      /Nov 20.*9 of 12.*Pass.*Nov 18.*6 of 12.*Not a pass yet/,
+      /Nov 20.*9 of 12.*Pass.*Nov 18.*6 of 12.*Not a pass yet.*Nov 17.*8 of 12.*Rubric changed since/,
     );
     expect(html).not.toContain("<textarea");
   });

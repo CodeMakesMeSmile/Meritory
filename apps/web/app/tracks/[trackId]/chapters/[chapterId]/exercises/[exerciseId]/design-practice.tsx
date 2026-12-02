@@ -15,6 +15,7 @@ import {
   wordCount,
   writeDraft,
 } from "@/lib/practice";
+import { startPractice } from "@/lib/practice-api";
 import { ScoreCriteria } from "./score-criteria";
 
 type Stage = "writing" | "scoring" | "done";
@@ -22,6 +23,7 @@ type Stage = "writing" | "scoring" | "done";
 /** Write an answer, score it against the rubric, then compare with ours */
 export function DesignPractice({
   trackId,
+  chapterId,
   exerciseId,
   version,
   rubric,
@@ -29,6 +31,7 @@ export function DesignPractice({
   answer,
 }: {
   trackId: string;
+  chapterId: string;
   exerciseId: string;
   version: number;
   rubric: Rubric;
@@ -36,6 +39,8 @@ export function DesignPractice({
   answer: string;
 }) {
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
+  // One try each visit, since the server hands back the open session anyway
+  const sessionTried = useRef(false);
   const [loaded, setLoaded] = useState(false);
   const [stage, setStage] = useState<Stage>("writing");
   const [running, setRunning] = useState(false);
@@ -56,6 +61,19 @@ export function DesignPractice({
   useEffect(() => {
     if (loaded) writeDraft(trackId, exerciseId, version, draft);
   }, [loaded, trackId, exerciseId, version, draft]);
+
+  const started = draft.answer.trim().length > 0;
+  useEffect(() => {
+    if (!started || sessionTried.current) return;
+    sessionTried.current = true;
+    void startPractice({
+      id: crypto.randomUUID(),
+      trackId,
+      chapterId,
+      exerciseId,
+      mode: "practice",
+    });
+  }, [started, trackId, chapterId, exerciseId]);
 
   useEffect(() => {
     if (!running) return;
