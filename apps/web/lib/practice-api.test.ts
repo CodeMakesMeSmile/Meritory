@@ -4,6 +4,7 @@ import {
   getPractice,
   listPractice,
   lockPractice,
+  savePracticeTime,
   startPractice,
 } from "./practice-api";
 
@@ -49,6 +50,18 @@ describe("practice api", () => {
       ["POST", `/api/v1/practice/sessions/${ID}/finish`],
     ]);
     expect(calls.every(([, init]) => init.cache === "no-store")).toBe(true);
+  });
+
+  it("sends time so it still arrives as the page closes", async () => {
+    const calls = answer(200, JSON.stringify({ activeSeconds: 60 }));
+    expect(await savePracticeTime(ID, { id: ID, seconds: 60 })).toEqual({
+      ok: true,
+      value: { activeSeconds: 60 },
+    });
+    const [url, init] = calls[0] ?? [];
+    expect(url).toBe(`/api/v1/practice/sessions/${ID}/time`);
+    expect(init?.keepalive).toBe(true);
+    expect(init?.body).toBe(JSON.stringify({ id: ID, seconds: 60 }));
   });
 
   it("names each way a request can fail", async () => {

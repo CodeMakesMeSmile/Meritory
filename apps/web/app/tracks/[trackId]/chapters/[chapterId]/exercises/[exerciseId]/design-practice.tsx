@@ -89,6 +89,11 @@ export function DesignPractice({
     setLoaded(true);
   }, [trackId, exerciseId, version]);
 
+  // Time in use goes to the session as soon as there is one
+  useEffect(() => {
+    if (sessionId) active.attach(sessionId);
+  }, [active, sessionId]);
+
   // Kept while it's open, so a reload or a failed save loses nothing
   useEffect(() => {
     if (!debriefing || !sessionId) return;
