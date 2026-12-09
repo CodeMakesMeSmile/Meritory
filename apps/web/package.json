@@ -23,8 +23,8 @@
     "@meritory/design-tokens": "workspace:*",
     "@meritory/password": "workspace:*",
     "@meritory/recall-client": "workspace:*",
-    "better-auth": "1.7.25",
-    "next": "16.4.6",
+    "better-auth": "1.7.29",
+    "next": "16.5.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "server-only": "0.0.1"
