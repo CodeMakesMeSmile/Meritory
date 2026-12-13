@@ -18,10 +18,12 @@ const url = process.env.TEST_DATABASE_URL;
 
 const ORIGIN = "https://meritory.test";
 const PASSWORD = "violet harbor tractor sandwich";
+const NEW_PASSWORD = "copper lantern meadow quartz";
 const APPROVE = "Approve your new email for Meritory";
 const IN_USE = "Someone tried to use your email on Meritory";
 const CONFIRM_NEW = "Confirm your new email for Meritory";
 const CHANGED = "Your Meritory email was changed";
+const RESET = "Reset your Meritory password";
 const DAY = 24 * 60 * 60 * 1000;
 
 // Emails go out after the response, so tests wait for them
@@ -144,6 +146,17 @@ describe.skipIf(!url)("profile changes against Postgres", () => {
     expect(await res.json()).toEqual({ status: "approved" });
     return linkIn(await waitForMail(next, CONFIRM_NEW));
   };
+
+  const requestReset = async (email: string) => {
+    await post("/request-password-reset", { email }, {});
+    const mail = await waitForMail(email, RESET);
+    const token = mail?.text.match(/\/reset-password\/([^?\s]+)/)?.[1];
+    if (!token) throw new Error("no reset link in the email");
+    return token;
+  };
+
+  const resetWith = (token: string) =>
+    post("/reset-password", { token, newPassword: NEW_PASSWORD }, {});
 
   const freshEmail = () => `profile-${randomUUID()}@meritory.test`;
 
@@ -529,6 +542,52 @@ describe.skipIf(!url)("profile changes against Postgres", () => {
       expect(await emailOf(email)).toBe(email);
       await settle();
       expect(mailsTo(email, CHANGED)).toEqual([]);
+    });
+
+    it("cancels a reset link sent to the old address", async () => {
+      const { email, cookie } = await newAccount();
+      const token = await requestReset(email);
+      const next = freshEmail();
+      const finish = await approve(cookie, email, next);
+      expect(await open(finish, cookie)).toBe("/account?email=changed");
+      const res = await resetWith(token);
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: "INVALID_TOKEN" });
+      expect((await signIn(next)).status).toBe(200);
+    });
+
+    it("is cancelled by a password reset", async () => {
+      const { email, cookie } = await newAccount();
+      const finish = await approve(cookie, email, freshEmail());
+      expect((await resetWith(await requestReset(email))).status).toBe(200);
+      expect(await open(finish)).toBe("/account?email=failed");
+      expect(await emailOf(email)).toBe(email);
+    });
+
+    it("is cancelled by a password change", async () => {
+      const { email, cookie } = await newAccount();
+      const finish = await approve(cookie, email, freshEmail());
+      const changed = await post(
+        "/change-password",
+        { currentPassword: PASSWORD, newPassword: NEW_PASSWORD },
+        { cookie },
+      );
+      expect(changed.status).toBe(200);
+      expect(await open(finish)).toBe("/account?email=failed");
+      expect(await emailOf(email)).toBe(email);
+    });
+
+    it("survives a password change that was refused", async () => {
+      const { email, cookie } = await newAccount();
+      const next = freshEmail();
+      const finish = await approve(cookie, email, next);
+      const refused = await post(
+        "/change-password",
+        { currentPassword: "not the password", newPassword: NEW_PASSWORD },
+        { cookie },
+      );
+      expect(refused.status).toBe(400);
+      expect(await open(finish, cookie)).toBe("/account?email=changed");
     });
 
     it("sends a forged change link to the failed page", async () => {

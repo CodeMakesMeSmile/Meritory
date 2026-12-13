@@ -40,6 +40,7 @@ const boss = createBoss({
 const mailer = createQueuedMailer(boss, config.mailJobKey);
 const log = {
   error: (details: object, message: string) => app.log.error(details, message),
+  warn: (details: object, message: string) => app.log.warn(details, message),
 };
 const auth = createAuth({
   db: database.db,

@@ -73,7 +73,8 @@ export async function buildApp(
       typeof error.statusCode === "number" && error.statusCode >= 400
         ? error.statusCode
         : 500;
-    if (status >= 500) request.log.error(error);
+    // Without its own message, the line would repeat the error's, query values included
+    if (status >= 500) request.log.error({ err: error }, "request failed");
     reply.code(status).send({
       code: errorCode(error, status),
       message: status >= 500 ? "Something went wrong." : error.message,

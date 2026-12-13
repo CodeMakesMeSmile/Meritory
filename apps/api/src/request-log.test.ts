@@ -1,5 +1,13 @@
+import { createHmac } from "node:crypto";
+import {
+  type AuthLogger,
+  createAuth,
+  createDatabase,
+  createSessionLookup,
+} from "@meritory/server";
 import Fastify from "fastify";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { buildApp } from "./app.ts";
 import { loggedUrl, loggerOptions } from "./request-log.ts";
 
 describe("logged addresses", () => {
@@ -47,5 +55,75 @@ describe("the request log", () => {
     expect(log).toContain("/v1/auth/reset-password/[token]");
     expect(log).toContain("/v1/auth/callback/google");
     expect(log).not.toContain("SECRET");
+  });
+
+  it("holds no token, email, or answer when the database is down", async () => {
+    const lines: string[] = [];
+    const consoles = (["log", "warn", "error"] as const).map((method) =>
+      vi.spyOn(console, method).mockImplementation((...args) => {
+        lines.push(args.map(String).join(" "));
+      }),
+    );
+    const origin = "https://meritory.test";
+    const database = createDatabase("postgres://meritory@127.0.0.1:1/none");
+    const log: AuthLogger = {
+      error: (details, message) => app?.log.error(details, message),
+      warn: (details, message) => app?.log.warn(details, message),
+    };
+    const auth = createAuth({
+      db: database.db,
+      secret: "x".repeat(32),
+      baseUrl: `${origin}/api/v1/auth`,
+      webOrigin: origin,
+      appScheme: "app.meritory.mobile://",
+      mailer: { send: async () => {} },
+      log,
+      rateLimit: false,
+    });
+    const unused = {} as never;
+    app = (await buildApp(
+      {
+        pingDatabase: database.ping,
+        handleAuth: auth.handler,
+        publicApiUrl: `${origin}/api`,
+        webOrigin: origin,
+        currentSession: createSessionLookup(auth),
+        accountSessions: unused,
+        signInMethods: unused,
+        accountDeletion: unused,
+        content: { hash: "none", text: "{}", chapters: [] },
+        recall: unused,
+        practice: unused,
+      },
+      { logger: loggerOptions("info", { write: (line) => lines.push(line) }) },
+    )) as unknown as typeof app;
+
+    const { authCookies } = await auth.$context;
+    const signed = `SECRET-SESSION.${createHmac("sha256", "x".repeat(32))
+      .update("SECRET-SESSION")
+      .digest("base64")}`;
+    const me = await app?.inject({
+      url: "/v1/me",
+      headers: {
+        cookie: `${authCookies.sessionToken.name}=${encodeURIComponent(signed)}`,
+      },
+    });
+    const signIn = await app?.inject({
+      method: "POST",
+      url: "/v1/auth/sign-in/email",
+      headers: { origin },
+      payload: { email: "secret@example.com", password: "SECRET-PASSWORD" },
+    });
+    for (const spy of consoles) spy.mockRestore();
+    await database.close();
+
+    expect(me?.statusCode).toBe(500);
+    expect(signIn?.statusCode).toBe(500);
+    const output = lines.join("");
+    // Both failures are still there to read
+    expect(output).toContain('from \\"sessions\\"');
+    expect(output).toContain('from \\"users\\"');
+    expect(output).toContain("ECONNREFUSED");
+    expect(output).not.toMatch(/secret/i);
   });
 });

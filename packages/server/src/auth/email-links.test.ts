@@ -37,6 +37,14 @@ describe.skipIf(!url)("email links against Postgres", () => {
     expect(await links.consume("token-new")).toBe(true);
   });
 
+  it("cancels one person's link and keeps everyone else's", async () => {
+    await links.remember("test-revoked", "token-revoked", inAnHour());
+    await links.remember("test-kept", "token-kept", inAnHour());
+    await links.revoke("test-revoked");
+    expect(await links.consume("token-revoked")).toBe(false);
+    expect(await links.consume("token-kept")).toBe(true);
+  });
+
   it("refuses a link past its hour", async () => {
     await links.remember(
       "test-late",

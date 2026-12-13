@@ -12,6 +12,8 @@ export interface EmailLinks {
   remember(userId: string, token: string, expiresAt: Date): Promise<void>;
   /** True the first time a live link is used, false after that */
   consume(token: string): Promise<boolean>;
+  /** Cancels the person's live link, for a confirmation or an email change */
+  revoke(userId: string): Promise<void>;
 }
 
 const PREFIX = "email-link:";
@@ -47,6 +49,12 @@ export function createEmailLinks(db: Database["db"]): EmailLinks {
         )
         .returning({ id: verifications.id });
       return used.length > 0;
+    },
+
+    async revoke(userId) {
+      await db
+        .delete(verifications)
+        .where(eq(verifications.identifier, `${PREFIX}${userId}`));
     },
   };
 }

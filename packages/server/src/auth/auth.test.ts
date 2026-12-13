@@ -14,7 +14,11 @@ const auth = createAuth({
   appScheme: "app.meritory.mobile://",
   mailer: { send: async () => {} },
   log: { error: () => {} },
-  emailLinks: { remember: async () => {}, consume: async () => false },
+  emailLinks: {
+    remember: async () => {},
+    consume: async () => false,
+    revoke: async () => {},
+  },
   rateLimit: false,
 });
 

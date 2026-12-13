@@ -220,9 +220,9 @@ describe.skipIf(!url)("signing up with an email that has an account", () => {
     await expect.poll(() => mailTo(email).length).toBe(2);
     const resetLink = linkIn(mailTo(email)[1], "reset-password");
 
-    // The first link still confirms the email, but leaves no password to use
-    const verified = await press(verifyLink);
-    expect(verified.status).toBe(200);
+    // Confirming with the first link would leave no password to sign in with
+    const stale = await press(verifyLink);
+    expect(stale.status).toBe(400);
     expect((await signIn(email, first)).status).toBe(401);
     expect((await signIn(email, owner)).status).toBe(401);
 
@@ -252,12 +252,21 @@ describe.skipIf(!url)("signing up with an email that has an account", () => {
     );
   });
 
-  it("finishes the sign-up when the owner resends the confirm link", async () => {
+  it("sends the finish link again when the owner asks for a new one", async () => {
     const email = newEmail();
     const first = "violet harbor tractor sandwich";
     await signUp(email, "Someone", first);
     await signUp(email, "Owner", "maple glacier pencil drum");
     await expect.poll(() => mailTo(email).length).toBe(2);
+    // As if the first finish link went out over a minute ago
+    const [user] = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.email, email));
+    await db
+      .update(verifications)
+      .set({ createdAt: new Date(Date.now() - 2 * 60 * 1000) })
+      .where(eq(verifications.value, user?.id ?? ""));
 
     await auth.handler(
       new Request(`${ORIGIN}/api/v1/auth/send-verification-email`, {
@@ -267,9 +276,43 @@ describe.skipIf(!url)("signing up with an email that has an account", () => {
       }),
     );
     await expect.poll(() => mailTo(email).length).toBe(3);
-    await press(linkIn(mailTo(email)[2], "confirm-email"));
+    expect(mailTo(email)[2]?.subject).toBe("Finish signing up for Meritory");
 
+    const opened = await auth.handler(
+      new Request(linkIn(mailTo(email)[2], "reset-password")),
+    );
+    const landing = new URL(opened.headers.get("location") ?? "", ORIGIN);
+    const chosen = "copper lantern meadow violin";
+    await auth.handler(
+      new Request(`${ORIGIN}/api/v1/auth/reset-password`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: ORIGIN },
+        body: JSON.stringify({
+          token: landing.searchParams.get("token"),
+          newPassword: chosen,
+        }),
+      }),
+    );
     expect((await signIn(email, first)).status).toBe(401);
+    expect((await signIn(email, chosen)).status).toBe(200);
+  });
+
+  it("sends the confirm link again after a single sign-up", async () => {
+    const email = newEmail();
+    const password = "violet harbor tractor sandwich";
+    await signUp(email, "Owner", password);
+    await expect.poll(() => mailTo(email).length).toBe(1);
+    await auth.handler(
+      new Request(`${ORIGIN}/api/v1/auth/send-verification-email`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: ORIGIN },
+        body: JSON.stringify({ email }),
+      }),
+    );
+    await expect.poll(() => mailTo(email).length).toBe(2);
+    const pressed = await press(linkIn(mailTo(email)[1], "confirm-email"));
+    expect(pressed.status).toBe(200);
+    expect((await signIn(email, password)).status).toBe(200);
   });
 
   it("makes one account when two sign-ups arrive at once", async () => {

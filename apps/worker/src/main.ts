@@ -2,6 +2,7 @@ import {
   createBoss,
   createDatabase,
   createSmtpMailer,
+  loggedError,
   PURGE_INTERVAL_MS,
   purgeExpired,
   readMailKey,
@@ -10,7 +11,10 @@ import {
 } from "@meritory/server";
 import pino from "pino";
 
-const log = pino({ level: process.env.LOG_LEVEL ?? "info" });
+const log = pino({
+  level: process.env.LOG_LEVEL ?? "info",
+  serializers: { err: loggedError },
+});
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
   log.fatal("DATABASE_URL is not set. Copy .env.example to .env first.");

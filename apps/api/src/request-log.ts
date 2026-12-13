@@ -1,3 +1,4 @@
+import { loggedError } from "@meritory/server";
 import type { FastifyRequest, FastifyServerOptions } from "fastify";
 
 /** The path alone, since query strings and reset paths carry sign-in tokens */
@@ -14,6 +15,7 @@ export function loggerOptions(
     level,
     stream,
     serializers: {
+      err: loggedError,
       req: (request: FastifyRequest) => ({
         method: request.method,
         url: loggedUrl(request.url),

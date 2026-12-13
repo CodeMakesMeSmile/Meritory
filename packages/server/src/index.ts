@@ -33,6 +33,7 @@ export {
   type UnlinkResult,
 } from "./auth/sign-in-methods.ts";
 export { createDatabase, type Database } from "./db/client.ts";
+export { type LoggedError, loggedError } from "./db/logged-error.ts";
 export { readMailKey } from "./mail/mail-crypto.ts";
 export { createBoss, createQueuedMailer } from "./mail/mail-queue.ts";
 export { type MailWorkerLog, startMailWorker } from "./mail/mail-worker.ts";

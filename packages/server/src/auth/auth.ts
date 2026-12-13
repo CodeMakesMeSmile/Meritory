@@ -194,6 +194,7 @@ function withoutSessionTokens(returned: unknown) {
 
 export interface AuthLogger {
   error(details: object, message: string): void;
+  warn?(details: object, message: string): void;
 }
 
 export interface AuthConfig {
@@ -304,10 +305,15 @@ export function createAuth(config: AuthConfig) {
     }
 
     // Better Auth only checks length here, so the sign-up rules run too
-    if (ctx.path === "/reset-password" && typeof body.token === "string") {
-      const link = await ctx.context.internalAdapter.findVerificationValue(
-        `${RESET_PREFIX}${body.token}`,
-      );
+    if (ctx.path === "/reset-password") {
+      // Better Auth takes the token from either place, in this order
+      const token = body.token || ctx.query?.token;
+      const link =
+        typeof token === "string"
+          ? await ctx.context.internalAdapter.findVerificationValue(
+              `${RESET_PREFIX}${token}`,
+            )
+          : null;
       // A missing link gets Better Auth's own INVALID_TOKEN answer
       const user =
         link && link.expiresAt > new Date()
@@ -498,6 +504,8 @@ export function createAuth(config: AuthConfig) {
     ctx: Parameters<typeof getSessionFromCtx>[0],
     change: ChangeLink,
   ) {
+    // Any reset link out there went to the old address
+    await resetLinks.revokeAll(change.userId);
     const here = await getSessionFromCtx(ctx);
     const keep = here?.user.id === change.userId ? here.session.id : undefined;
     await config.db
@@ -559,6 +567,15 @@ export function createAuth(config: AuthConfig) {
       userId,
     );
     return true;
+  }
+
+  async function hasSignInMethod(userId: string) {
+    const rows = await config.db
+      .select({ id: schema.accounts.id })
+      .from(schema.accounts)
+      .where(eq(schema.accounts.userId, userId))
+      .limit(1);
+    return rows.length > 0;
   }
 
   async function wasUnlinked(userId: string, providerId: string) {
@@ -639,7 +656,10 @@ export function createAuth(config: AuthConfig) {
     const returned = ctx.context.returned as { user?: unknown } | undefined;
     if (!returned || isAPIError(returned)) return;
     const user = returned.user as { id: string; email: string } | undefined;
-    if (user) sendPasswordChanged(user);
+    if (!user) return;
+    // Someone else may have asked for an email change that's still waiting
+    await links.revoke(user.id);
+    sendPasswordChanged(user);
   });
 
   // The session cookie is all a client needs, so tokens stay out of bodies page scripts can read
@@ -681,6 +701,17 @@ export function createAuth(config: AuthConfig) {
       schema,
       usePlural: true,
     }),
+    // Its own logger prints errors to the console as they are, query values included
+    logger: {
+      log: (level, message, ...args) => {
+        if (level !== "error" && level !== "warn") return;
+        const err = [message, ...args].find((arg) => arg instanceof Error);
+        const text = typeof message === "string" ? message : "";
+        config.log[level]?.(err ? { err } : {}, `Better Auth: ${text}`);
+      },
+    },
+    // Otherwise its router prints them too. The API answers and logs these itself.
+    onAPIError: { throw: true },
     trustedOrigins: [
       config.webOrigin,
       config.appScheme,
@@ -936,6 +967,8 @@ export function createAuth(config: AuthConfig) {
       },
       onPasswordReset: async ({ user }, request) => {
         await resetLinks.revokeAll(user.id);
+        // Someone else may have asked for an email change that's still waiting
+        await links.revoke(user.id);
         // A new password proves the inbox, so earlier wrong guesses stop counting
         await signInFailures?.clear(user.email);
         // Opening the link proved they read this inbox
@@ -953,6 +986,12 @@ export function createAuth(config: AuthConfig) {
       sendOnSignUp: true,
       expiresIn: LINK_LIFETIME_SECONDS,
       sendVerificationEmail: async ({ user, token }) => {
+        const change = readChangeLink(token);
+        // A second sign-up dropped the password, so confirming alone would leave no way in
+        if (!change && !(await hasSignInMethod(user.id))) {
+          sendFinishLink(user);
+          return;
+        }
         const link = (extra: Record<string, string> = {}) =>
           `${config.webOrigin}${CONFIRM_EMAIL_PATH}?${new URLSearchParams({ token, ...extra })}`;
         await links.remember(
@@ -961,7 +1000,7 @@ export function createAuth(config: AuthConfig) {
           new Date(Date.now() + LINK_LIFETIME_SECONDS * 1000),
         );
         // The second step of an email change comes here too, for the new address
-        if (readChangeLink(token)) {
+        if (change) {
           sendLater(
             confirmNewEmail(user.email, link({ change: "1" })),
             "confirm-new-email",
@@ -1031,6 +1070,8 @@ export function createAuth(config: AuthConfig) {
           eq(schema.accounts.providerId, "credential"),
         ),
       )
+      // The confirm link would leave an account with no way to sign in
+      .then(() => links.revoke(user.id))
       .then(() => {
         finishing.add(user.id);
         return auth.api.requestPasswordReset({

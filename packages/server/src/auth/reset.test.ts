@@ -261,6 +261,18 @@ describe.skipIf(!url)("password reset against Postgres", () => {
     },
   );
 
+  it("checks the password when the token is in the address", async () => {
+    const email = await newAccount();
+    const token = await requestLink(email);
+    const reset = (newPassword: string) =>
+      post(`/reset-password?token=${token}`, { newPassword });
+
+    const refused = await reset("aaaaaaaaaaaaaaaa");
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toMatchObject({ code: "PASSWORD_TOO_WEAK" });
+    expect((await reset(NEW_PASSWORD)).status).toBe(200);
+  });
+
   it("refuses a password that contains the email", async () => {
     const email = await newAccount();
     const token = await requestLink(email);
