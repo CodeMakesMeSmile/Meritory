@@ -19,8 +19,10 @@ overrides:
   # better-auth's server code never loads these, and dev tools elsewhere would fill them
   "better-auth>vitest:peer": "-"
   "better-auth>drizzle-kit:peer": "-"
-  # 13.0.7 has the abort fix and stays inside Expo's ^13 range. Remove with MER-49
-  "glob@": 13.0.7
+  # Only react-native-svg/css loads it, and the app never imports that
+  "react-native-svg>css-select": "-"
+  # Expo still asks for ^10, and its fingerprints come out the same on 11. Remove once it asks for 11
+  "@expo/fingerprint>minimatch": ^11.0.8
 
 # pnpm holds back releases younger than a day. `expo install` pins the newest SDK patches
 minimumReleaseAgeExclude:
