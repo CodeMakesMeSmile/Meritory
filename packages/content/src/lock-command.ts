@@ -1,11 +1,11 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { NOT_TRACKS } from "./build.ts";
 import { lockTrack, type Written } from "./lock.ts";
-import { formatProblem, subfolders } from "./yaml-file.ts";
+import { findTracks } from "./tracks.ts";
+import { formatProblem } from "./yaml-file.ts";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
-const contentDir = path.join(root, "content");
+const { folders, error } = await findTracks(root, process.env.LESSONS_DIR);
 
 let added = 0;
 let failed = false;
@@ -17,9 +17,8 @@ const report = (written: Written[], what: [string, string], verb: string) => {
     added += count;
   }
 };
-for (const track of await subfolders(contentDir)) {
-  if (NOT_TRACKS.has(track)) continue;
-  const result = await lockTrack(path.join(contentDir, track));
+for (const trackDir of folders ?? []) {
+  const result = await lockTrack(trackDir);
   report(result.written, ["case", "cases"], "Locked");
   report(result.versions, ["version", "versions"], "Recorded");
   report(result.chapters, ["card chapter", "card chapters"], "Recorded");
@@ -28,9 +27,11 @@ for (const track of await subfolders(contentDir)) {
     failed = true;
   }
 }
-if (failed) {
+if (error !== undefined) {
+  console.error(error);
+} else if (failed) {
   console.error("Run pnpm content:build to see every problem");
 } else if (added === 0) {
   console.log("Every case and version is already recorded");
 }
-process.exitCode = failed ? 1 : 0;
+process.exitCode = failed || error !== undefined ? 1 : 0;

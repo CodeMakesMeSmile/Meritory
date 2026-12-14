@@ -3,6 +3,7 @@ import path from "node:path";
 import type { Bundle, BundleTrack } from "./bundle.ts";
 import { loadTrackChapters } from "./chapters.ts";
 import { loadTrackFacts } from "./load.ts";
+import { SAMPLE_TRACK } from "./tracks.ts";
 import { canonicalJson } from "./values.ts";
 import {
   bundleTrack,
@@ -11,13 +12,7 @@ import {
   trackItems,
   VERSIONS_FILE,
 } from "./versions.ts";
-import { type Problem, subfolders } from "./yaml-file.ts";
-
-/** Folders in `content/` that aren't tracks, like private reference material */
-export const NOT_TRACKS = new Set(["resources"]);
-
-/** The open example track, for running the app and its tests without any lessons */
-export const SAMPLE_TRACK = "sample";
+import type { Problem } from "./yaml-file.ts";
 
 export type BuildResult = {
   /** Only built when there are no problems */
@@ -26,22 +21,15 @@ export type BuildResult = {
 };
 
 /**
- * Checks every track in a content folder, with its facts, chapters, rubrics,
- * and recorded versions, and builds the bundle learners get. Tracks with no
- * chapters yet are checked but left out, and so is the sample track when
- * there's another one. With `only`, it reads that track and no others.
+ * Checks each track folder, with its facts, chapters, rubrics, and recorded
+ * versions, and builds the bundle learners get. Tracks with no chapters yet
+ * are checked but left out, and so is the sample track when there's another one.
  */
-export async function buildBundle(
-  contentDir: string,
-  { only }: { only?: string } = {},
-): Promise<BuildResult> {
+export async function buildBundle(trackDirs: string[]): Promise<BuildResult> {
   const problems: Problem[] = [];
   const tracks: { id: string; order: number; build: () => BundleTrack }[] = [];
 
-  for (const folder of await subfolders(contentDir)) {
-    if (NOT_TRACKS.has(folder)) continue;
-    if (only !== undefined && folder !== only) continue;
-    const trackDir = path.join(contentDir, folder);
+  for (const trackDir of trackDirs) {
     problems.push(...(await loadTrackFacts(trackDir)).problems);
     const loaded = await loadTrackChapters(trackDir);
     problems.push(...loaded.problems);
@@ -61,7 +49,7 @@ export async function buildBundle(
   }
 
   if (problems.length > 0) return { bundle: undefined, problems };
-  // Folders come sorted by name, and the sort is stable, so ties keep that order
+  // The sort is stable, so tracks with no order stay in the order they came
   const built = tracks
     .filter((track) => track.id !== SAMPLE_TRACK || tracks.length === 1)
     .sort((a, b) => (a.order === b.order ? 0 : a.order - b.order))

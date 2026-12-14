@@ -14,6 +14,7 @@ import {
   formatText,
   runRecheck,
 } from "./report.ts";
+import { trackFolders } from "./tracks.ts";
 
 const TODAY = "2026-11-12";
 const ROOT = path.join(tmpdir(), "repo");
@@ -158,11 +159,11 @@ describe("runRecheck", () => {
     await writeFile(file, text);
   }
 
-  const run = (
+  const run = async (
     extra: { github?: boolean; summaryFile?: string; strict?: boolean } = {},
   ) =>
     runRecheck({
-      contentDir: path.join(root, "content"),
+      trackDirs: await trackFolders(path.join(root, "content")),
       root,
       today: TODAY,
       out: (text) => out.push(text),
@@ -256,7 +257,7 @@ facts:
   it("fails when there are no tracks to check", async () => {
     await rm(track(), { recursive: true });
     expect(await run()).toBe(1);
-    expect(err).toEqual(["content has no tracks, so nothing was checked"]);
+    expect(err).toEqual(["There are no tracks, so nothing was checked"]);
     expect(out).toEqual([]);
   });
 
@@ -264,7 +265,7 @@ facts:
     const repo = fileURLToPath(new URL("../../../", import.meta.url));
     const lines: string[] = [];
     const code = await runRecheck({
-      contentDir: path.join(repo, "content"),
+      trackDirs: await trackFolders(path.join(repo, "content")),
       root: repo,
       out: (text) => lines.push(text),
       err: (text) => lines.push(text),

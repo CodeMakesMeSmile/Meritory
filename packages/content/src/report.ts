@@ -1,6 +1,5 @@
 import { access, appendFile } from "node:fs/promises";
 import path from "node:path";
-import { NOT_TRACKS } from "./build.ts";
 import { formatProblem, type LoadedFact, loadTrackFacts } from "./load.ts";
 import {
   DUE_SOON_DAYS,
@@ -9,7 +8,7 @@ import {
   recheckReport,
   todayUtc,
 } from "./recheck.ts";
-import { type Problem, subfolders } from "./yaml-file.ts";
+import type { Problem } from "./yaml-file.ts";
 
 type Report = RecheckReport<LoadedFact>;
 type Item = Due<LoadedFact>;
@@ -165,8 +164,8 @@ export function formatSummary(
 }
 
 export type RecheckOptions = {
-  /** The folder with one folder per track */
-  contentDir: string;
+  /** Every track folder */
+  trackDirs: string[];
   /** Fails the run when a fact is overdue */
   strict?: boolean;
   /** Paths in the output are relative to this */
@@ -186,12 +185,10 @@ const exists = (file: string) =>
     () => false,
   );
 
-/** Every folder that holds a track file, or facts alone */
-async function trackFolders(contentDir: string): Promise<string[]> {
+/** The folders that hold a track file, or facts alone */
+async function withTrackFiles(folders: string[]): Promise<string[]> {
   const tracks: string[] = [];
-  for (const name of await subfolders(contentDir)) {
-    if (NOT_TRACKS.has(name)) continue;
-    const dir = path.join(contentDir, name);
+  for (const dir of folders) {
     const found =
       (await exists(path.join(dir, "track.yaml"))) ||
       (await exists(path.join(dir, "categories.yaml")));
@@ -209,7 +206,7 @@ const tracks = (count: number) => (count === 1 ? "1 track" : `${count} tracks`);
  * and so does finding no tracks, so a wrong folder can't pass by checking nothing.
  */
 export async function runRecheck({
-  contentDir,
+  trackDirs,
   strict = false,
   root,
   today = todayUtc(),
@@ -218,16 +215,14 @@ export async function runRecheck({
   out = console.log,
   err = console.error,
 }: RecheckOptions): Promise<number> {
-  const trackDirs = await trackFolders(contentDir);
-  if (trackDirs.length === 0) {
-    err(
-      `${relativeFile(contentDir, root)} has no tracks, so nothing was checked`,
-    );
+  const checked = await withTrackFiles(trackDirs);
+  if (checked.length === 0) {
+    err("There are no tracks, so nothing was checked");
     return 1;
   }
   const facts: LoadedFact[] = [];
   const problems: Problem[] = [];
-  for (const trackDir of trackDirs) {
+  for (const trackDir of checked) {
     const loaded = await loadTrackFacts(trackDir, today);
     facts.push(...loaded.facts);
     problems.push(...loaded.problems);
@@ -247,8 +242,8 @@ export async function runRecheck({
   }
 
   const report = recheckReport(facts, today);
-  const checked = facts.length === 1 ? "1 fact" : `${facts.length} facts`;
-  out(`Checked ${checked} in ${tracks(trackDirs.length)}.`);
+  const read = facts.length === 1 ? "1 fact" : `${facts.length} facts`;
+  out(`Checked ${read} in ${tracks(checked.length)}.`);
   out(formatText(report, root));
   if (github) {
     for (const line of formatAnnotations(report, root)) out(line);

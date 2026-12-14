@@ -20,6 +20,7 @@ The examples below build one small track, and a test builds them on every pull r
 - [Versions](#versions)
 - [Sample track](#sample-track)
 - [Private tracks](#private-tracks)
+- [Tracks in another folder](#tracks-in-another-folder)
 - [Stack decisions facts](#stack-decisions-facts)
 - [Commands](#commands)
 
@@ -774,6 +775,21 @@ The lock also records the chapter each card is in, because learners' recall prog
 ## Private tracks
 
 A track whose folder starts with `private-`, like `content/private-notes/`, is ignored by git. It follows every rule above and loads in the app like any other track, but only on the machine that has it. Use one for material that mustn't be public. CI never sees private tracks, so the content check there passes without them.
+
+## Tracks in another folder
+
+To keep tracks outside this repo, set `LESSONS_DIR` in `.env` to the folder that holds them:
+
+```text
+LESSONS_DIR=../my-lessons
+```
+
+With that, a track's file is at `../my-lessons/dsa/track.yaml`. Every [command](#commands) then reads the tracks in that folder, and only the private tracks and the sample from `content/`.
+
+- A relative path starts at the repo root.
+- Use forward slashes on Windows too, and put quotes around a path with a `#` in it.
+- The commands stop if `LESSONS_DIR` is blank, isn't a folder, has no track with chapters, or is inside this repo. They also stop if a track is in both places.
+- Tests don't read `.env`. To include those tracks in `pnpm test`, set `LESSONS_DIR` in the shell.
 
 ## Stack decisions facts
 

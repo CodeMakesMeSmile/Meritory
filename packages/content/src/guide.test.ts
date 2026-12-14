@@ -6,7 +6,8 @@ import { fromMarkdown } from "mdast-util-from-markdown";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildBundle } from "./build.ts";
 import { lockTrack } from "./lock.ts";
-import { formatProblem, subfolders } from "./yaml-file.ts";
+import { trackFolders } from "./tracks.ts";
+import { formatProblem } from "./yaml-file.ts";
 
 const guideFile = fileURLToPath(
   new URL("../../../docs/content-format.md", import.meta.url),
@@ -76,10 +77,11 @@ async function buildExamples(guide: string) {
     await writeFile(target, text);
   }
   const problems = [];
-  for (const track of await subfolders(dir)) {
-    problems.push(...(await lockTrack(path.join(dir, track))).problems);
+  const tracks = await trackFolders(dir);
+  for (const track of tracks) {
+    problems.push(...(await lockTrack(track)).problems);
   }
-  const built = await buildBundle(dir);
+  const built = await buildBundle(tracks);
   problems.push(...built.problems);
   return {
     bundle: built.bundle,

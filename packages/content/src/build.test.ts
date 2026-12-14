@@ -4,9 +4,10 @@ import path from "node:path";
 import Value from "typebox/value";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { stringify } from "yaml";
-import { buildBundle, SAMPLE_TRACK } from "./build.ts";
+import { buildBundle } from "./build.ts";
 import { Bundle } from "./bundle.ts";
 import { lockTrack, versionsJson } from "./lock.ts";
+import { SAMPLE_TRACK, trackFolders } from "./tracks.ts";
 import { canonicalJson } from "./values.ts";
 import { formatProblem } from "./yaml-file.ts";
 
@@ -99,7 +100,9 @@ async function writeDesign(id: string, sibling: string) {
 }
 
 async function build() {
-  const { bundle, problems } = await buildBundle(contentDir);
+  const { bundle, problems } = await buildBundle(
+    await trackFolders(contentDir),
+  );
   return {
     bundle,
     lines: problems.map((problem) => formatProblem(problem, track)),
@@ -406,8 +409,6 @@ describe("content bundle", () => {
 
 describe("sample track", () => {
   const sample = () => path.join(contentDir, SAMPLE_TRACK);
-  const trackIds = async (options?: { only: string }) =>
-    (await buildBundle(contentDir, options)).bundle?.tracks.map((t) => t.id);
 
   /** Copies the test track, so the folder holds the sample and one other */
   beforeEach(async () => {
@@ -429,21 +430,18 @@ describe("sample track", () => {
 
   it("is built when it's the only track", async () => {
     await rm(track, { recursive: true });
-    expect(await trackIds()).toEqual([SAMPLE_TRACK]);
+    expect((await built()).tracks.map((t) => t.id)).toEqual([SAMPLE_TRACK]);
   });
 
   it("is still checked when it's left out", async () => {
     await rm(path.join(sample(), "chapters", "arrays", "explanation.md"));
-    const { bundle, problems } = await buildBundle(contentDir);
+    const { bundle, problems } = await buildBundle(
+      await trackFolders(contentDir),
+    );
     expect(bundle).toBeUndefined();
     expect(problems.map((p) => formatProblem(p, sample()))).toContain(
       "chapters/arrays/explanation.md is missing",
     );
-  });
-
-  it("can be built alone, whatever state the other tracks are in", async () => {
-    await rm(path.join(chapterDir, "explanation.md"));
-    expect(await trackIds({ only: SAMPLE_TRACK })).toEqual([SAMPLE_TRACK]);
   });
 });
 

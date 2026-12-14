@@ -21,8 +21,10 @@ import { isolateSandbox, LIMITS } from "./sandbox.ts";
 
 /** Far above the runner's own slots, which start at 0 */
 const BOX = 999;
-const CONTENT = fileURLToPath(new URL("../../../content/", import.meta.url));
-const EXERCISE = `${CONTENT}${SAMPLE_TRACK}/chapters/splitting-amounts/exercises/share-the-bill/`;
+const SAMPLE = fileURLToPath(
+  new URL(`../../../content/${SAMPLE_TRACK}`, import.meta.url),
+);
+const EXERCISE = `${SAMPLE}/chapters/splitting-amounts/exercises/share-the-bill/`;
 const CASE_MS = (LIMITS.wallSeconds + 10) * 1000;
 
 let exercise: BundleCodingExercise;
@@ -32,7 +34,7 @@ let secret = "";
 
 beforeAll(async () => {
   if (process.env.ISOLATE_TESTS !== "1") return;
-  const { bundle } = await buildBundle(CONTENT, { only: SAMPLE_TRACK });
+  const { bundle } = await buildBundle([SAMPLE]);
   const found = bundle?.tracks
     .flatMap((t) => t.chapters.flatMap((c) => c.exercises))
     .find(

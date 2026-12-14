@@ -1,7 +1,8 @@
 import { readFile } from "node:fs/promises";
+import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { BundleCodingExercise } from "@meritory/content";
-import { buildBundle, SAMPLE_TRACK } from "@meritory/content/node";
+import { buildBundle, findTracks, SAMPLE_TRACK } from "@meritory/content/node";
 import { beforeAll, describe, expect, it } from "vitest";
 import { readLine, show } from "./judge.ts";
 import {
@@ -13,31 +14,44 @@ import {
 } from "./run.ts";
 import { directSandbox } from "./sandbox.ts";
 
-const CONTENT = fileURLToPath(new URL("../../../content/", import.meta.url));
+const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const SOLUTION: Record<Language, string> = {
   typescript: "solution.ts",
   python: "solution.py",
 };
 
 interface Found {
-  path: string;
+  solutions: string;
   exercise: BundleCodingExercise;
 }
 
 let coding: Found[] = [];
 
 beforeAll(async () => {
-  const { bundle: sample } = await buildBundle(CONTENT, { only: SAMPLE_TRACK });
-  const { bundle: all } = await buildBundle(CONTENT);
-  if (!sample || !all) throw new Error("The content didn't build");
-  // The sample is left out of the full build when there are other tracks
-  const others = all.tracks.filter((track) => track.id !== SAMPLE_TRACK);
-  coding = [...sample.tracks, ...others].flatMap((track) =>
+  const { folders, error } = await findTracks(ROOT, process.env.LESSONS_DIR);
+  if (error !== undefined) throw new Error(error);
+  const isSample = (dir: string) => basename(dir) === SAMPLE_TRACK;
+  // Built on its own too, since it's left out when there are other tracks
+  const sample = await buildBundle(folders.filter(isSample));
+  const others = await buildBundle(folders.filter((dir) => !isSample(dir)));
+  if (!sample.bundle || !others.bundle) {
+    throw new Error("The content didn't build");
+  }
+  // A track's id is always its folder's name
+  const dirs = new Map(folders.map((dir) => [basename(dir), dir]));
+  coding = [...sample.bundle.tracks, ...others.bundle.tracks].flatMap((track) =>
     track.chapters.flatMap((chapter) =>
       chapter.exercises
         .filter((e): e is BundleCodingExercise => e.kind === "coding")
         .map((exercise) => ({
-          path: `${CONTENT}${track.id}/chapters/${chapter.id}/exercises/${exercise.id}/solutions/`,
+          solutions: join(
+            dirs.get(track.id) ?? "",
+            "chapters",
+            chapter.id,
+            "exercises",
+            exercise.id,
+            "solutions",
+          ),
           exercise,
         })),
     ),
@@ -62,12 +76,12 @@ function request(
 describe.each(["typescript", "python"] as const)("%s harness", (language) => {
   it("passes every reference solution on every case", async () => {
     expect(coding.length).toBeGreaterThan(0);
-    for (const { path, exercise } of coding) {
+    for (const { solutions, exercise } of coding) {
       // An exercise that names its languages ships solutions only for those
       if (exercise.languages && !exercise.languages.includes(language)) {
         continue;
       }
-      const code = await readFile(`${path}${SOLUTION[language]}`, "utf8");
+      const code = await readFile(join(solutions, SOLUTION[language]), "utf8");
       const result = await runCode(request(exercise, language, code), sandbox);
       const failed = result.tests.filter((t) => t.status !== "pass");
       expect({

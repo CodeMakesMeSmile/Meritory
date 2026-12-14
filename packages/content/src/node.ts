@@ -1,10 +1,5 @@
 // Reading and checking content files, which needs Node
-export {
-  type BuildResult,
-  buildBundle,
-  NOT_TRACKS,
-  SAMPLE_TRACK,
-} from "./build.ts";
+export { type BuildResult, buildBundle } from "./build.ts";
 export {
   type LoadedChapter,
   loadTrackChapters,
@@ -25,4 +20,5 @@ export {
 export { type LockResult, lockTrack } from "./lock.ts";
 export type { LoadedRubric } from "./rubrics.ts";
 export { caseHash } from "./test-cases.ts";
+export { findTracks, SAMPLE_TRACK } from "./tracks.ts";
 export { itemHash, VERSIONS_FILE, type Versions } from "./versions.ts";
