@@ -1,0 +1,18 @@
+id: share-the-bill
+kind: coding
+title: Share the bill
+difficulty: medium
+skills:
+  - fair-split
+sibling: council-seats
+rubric: coding-practice
+requires:
+  - correctness
+signature:
+  function: shareBill
+  params:
+    - name: orders
+      type: int[]
+    - name: total
+      type: int
+  returns: int[]

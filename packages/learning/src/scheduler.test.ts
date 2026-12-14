@@ -155,7 +155,7 @@ describe("undoRecallReview", () => {
 
 describe("isLearned", () => {
   it("counts a card from leaving the learning steps until it lapses", () => {
-    let card = newRecallCard("dsa/arrays-and-hashing/c1", start);
+    let card = newRecallCard("dsa/arrays/c1", start);
     expect(isLearned(card)).toBe(false);
     card = reviewRecallCard(card, "good", start).card;
     expect(isLearned(card)).toBe(false);

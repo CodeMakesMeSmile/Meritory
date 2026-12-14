@@ -28,7 +28,7 @@ const answered: DebriefAnswers = {
   lookedUp: false,
   explained: true,
   cause: "code-bug",
-  lesson: "  Return an empty list when no pair works  ",
+  lesson: "  Check that the shares add up  ",
 };
 
 describe("checkAnswers", () => {
@@ -65,7 +65,7 @@ describe("finishBody", () => {
       lookedUp: false,
       explained: true,
       cause: "code-bug",
-      lesson: "Return an empty list when no pair works",
+      lesson: "Check that the shares add up",
     });
     expect(finishBody({ ...answered, lesson: "   " }, false, base)).toEqual({
       ...base,
@@ -82,7 +82,7 @@ describe("saveDebrief", () => {
     lookedUp: false,
     explained: true,
     cause: "code-bug",
-    lesson: "Return an empty list when no pair works",
+    lesson: "Check that the shares add up",
   } as PracticeSession;
 
   const realFetch = globalThis.fetch;
@@ -157,34 +157,34 @@ describe("open Debriefs", () => {
 
   it("keeps one per exercise and mode until it saves", () => {
     const open = { sessionId: ID, answers: answered, scores: { approach: 3 } };
-    writeOpenDebrief("dsa", "price-pair", "practice", open);
-    expect(readOpenDebrief("dsa", "price-pair", "practice")).toEqual(open);
-    expect(readOpenDebrief("dsa", "price-pair", "rehearsal")).toBeNull();
-    writeOpenDebrief("dsa", "price-pair", "practice", null);
+    writeOpenDebrief("dsa", "share-the-bill", "practice", open);
+    expect(readOpenDebrief("dsa", "share-the-bill", "practice")).toEqual(open);
+    expect(readOpenDebrief("dsa", "share-the-bill", "rehearsal")).toBeNull();
+    writeOpenDebrief("dsa", "share-the-bill", "practice", null);
     expect(store.size).toBe(0);
   });
 
   it("drops what doesn't fit", () => {
     store.set(
-      "meritory.debrief.dsa.price-pair.practice",
+      "meritory.debrief.dsa.share-the-bill.practice",
       JSON.stringify({
         sessionId: ID,
         answers: { lookedUp: "yes", explained: true, cause: "bad", lesson: 4 },
         scores: { approach: 9, "code-quality": 2 },
       }),
     );
-    expect(readOpenDebrief("dsa", "price-pair", "practice")).toEqual({
+    expect(readOpenDebrief("dsa", "share-the-bill", "practice")).toEqual({
       sessionId: ID,
       answers: { lookedUp: null, explained: true, cause: null, lesson: "" },
       scores: { "code-quality": 2 },
     });
     store.set(
-      "meritory.debrief.dsa.price-pair.practice",
+      "meritory.debrief.dsa.share-the-bill.practice",
       JSON.stringify({ sessionId: "1; drop table", answers: {} }),
     );
-    expect(readOpenDebrief("dsa", "price-pair", "practice")).toBeNull();
-    store.set("meritory.debrief.dsa.price-pair.practice", "{");
-    expect(readOpenDebrief("dsa", "price-pair", "practice")).toBeNull();
+    expect(readOpenDebrief("dsa", "share-the-bill", "practice")).toBeNull();
+    store.set("meritory.debrief.dsa.share-the-bill.practice", "{");
+    expect(readOpenDebrief("dsa", "share-the-bill", "practice")).toBeNull();
   });
 });
 
@@ -202,9 +202,9 @@ describe("transfer checks", () => {
   it("reads the check from the session, and nothing when it can't", async () => {
     const nextCheck = {
       trackId: "dsa",
-      chapterId: "arrays-and-hashing",
-      exerciseId: "pairs-with-gap",
-      title: "Pairs a set gap apart",
+      chapterId: "splitting-amounts",
+      exerciseId: "council-seats",
+      title: "Seats on the student council",
       dueOn: "2026-12-04",
     };
     globalThis.fetch = vi

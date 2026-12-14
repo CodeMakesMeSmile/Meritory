@@ -115,7 +115,7 @@ const content = {
       chapters: [
         {
           id: "arrays",
-          title: "Arrays and hashing",
+          title: "Array basics",
           cards: [{ id: "slice", prompt: "First", reworded: "Again" }],
         },
       ],
@@ -144,7 +144,7 @@ describe("sittingCards", () => {
     } as RecallSessionResponse;
     const items = sittingCards(content, session);
     expect(items.map((i) => i.key)).toEqual(["dsa/arrays/slice"]);
-    expect(items[0]?.chapterTitle).toBe("Arrays and hashing");
+    expect(items[0]?.chapterTitle).toBe("Array basics");
   });
 
   it("asks a missed card in other words", () => {
@@ -166,42 +166,42 @@ describe("done screen", () => {
     expect(
       doneLine(
         [
-          saved("Arrays and hashing", MIN),
-          saved("Arrays and hashing", 10 * MIN),
-          saved("Two pointers", 3 * 24 * 60 * MIN),
+          saved("Array basics", MIN),
+          saved("Array basics", 10 * MIN),
+          saved("Pointer basics", 3 * 24 * 60 * MIN),
         ],
         NOW,
         DAY_ENDS,
       ),
     ).toBe(
-      "Nice steady work on Arrays and hashing. 2 cards come back within 10 minutes for one more look.",
+      "Nice steady work on Array basics. 2 cards come back within 10 minutes for one more look.",
     );
   });
 
   it("says when nothing else is due today", () => {
     expect(
-      doneLine([saved("Two pointers", 2 * 24 * 60 * MIN)], NOW, DAY_ENDS),
-    ).toBe("Nice steady work on Two pointers. Nothing else is due today.");
+      doneLine([saved("Pointer basics", 2 * 24 * 60 * MIN)], NOW, DAY_ENDS),
+    ).toBe("Nice steady work on Pointer basics. Nothing else is due today.");
   });
 
   it("counts any card back before today's recall day ends", () => {
     expect(
       doneLine(
         [
-          saved("Arrays and hashing", 3 * 60 * MIN),
-          saved("Arrays and hashing", 20 * 60 * MIN),
+          saved("Array basics", 3 * 60 * MIN),
+          saved("Array basics", 20 * 60 * MIN),
         ],
         NOW,
         DAY_ENDS,
       ),
     ).toBe(
-      "Nice steady work on Arrays and hashing. 1 card comes back within 3 hours for one more look.",
+      "Nice steady work on Array basics. 1 card comes back within 3 hours for one more look.",
     );
   });
 
   it("only praises when the day's end didn't load", () => {
-    expect(doneLine([saved("Two pointers", MIN)], NOW, null)).toBe(
-      "Nice steady work on Two pointers.",
+    expect(doneLine([saved("Pointer basics", MIN)], NOW, null)).toBe(
+      "Nice steady work on Pointer basics.",
     );
   });
 

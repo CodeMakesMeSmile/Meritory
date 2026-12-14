@@ -22,14 +22,9 @@ const DAY = 24 * 60 * MINUTE;
 // 9 a.m. in Toronto
 const NINE_AM = new Date("2026-11-19T14:00:00Z");
 
-const START = "/v1/recall/tracks/dsa/chapters/arrays-and-hashing/start";
+const START = "/v1/recall/tracks/sample/chapters/splitting-amounts/start";
 
 let app: Awaited<ReturnType<typeof buildApp>> | undefined;
-
-// Building the whole curriculum can take longer than one test's time limit when every file runs at once
-beforeAll(async () => {
-  await builtContent();
-}, 60000);
 
 afterEach(async () => {
   await app?.close();
@@ -76,9 +71,9 @@ async function start(options: {
 
 const review = (over: Record<string, unknown> = {}) => ({
   id: randomUUID(),
-  trackId: "dsa",
-  chapterId: "arrays-and-hashing",
-  cardId: "array-operation-costs",
+  trackId: "sample",
+  chapterId: "splitting-amounts",
+  cardId: "split-steps",
   cardVersion: 1,
   rating: "good",
   answeredAt: NINE_AM.toISOString(),
@@ -137,8 +132,8 @@ describe("recall routes refuse bad requests before the database", () => {
     for (const attack of SQL_ATTACKS) {
       const part = encodeURIComponent(attack);
       for (const url of [
-        `/v1/recall/tracks/${part}/chapters/arrays-and-hashing/start`,
-        `/v1/recall/tracks/dsa/chapters/${part}/start`,
+        `/v1/recall/tracks/${part}/chapters/splitting-amounts/start`,
+        `/v1/recall/tracks/sample/chapters/${part}/start`,
         `/v1/recall/reviews/${part}/undo`,
       ]) {
         const res = await api.inject({ method: "POST", url, headers });
@@ -257,7 +252,7 @@ describe("recall routes refuse bad requests before the database", () => {
     const headers = { cookie: "session=good", origin: ORIGIN };
     const chapter = await api.inject({
       method: "POST",
-      url: "/v1/recall/tracks/dsa/chapters/no-such-chapter/start",
+      url: "/v1/recall/tracks/sample/chapters/no-such-chapter/start",
       headers,
     });
     expect(chapter.statusCode).toBe(404);
@@ -315,7 +310,7 @@ describe.skipIf(!url)("recall routes against Postgres", () => {
   }
 
   const chapterCards = () =>
-    content.chapters.find((c) => c.chapterId === "arrays-and-hashing")?.cards ??
+    content.chapters.find((c) => c.chapterId === "splitting-amounts")?.cards ??
     [];
 
   it("starts a chapter once and lists its cards as new", async () => {
@@ -350,8 +345,8 @@ describe.skipIf(!url)("recall routes against Postgres", () => {
       dayEndsAt: expect.any(String),
       chapters: [
         {
-          trackId: "dsa",
-          chapterId: "arrays-and-hashing",
+          trackId: "sample",
+          chapterId: "splitting-amounts",
           due: 0,
           new: chapterCards().length,
           offered: Math.min(10, chapterCards().length),
@@ -541,15 +536,15 @@ describe.skipIf(!url)("recall routes against Postgres", () => {
     const undone = await undo(first.id);
     expect(undone.statusCode).toBe(200);
     expect(undone.json()).toEqual({
-      trackId: "dsa",
-      chapterId: "arrays-and-hashing",
-      cardId: "array-operation-costs",
+      trackId: "sample",
+      chapterId: "splitting-amounts",
+      cardId: "split-steps",
       dueAt: NINE_AM.toISOString(),
     });
 
-    const older = review({ cardId: "why-insert-front-slow" });
+    const older = review({ cardId: "why-not-decimals" });
     await rate(older);
-    await rate(review({ cardId: "why-insert-front-slow" }));
+    await rate(review({ cardId: "why-not-decimals" }));
     const notLatest = await undo(older.id);
     expect(notLatest.statusCode).toBe(409);
     expect(notLatest.json().code).toBe("not_latest_review");
@@ -617,13 +612,13 @@ describe.skipIf(!url)("recall routes against Postgres", () => {
     const edited: ServedContent = {
       ...content,
       chapters: content.chapters.map((chapter) =>
-        chapter.chapterId === "arrays-and-hashing"
+        chapter.chapterId === "splitting-amounts"
           ? {
               ...chapter,
               cards: cards
                 .slice(0, -1)
                 .map((card) =>
-                  card.id === "array-operation-costs"
+                  card.id === "split-steps"
                     ? { ...card, version: card.version + 1 }
                     : card,
                 ),
@@ -642,9 +637,9 @@ describe.skipIf(!url)("recall routes against Postgres", () => {
       await api2.inject({ url: "/v1/recall/session", headers: me.headers })
     ).json();
     const changed = body.cards.find(
-      (c: { cardId: string }) => c.cardId === "array-operation-costs",
+      (c: { cardId: string }) => c.cardId === "split-steps",
     );
-    const before = cards.find((card) => card.id === "array-operation-costs");
+    const before = cards.find((card) => card.id === "split-steps");
     expect(changed).toMatchObject({
       version: (before?.version ?? 0) + 1,
       isNew: false,
@@ -859,10 +854,10 @@ describe.skipIf(!url)("recall routes against Postgres", () => {
       await api.inject({ method: "POST", url: START, headers: me.headers });
       expect((await put({ newCardsPerDay: 3 })).statusCode).toBe(200);
       expect((await due()).chapters[0].offered).toBe(3);
-      const res = await put({ trackNewLimits: { dsa: 1 } });
+      const res = await put({ trackNewLimits: { sample: 1 } });
       expect(res.json().settings).toMatchObject({
         newCardsPerDay: 3,
-        trackNewLimits: { dsa: 1 },
+        trackNewLimits: { sample: 1 },
       });
       expect((await due()).chapters[0].offered).toBe(1);
     });

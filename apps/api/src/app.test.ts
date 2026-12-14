@@ -14,7 +14,7 @@ import type {
   CurrentSession,
   SignInMethodDependency,
 } from "./session.ts";
-import { builtContent, CONTENT_DIR } from "./test-content.ts";
+import { builtContent, SAMPLE_DIR } from "./test-content.ts";
 
 // Building the whole curriculum can take longer than one test's time limit when every file runs at once
 beforeAll(async () => {
@@ -694,10 +694,9 @@ describe("content", () => {
     expect(res.headers["content-type"]).toBe("application/json; charset=utf-8");
     expect(res.headers.etag).toBe(`"${hash}"`);
     expect(res.headers["cache-control"]).toBe("private, no-cache");
-    const dsa = res.json().tracks.find((t: { id: string }) => t.id === "dsa");
-    expect(dsa.chapters.map((c: { id: string }) => c.id)).toContain(
-      "arrays-and-hashing",
-    );
+    const [sample] = res.json().tracks;
+    expect(sample.id).toBe("sample");
+    expect(sample.chapters[0].id).toBe("splitting-amounts");
   });
 
   it("returns 401 without a session and lets no cache keep it", async () => {
@@ -737,7 +736,6 @@ describe("content", () => {
     expect(res.statusCode).toBe(200);
   });
 
-  // It reads every exercise folder, which is slow while other suites run
   it("never sends a reference solution or a case lock", async () => {
     const res = await get();
     const exercises = await exerciseDirs();
@@ -759,13 +757,13 @@ describe("content", () => {
         expect(res.body).not.toContain(hash);
       }
     }
-  }, 30_000);
+  });
 });
 
-/** Every exercise folder in the real curriculum */
+/** Every exercise folder in the sample track */
 async function exerciseDirs(): Promise<string[]> {
   const found: string[] = [];
-  const entries = await readdir(CONTENT_DIR, {
+  const entries = await readdir(SAMPLE_DIR, {
     recursive: true,
     withFileTypes: true,
   });

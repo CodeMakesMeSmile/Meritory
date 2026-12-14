@@ -1,0 +1,145 @@
+{
+  "exercise": "council-seats",
+  "cases": [
+    {
+      "uuid": "719e8288-c0cb-460c-9a60-932d801df2e9",
+      "description": "the class with the largest remainder gets the last seat",
+      "property": "assignSeats",
+      "input": {
+        "members": [120, 95, 60],
+        "seats": 10
+      },
+      "expected": [4, 4, 2]
+    },
+    {
+      "uuid": "a5ca1d05-1baa-44d9-8a17-d82c9c2dd5df",
+      "description": "two seats left over go to two different classes",
+      "property": "assignSeats",
+      "input": {
+        "members": [130, 210, 45, 115],
+        "seats": 13
+      },
+      "expected": [3, 6, 1, 3]
+    },
+    {
+      "uuid": "caae8412-dfdb-4d0f-87dd-56f4dd84d9aa",
+      "description": "an exact split leaves no seats over",
+      "property": "assignSeats",
+      "input": {
+        "members": [100, 50, 50],
+        "seats": 8
+      },
+      "expected": [4, 2, 2]
+    },
+    {
+      "uuid": "69ca22e6-5e8b-46c5-9c7a-93b6ec3fcdc7",
+      "description": "a tie goes to the class that comes first",
+      "property": "assignSeats",
+      "input": {
+        "members": [30, 30, 30],
+        "seats": 10
+      },
+      "expected": [4, 3, 3]
+    },
+    {
+      "uuid": "bc3fe622-1316-4e5e-8f7b-f91141de796d",
+      "description": "equal fractions tie exactly, even when decimals say otherwise",
+      "property": "assignSeats",
+      "input": {
+        "members": [80, 20, 20],
+        "seats": 2
+      },
+      "expected": [2, 0, 0]
+    },
+    {
+      "uuid": "d4651756-6725-43e8-b5b6-fae5d78b0115",
+      "description": "a small class can get the last seat",
+      "property": "assignSeats",
+      "input": {
+        "members": [50, 35, 15],
+        "seats": 6
+      },
+      "expected": [3, 2, 1]
+    },
+    {
+      "uuid": "720ddc3c-d40a-40f1-b47e-f4c5d3fac06b",
+      "description": "a very small class can end up with no seat",
+      "property": "assignSeats",
+      "input": {
+        "members": [200, 190, 3],
+        "seats": 5
+      },
+      "expected": [3, 2, 0]
+    },
+    {
+      "uuid": "b599778c-ffee-4ea7-bc23-9a65040b792a",
+      "description": "one class gets every seat",
+      "property": "assignSeats",
+      "input": {
+        "members": [27],
+        "seats": 4
+      },
+      "expected": [4]
+    },
+    {
+      "uuid": "d81972c9-ce28-4681-beb8-03096e7e5aa1",
+      "description": "a class with no students gets no seats",
+      "property": "assignSeats",
+      "input": {
+        "members": [0, 25, 20],
+        "seats": 3
+      },
+      "expected": [0, 2, 1]
+    },
+    {
+      "uuid": "0fd6b1b4-f95b-412c-af2b-425c177f8c6a",
+      "description": "a council with no seats",
+      "property": "assignSeats",
+      "input": {
+        "members": [18, 22, 20],
+        "seats": 0
+      },
+      "expected": [0, 0, 0]
+    },
+    {
+      "uuid": "ea540268-7414-4d34-b3e7-3cf769ca6d60",
+      "description": "fewer seats than classes",
+      "property": "assignSeats",
+      "input": {
+        "members": [28, 31, 25, 16],
+        "seats": 2
+      },
+      "expected": [1, 1, 0, 0]
+    },
+    {
+      "uuid": "c0294ba4-7d3d-40db-bd91-d33978ade2f9",
+      "description": "more seats than students",
+      "property": "assignSeats",
+      "input": {
+        "members": [2, 1],
+        "seats": 7
+      },
+      "expected": [5, 2]
+    },
+    {
+      "uuid": "300a133b-8250-438b-8c2c-7000d4c48107",
+      "description": "large numbers need more than 32 bits along the way",
+      "property": "assignSeats",
+      "input": {
+        "members": [1000000, 999999, 1],
+        "seats": 10000000
+      },
+      "expected": [5000000, 4999995, 5]
+    },
+    {
+      "uuid": "3708de46-50f0-48ca-9808-1ecdcd9c6e28",
+      "description": "ten equal classes share seven seats in order",
+      "property": "assignSeats",
+      "input": {
+        "members": [24, 24, 24, 24, 24, 24, 24, 24, 24, 24],
+        "seats": 7
+      },
+      "expected": [1, 1, 1, 1, 1, 1, 1, 0, 0, 0]
+    }
+  ]
+}

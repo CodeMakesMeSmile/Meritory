@@ -1,0 +1,221 @@
+- id: why-not-decimals
+  skill: whole-cents
+  asks: why
+  type: pick-one
+  prompt: Why is it risky to keep a price like 0.10 as a floating-point number?
+  reworded: What goes wrong when money is stored in a floating-point type?
+  options:
+    - text: Most decimals have no exact binary fraction, so small errors show up when you add
+      correct: true
+      reason: The stored value is only very close to 0.10, and adding many close values makes the gap visible.
+    - text: Floating-point numbers can't be negative, so refunds fail
+      reason: They can be negative. The trouble is that most decimals aren't stored exactly.
+    - text: Floating-point numbers are always rounded to two decimals
+      reason: They keep about 15 to 17 digits. Nothing rounds them to cents for you.
+    - text: They take up much more space than whole numbers
+      reason: A double takes 8 bytes, the same as a 64-bit integer. Space isn't the problem.
+  lesson:
+    title: Close isn't equal
+    explanation: A tenth has no exact binary fraction, so the computer stores the nearest one it has. In most languages, `0.1 + 0.2 == 0.3` is false.
+    fix: Count the currency's smallest unit in whole numbers, so 0.10 dollars is 10.
+    source:
+      url: https://docs.python.org/3/tutorial/floatingpoint.html
+      title: Floating-Point Arithmetic, Python documentation
+- id: split-steps
+  skill: fair-split
+  asks: what
+  type: ordering
+  prompt: Put the steps of the largest remainder method in order.
+  reworded: In what order do you split an amount so the shares add up exactly?
+  steps:
+    - Work out each exact share from its weight.
+    - Round every share down.
+    - Subtract those shares from the total to get the leftover cents.
+    - Give out one cent each, starting with the largest remainder, until none are left.
+  terms:
+    - term: Weight
+      definition: What a share is in proportion to, such as what a person ordered.
+    - term: Remainder
+      definition: The part of an exact share that rounding down removes.
+  lesson:
+    title: Round down first, then hand out what's left
+    explanation: Rounding down never gives away too much, so whatever is missing is a small number of whole cents. The people who lost the most to rounding get them back first.
+- id: amount-by-currency
+  skill: whole-cents
+  asks: what
+  type: matching
+  prompt: Match each price to the whole number you'd store for it.
+  reworded: What whole number stands for each of these prices?
+  matchHeading: Stored amount
+  matchName: an amount
+  pairs:
+    - item: 10 US dollars
+      match: "1000"
+    - item: 10 Japanese yen
+      match: "10"
+    - item: 99 US cents
+      match: "99"
+  extraMatches:
+    - "100"
+    - "9900"
+  lesson:
+    title: The smallest unit depends on the currency
+    explanation: A US dollar has 100 cents, so 10 dollars is 1000. Amounts in yen have no smaller unit, so 10 yen is 10. Without the currency, a stored 1000 could mean either.
+    fix: Store the currency next to every amount.
+    source:
+      url: https://docs.stripe.com/currencies
+      title: Supported currencies, Stripe documentation
+- id: why-rounding-each-fails
+  skill: fair-split
+  asks: why
+  type: prompt
+  prompt: Why can't you just round each person's share to the nearest cent?
+  reworded: What goes wrong when every share of a bill is rounded on its own?
+  points:
+    - Each share is rounded without knowing about the others, so the shares may not add up to the total.
+    - If they all round down, cents go missing. Three equal shares of 100.00 come to 99.99.
+    - If they all round up, there's too much. Two equal shares of 0.05 come to 0.06.
+  misconception: That the rounding up and down always cancels out.
+  lesson:
+    title: Separate rounding has no total to answer to
+    explanation: Rounding one share says nothing about the others. The only way to be sure the shares add up is to round them together.
+    fix: Round every share down, then hand out the leftover cents one at a time.
+    source:
+      url: https://martinfowler.com/eaaCatalog/money.html
+      title: Money, Martin Fowler
+- id: when-decimal-type
+  skill: whole-cents
+  asks: when
+  type: prompt
+  prompt: When would you use a decimal type instead of whole cents?
+  reworded: In what situation are whole cents not precise enough for money?
+  points:
+    - When prices are smaller than the smallest unit, like a fraction of a cent for each second of use.
+    - When a calculation has steps that must keep fractions of a cent until the end.
+    - The amount a person pays is still rounded to whole cents, once, at the end.
+  misconception: That a decimal type and a floating-point type are the same thing.
+  lesson:
+    title: Decimal types are exact in base 10
+    explanation: A decimal type stores 0.1 as exactly one tenth, so it can hold a fraction of a cent without drifting. Whole cents can't hold one at all.
+    fix: Keep fractions in a decimal type while you calculate, and round once before anyone pays.
+- id: why-whole-remainders
+  skill: fair-split
+  asks: why
+  type: pick-one
+  prompt: Why compare `(total * weight) % sum` instead of the decimal part of each share?
+  reworded: What's the advantage of working out remainders as whole numbers?
+  options:
+    - text: Equal remainders compare as equal, so ties are always found
+      correct: true
+      reason: Whole numbers are exact, so two remainders of a third really are the same number.
+    - text: It skips the sort, so it's faster
+      reason: You still sort the remainders. Only the way you compare them changes.
+    - text: The results can never overflow
+      reason: The product can be very large. In Java or C, it needs 64 bits.
+    - text: It removes the need for a tie rule
+      reason: It finds ties reliably, and then you still need a rule to settle them.
+  lesson:
+    title: A tie has to look like a tie
+    explanation: In floating point, `8 / 6 - 1` is slightly smaller than `2 / 6`, though both are a third. The cent then goes to the wrong person.
+    fix: Multiply first, then take the remainder, all in whole numbers.
+- id: split-mistakes
+  skill: fair-split
+  asks: what
+  type: matching
+  prompt: Match each way of splitting a bill to what goes wrong with it.
+  reworded: What problem does each of these ways of splitting cause?
+  matchHeading: What goes wrong
+  matchName: a problem
+  pairs:
+    - item: Round each share to the nearest cent
+      match: The shares may not add up to the total
+    - item: Give every leftover cent to the first person
+      match: One share can be several cents too high
+    - item: Multiply in a 32-bit integer
+      match: A large amount overflows
+    - item: Leave ties to chance
+      match: The same split can come out differently next time
+  extraMatches:
+    - Nobody can be charged 0
+  lesson:
+    title: Each shortcut breaks something different
+    explanation: The total, fairness, size, and repeatability are four separate things to get right. The largest remainder method with whole numbers, 64-bit products, and a tie rule covers all four.
+- id: when-tie-rule
+  skill: fair-split
+  asks: when
+  type: prompt
+  prompt: When does a split need a rule for ties, and what makes a good one?
+  reworded: In what situation do two people have an equal claim to the last cent, and how do you settle it?
+  points:
+    - When two remainders are equal and there aren't enough leftover cents for both.
+    - This is common, because people with the same weight always have the same remainder.
+    - A good rule gives the same answer every time, like the earliest person on a list with a fixed order.
+  misconception: That ties are too rare to plan for.
+  lesson:
+    title: Equal weights always tie
+    explanation: Split 10.00 between three people with equal weights and all three have the same remainder, but there's only one cent. Without a rule, whoever the sort puts first gets it.
+    fix: Choose the rule before you write the code, and save it with the split.
+- id: why-save-shares
+  skill: record-split
+  asks: why
+  type: pick-one
+  prompt: Why save each person's share instead of working it out again when the page opens?
+  reworded: What could go wrong if shares were recalculated every time someone looked?
+  options:
+    - text: A bill that's already paid could change when the weights or the rule do
+      correct: true
+      reason: The inputs and the code both change over time. The saved share is what the person was asked to pay.
+    - text: Working out a split takes too long to do on a page
+      reason: Even a thousand shares take well under a second. Speed isn't the reason.
+    - text: Databases can't add up whole numbers exactly
+      reason: They can. Whole numbers are the reason the shares add up.
+    - text: It saves storage space
+      reason: Saving the shares uses more space, and it's worth it.
+  lesson:
+    title: Keep what people were told
+    explanation: A split is a record of something that happened. If it's worked out again later, a fix to the code or a change to the weights rewrites the past.
+    fix: Save the shares once, and read them back.
+- id: what-to-record
+  skill: record-split
+  asks: what
+  type: prompt
+  prompt: What do you save with a split so someone can check it later?
+  reworded: Which details would let another person redo a split and get the same shares?
+  points:
+    - The total and its currency.
+    - Each person's weight and final share.
+    - The rule, including how it breaks ties.
+    - Who made the split, and when.
+  misconception: That the final shares are enough on their own.
+  lesson:
+    title: Save the inputs, the rule, and the result
+    explanation: The shares alone show what was decided but not why. With the weights and the rule, anyone can do the sum again and see that it matches.
+- id: correct-a-split
+  skill: record-split
+  asks: what
+  type: ordering
+  prompt: A saved split used the wrong weights. Put the steps for fixing it in order.
+  reworded: In what order do you correct a split that people have already seen?
+  steps:
+    - Work out the right shares.
+    - Check that they add up to the total.
+    - Save an entry that reverses the old split and one with the right shares, together.
+    - Tell everyone whose share changed.
+  lesson:
+    title: Add a correction instead of editing
+    explanation: The old split stays, so the history still shows what people were told. Saving both entries together means nobody ever sees the old split reversed with nothing in its place.
+- id: when-refuse-to-save
+  skill: record-split
+  asks: when
+  type: prompt
+  prompt: When should your code refuse to save a split?
+  reworded: Which check on a split should stop it from being saved?
+  points:
+    - When the shares don't add up to the total, even by one cent.
+    - When a share or its currency is missing.
+    - Saving it anyway hides the bug, and someone has to find the missing cent later.
+  misconception: That a difference of one cent is small enough to ignore.
+  lesson:
+    title: One cent off means the code is wrong
+    explanation: If the method is right, the shares always add up. A difference of a cent isn't rounding, it's a bug, and the moment before saving is the cheapest time to catch it.
+    fix: Add up the shares in the same transaction that saves them, and stop if the sum is off.

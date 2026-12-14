@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { BundleCodingExercise } from "@meritory/content";
-import { buildBundle } from "@meritory/content/node";
+import { buildBundle, SAMPLE_TRACK } from "@meritory/content/node";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   type BundleCase,
@@ -22,7 +22,7 @@ import { isolateSandbox, LIMITS } from "./sandbox.ts";
 /** Far above the runner's own slots, which start at 0 */
 const BOX = 999;
 const CONTENT = fileURLToPath(new URL("../../../content/", import.meta.url));
-const EXERCISE = `${CONTENT}dsa/chapters/arrays-and-hashing/exercises/price-pair/`;
+const EXERCISE = `${CONTENT}${SAMPLE_TRACK}/chapters/splitting-amounts/exercises/share-the-bill/`;
 const CASE_MS = (LIMITS.wallSeconds + 10) * 1000;
 
 let exercise: BundleCodingExercise;
@@ -32,14 +32,14 @@ let secret = "";
 
 beforeAll(async () => {
   if (process.env.ISOLATE_TESTS !== "1") return;
-  const { bundle } = await buildBundle(CONTENT);
+  const { bundle } = await buildBundle(CONTENT, { only: SAMPLE_TRACK });
   const found = bundle?.tracks
     .flatMap((t) => t.chapters.flatMap((c) => c.exercises))
     .find(
       (e): e is BundleCodingExercise =>
-        e.kind === "coding" && e.id === "price-pair",
+        e.kind === "coding" && e.id === "share-the-bill",
     );
-  if (!found) throw new Error("price-pair is missing");
+  if (!found) throw new Error("share-the-bill is missing");
   exercise = found;
   secretDir = await mkdtemp(join(tmpdir(), "meritory-isolate-test-"));
   secretFile = join(secretDir, "secret.txt");
@@ -68,8 +68,8 @@ async function run(language: Language, code: string) {
 /** The first case's message, for answers that hand back what they saw */
 const firstMessage = (result: RunResult) => result.tests[0]?.message ?? "";
 
-const TS_HEAD = "export function pricePair(prices: number[], target: number) {";
-const PY_HEAD = "class Solution:\n    def pricePair(self, prices, target):\n";
+const TS_HEAD = "export function shareBill(orders: number[], total: number) {";
+const PY_HEAD = "class Solution:\n    def shareBill(self, orders, total):\n";
 const py = (...lines: string[]) =>
   `import os, socket\n${PY_HEAD}${lines.map((l) => `        ${l}`).join("\n")}\n`;
 
@@ -257,7 +257,7 @@ describe.skipIf(process.env.ISOLATE_TESTS !== "1")("Isolate sandbox", () => {
       `  symlinkSync(${JSON.stringify(target)}, name);`,
       "}",
       "process.exit(1);",
-      "export function pricePair() { return []; }",
+      "export function shareBill() { return []; }",
     ].join("\n");
 
   it.each([

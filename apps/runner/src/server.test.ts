@@ -15,7 +15,7 @@ const PASSED: RunResult = { version: 3, status: "pass", tests: [] };
 const valid = {
   language: "python",
   code: "class Solution: pass",
-  signature: { function: "pricePair", params: [], returns: "int[]" },
+  signature: { function: "shareBill", params: [], returns: "int[]" },
   cases: [{ uuid: "a", description: "one", input: {}, expected: [] }],
 };
 

@@ -18,6 +18,7 @@ The examples below build one small track, and a test builds them on every pull r
 - [Coding exercises](#coding-exercises)
 - [Design exercises](#design-exercises)
 - [Versions](#versions)
+- [Sample track](#sample-track)
 - [Private tracks](#private-tracks)
 - [Stack decisions facts](#stack-decisions-facts)
 - [Commands](#commands)
@@ -186,7 +187,7 @@ The explanation can't be empty, and it follows the Markdown rules.
   asks: when
   type: matching
   prompt: Match each problem to what fits it best.
-  reworded: Which approach suits each of these problems?
+  reworded: What would you use for each of these problems?
   matchHeading: Approaches
   matchName: an approach
   pairs:
@@ -212,7 +213,7 @@ The explanation can't be empty, and it follows the Markdown rules.
     - text: So the array is easier to sort
       reason: Prefix arrays are never sorted.
   lesson:
-    title: The empty prefix
+    title: Nothing comes before index 0
     explanation: The 0 is the total of no values, which is what comes before index 0.
 ```
 
@@ -254,10 +255,10 @@ criteria:
     name: Correctness
     scoredBy: tests
     levels:
-      - Fails most cases.
-      - Passes the common cases but misses edge cases.
-      - Fails one or two cases.
-      - Passes every case.
+      - Few or none of the cases pass.
+      - The main cases pass, but several others don't.
+      - Nearly every case passes.
+      - Every case passes.
   - id: complexity
     name: Time and space
     scoredBy: self
@@ -765,6 +766,10 @@ Every chapter, card, exercise, and rubric has a version, so a practice session i
 After an edit, the check fails until you run `pnpm content:lock`, which adds one version to each changed item and leaves the rest alone. It won't record versions while the track has other problems. Never edit `versions.json` by hand.
 
 The lock also records the chapter each card is in, because learners' recall progress is stored per chapter. A card can't move to another chapter after it's locked. To move one, give it a new id in its new chapter.
+
+## Sample track
+
+`content/sample/` is a small track for running the app and its tests without any lessons. `pnpm content:build` always checks it, but leaves it out of the bundle when there's another track, so learners only see it when it's all there is.
 
 ## Private tracks
 

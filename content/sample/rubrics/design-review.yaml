@@ -1,0 +1,38 @@
+id: design-review
+title: Design review
+criteria:
+  - id: requirements
+    name: Requirements
+    scoredBy: self
+    levels:
+      - I started on a solution right away.
+      - I listed some needs but missed one the design depends on.
+      - I listed what it must do and how big it gets.
+      - I also said what's left out, and which need matters most.
+  - id: data-model
+    name: Data
+    scoredBy: self
+    levels:
+      - I didn't say what gets stored.
+      - I named the main records but not how they connect.
+      - I described every record, its key, and how they connect.
+      - I also said which rules the data must always keep, and what enforces them.
+  - id: failures
+    name: When things fail
+    scoredBy: self
+    levels:
+      - I only covered the case where everything works.
+      - I named a failure but not what happens next.
+      - I handled the likely failures, such as a request sent twice.
+      - I also said how someone would notice each one and put it right.
+  - id: choices
+    name: Choices
+    scoredBy: self
+    levels:
+      - I gave one option for everything.
+      - I named another option without comparing it.
+      - I compared options on something real, like cost or effort.
+      - I also said what would make me change my mind.
+pass:
+  total: 11
+  lowest: 2

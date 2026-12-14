@@ -1,0 +1,10 @@
+id: splitting-amounts
+title: Splitting money without losing a cent
+order: 1
+skills:
+  - id: whole-cents
+    name: Store money as whole cents
+  - id: fair-split
+    name: Split an amount so the parts add up
+  - id: record-split
+    name: Record a split so it can be checked later

@@ -270,6 +270,6 @@ facts:
       err: (text) => lines.push(text),
     });
     expect(code).toBe(0);
-    expect(lines[0]).toMatch(/^Checked \d+ facts? in [3-9] tracks\.$/);
+    expect(lines[0]).toMatch(/^Checked \d+ facts? in \d+ tracks?\.$/);
   });
 });

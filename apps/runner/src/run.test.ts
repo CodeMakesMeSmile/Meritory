@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import type { BundleCodingExercise } from "@meritory/content";
-import { buildBundle } from "@meritory/content/node";
+import { buildBundle, SAMPLE_TRACK } from "@meritory/content/node";
 import { beforeAll, describe, expect, it } from "vitest";
 import { readLine, show } from "./judge.ts";
 import {
@@ -27,9 +27,12 @@ interface Found {
 let coding: Found[] = [];
 
 beforeAll(async () => {
-  const { bundle } = await buildBundle(CONTENT);
-  if (!bundle) throw new Error("The content didn't build");
-  coding = bundle.tracks.flatMap((track) =>
+  const { bundle: sample } = await buildBundle(CONTENT, { only: SAMPLE_TRACK });
+  const { bundle: all } = await buildBundle(CONTENT);
+  if (!sample || !all) throw new Error("The content didn't build");
+  // The sample is left out of the full build when there are other tracks
+  const others = all.tracks.filter((track) => track.id !== SAMPLE_TRACK);
+  coding = [...sample.tracks, ...others].flatMap((track) =>
     track.chapters.flatMap((chapter) =>
       chapter.exercises
         .filter((e): e is BundleCodingExercise => e.kind === "coding")
@@ -85,32 +88,32 @@ describe.each(["typescript", "python"] as const)("%s harness", (language) => {
   }, 120000);
 });
 
-const pricePair = () => {
-  const found = coding.find((c) => c.exercise.id === "price-pair");
-  if (!found) throw new Error("price-pair is missing");
+const shareBill = () => {
+  const found = coding.find((c) => c.exercise.id === "share-the-bill");
+  if (!found) throw new Error("share-the-bill is missing");
   return found.exercise;
 };
 
 const WRONG: Record<Language, string> = {
   typescript:
-    "export function pricePair(prices: number[], target: number): number[] { return [0, 0]; }",
+    "export function shareBill(orders: number[], total: number): number[] { return [0, 0]; }",
   python:
-    "class Solution:\n    def pricePair(self, prices, target):\n        return [0, 0]\n",
+    "class Solution:\n    def shareBill(self, orders, total):\n        return [0, 0]\n",
 };
 const THROWS: Record<Language, string> = {
   typescript:
-    'export function pricePair(): number[] { throw new RangeError("nope"); }',
+    'export function shareBill(): number[] { throw new RangeError("nope"); }',
   python:
-    "class Solution:\n    def pricePair(self, prices, target):\n        raise ValueError('nope')\n",
+    "class Solution:\n    def shareBill(self, orders, total):\n        raise ValueError('nope')\n",
 };
 const ENDLESS: Record<Language, string> = {
-  typescript: "export function pricePair(): number[] { for (;;) {} }",
+  typescript: "export function shareBill(): number[] { for (;;) {} }",
   python:
-    "class Solution:\n    def pricePair(self, prices, target):\n        while True:\n            pass\n",
+    "class Solution:\n    def shareBill(self, orders, total):\n        while True:\n            pass\n",
 };
 const BROKEN: Record<Language, string> = {
-  typescript: "export function pricePair( {",
-  python: "class Solution:\n    def pricePair(self\n",
+  typescript: "export function shareBill( {",
+  python: "class Solution:\n    def shareBill(self\n",
 };
 // Writes a passing result for every case, then quits before the harness runs
 const FORGED: Record<Language, string> = {
@@ -123,7 +126,7 @@ const FORGED: Record<Language, string> = {
     "  }",
     "}",
     "process.exit(0);",
-    "export function pricePair(): number[] { return []; }",
+    "export function shareBill(): number[] { return []; }",
   ].join("\n"),
   python: [
     "import json, os",
@@ -145,49 +148,49 @@ const ODD: Record<Language, [string, string, RegExp][]> = {
   typescript: [
     [
       "NaN",
-      "export function pricePair(): number[] { return [NaN, NaN]; }",
+      "export function shareBill(): number[] { return [NaN, NaN]; }",
       /but got \[NaN,NaN\]$/,
     ],
     [
       "a list with a gap",
-      "export function pricePair(): number[] { const a = [1, 2, 3]; delete a[1]; return a; }",
+      "export function shareBill(): number[] { const a = [1, 2, 3]; delete a[1]; return a; }",
       /but got \[1,undefined,3\]$/,
     ],
     [
       "an invalid date",
-      "export function pricePair(): number[] { return new Date(Number.NaN) as unknown as number[]; }",
+      "export function shareBill(): number[] { return new Date(Number.NaN) as unknown as number[]; }",
       /but got Invalid Date$/,
     ],
     [
       "an object whose JSON is null",
-      "export function pricePair(): number[] { return [1, { toJSON: () => null }] as unknown as number[]; }",
+      "export function shareBill(): number[] { return [1, { toJSON: () => null }] as unknown as number[]; }",
       /but got \[1,object\]$/,
     ],
     [
       "BigInt",
-      "export function pricePair(): number[] { return [1n, 2n] as unknown as number[]; }",
+      "export function shareBill(): number[] { return [1n, 2n] as unknown as number[]; }",
       /but got 1,2$/,
     ],
     [
       "a cyclic list",
-      "export function pricePair(): number[] { const a: unknown[] = []; a.push(a); return a as number[]; }",
+      "export function shareBill(): number[] { const a: unknown[] = []; a.push(a); return a as number[]; }",
       /^Expected \[.*\] but got$/,
     ],
   ],
   python: [
     [
       "NaN",
-      "class Solution:\n    def pricePair(self, prices, target):\n        return [float('nan')]\n",
+      "class Solution:\n    def shareBill(self, orders, total):\n        return [float('nan')]\n",
       /but got \[nan\]$/,
     ],
     [
       "a set",
-      "class Solution:\n    def pricePair(self, prices, target):\n        return {1, 2}\n",
+      "class Solution:\n    def shareBill(self, orders, total):\n        return {1, 2}\n",
       /but got \{1, 2\}$/,
     ],
     [
       "a cyclic list",
-      "class Solution:\n    def pricePair(self, prices, target):\n        a = []\n        a.append(a)\n        return a\n",
+      "class Solution:\n    def shareBill(self, orders, total):\n        a = []\n        a.append(a)\n        return a\n",
       /but got \[+\.\.\.\]+$/,
     ],
   ],
@@ -198,7 +201,7 @@ describe.each(["typescript", "python"] as const)(
   (language) => {
     it("shows what was expected and what came back", async () => {
       const result = await runCode(
-        request(pricePair(), language, WRONG[language]),
+        request(shareBill(), language, WRONG[language]),
         sandbox,
       );
       expect(result.status).toBe("fail");
@@ -208,7 +211,7 @@ describe.each(["typescript", "python"] as const)(
 
     it("reports a thrown error per case", async () => {
       const result = await runCode(
-        request(pricePair(), language, THROWS[language]),
+        request(shareBill(), language, THROWS[language]),
         sandbox,
       );
       expect(result.status).toBe("error");
@@ -218,7 +221,7 @@ describe.each(["typescript", "python"] as const)(
     it("stops a loop that never ends and marks the rest as not run", async () => {
       const quick = directSandbox(1500);
       const result = await runCode(
-        request(pricePair(), language, ENDLESS[language]),
+        request(shareBill(), language, ENDLESS[language]),
         quick,
       );
       expect(result.status).toBe("error");
@@ -228,7 +231,7 @@ describe.each(["typescript", "python"] as const)(
 
     it("explains code that doesn't load", async () => {
       const result = await runCode(
-        request(pricePair(), language, BROKEN[language]),
+        request(shareBill(), language, BROKEN[language]),
         sandbox,
       );
       expect(result.status).toBe("error");
@@ -238,7 +241,7 @@ describe.each(["typescript", "python"] as const)(
 
     it.each(ODD[language])("fails %s and shows it", async (_, code, shown) => {
       const result = await runCode(
-        request(pricePair(), language, code),
+        request(shareBill(), language, code),
         sandbox,
       );
       expect(result.status).toBe("fail");
@@ -248,7 +251,7 @@ describe.each(["typescript", "python"] as const)(
 
     it("can't pass by writing its own results", async () => {
       const result = await runCode(
-        request(pricePair(), language, FORGED[language]),
+        request(shareBill(), language, FORGED[language]),
         sandbox,
       );
       expect(result.status).toBe("fail");
@@ -260,12 +263,12 @@ describe.each(["typescript", "python"] as const)(
 
     it("says when the function is missing", async () => {
       const result = await runCode(
-        request(pricePair(), language, MISNAMED[language]),
+        request(shareBill(), language, MISNAMED[language]),
         sandbox,
       );
       expect(result.status).toBe("error");
       expect(result.tests[0]?.message).toMatch(
-        /^solution.(ts|py) doesn't (export|define) a (function|Solution method) named pricePair$/,
+        /^solution.(ts|py) doesn't (export|define) a (function|Solution method) named shareBill$/,
       );
     });
   },
@@ -274,11 +277,11 @@ describe.each(["typescript", "python"] as const)(
 describe("typescript that needs a build", () => {
   it("says what to write instead", async () => {
     const code = [
-      "export function pricePair(): number[] { return []; }",
+      "export function shareBill(): number[] { return []; }",
       "class Shelf { constructor(private size: number) {} }",
     ].join("\n");
     const result = await runCode(
-      request(pricePair(), "typescript", code),
+      request(shareBill(), "typescript", code),
       sandbox,
     );
     expect(result.status).toBe("error");
@@ -465,9 +468,9 @@ describe("async TypeScript answers", () => {
   it("waits for a promise before comparing", async () => {
     const result = await runCode(
       request(
-        pricePair(),
+        shareBill(),
         "typescript",
-        "export async function pricePair(): Promise<number[]> { await Promise.resolve(); return [0, 0]; }",
+        "export async function shareBill(): Promise<number[]> { await Promise.resolve(); return [0, 0]; }",
       ),
       sandbox,
     );
@@ -479,9 +482,9 @@ describe("async TypeScript answers", () => {
   it("reports a rejected promise like a thrown error", async () => {
     const result = await runCode(
       request(
-        pricePair(),
+        shareBill(),
         "typescript",
-        'export async function pricePair(): Promise<number[]> { throw new Error("nope"); }',
+        'export async function shareBill(): Promise<number[]> { throw new Error("nope"); }',
       ),
       sandbox,
     );
@@ -492,9 +495,9 @@ describe("async TypeScript answers", () => {
   it("stops a promise that never settles at the time limit", async () => {
     const result = await runCode(
       request(
-        pricePair(),
+        shareBill(),
         "typescript",
-        "export function pricePair(): Promise<number[]> { return new Promise(() => {}); }",
+        "export function shareBill(): Promise<number[]> { return new Promise(() => {}); }",
       ),
       directSandbox(1500),
     );

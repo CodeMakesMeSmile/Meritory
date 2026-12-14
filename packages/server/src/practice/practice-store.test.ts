@@ -37,8 +37,8 @@ describe.skipIf(!url)("practice store against Postgres", () => {
     id: randomUUID(),
     userId,
     trackId: "dsa",
-    chapterId: "arrays-and-hashing",
-    exerciseId: "price-pair",
+    chapterId: "splitting-amounts",
+    exerciseId: "share-the-bill",
     exerciseVersion: 2,
     kind: "coding",
     rubricId: "coding-practice",
@@ -51,7 +51,7 @@ describe.skipIf(!url)("practice store against Postgres", () => {
 
   const rehearsal = (userId: string) =>
     coding(userId, {
-      exerciseId: "unified-data-api",
+      exerciseId: "group-trip-costs",
       kind: "design",
       rubricId: "design-review",
       mode: "rehearsal",
@@ -65,7 +65,7 @@ describe.skipIf(!url)("practice store against Postgres", () => {
       { name: "finds the pair", status: "pass" },
       { name: "no pair", status: "fail" },
     ],
-    code: "export function pricePair() {}",
+    code: "export function shareBill() {}",
     durationMs: 900,
     ranAt: later(MINUTE),
     ...over,
@@ -136,7 +136,7 @@ describe.skipIf(!url)("practice store against Postgres", () => {
     expect((await store.finish(other, input.id, finish, start)).kind).toBe(
       "not_found",
     );
-    const listed = await store.list(other, "dsa", "price-pair");
+    const listed = await store.list(other, "dsa", "share-the-bill");
     expect(listed.open).toEqual([]);
     expect(await store.session(owner, input.id)).not.toBeNull();
   });
@@ -157,7 +157,7 @@ describe.skipIf(!url)("practice store against Postgres", () => {
       .select({ code: practiceRuns.code })
       .from(practiceRuns)
       .where(eq(practiceRuns.sessionId, input.id));
-    expect(stored?.code).toBe("export function pricePair() {}");
+    expect(stored?.code).toBe("export function shareBill() {}");
     const session = await store.session(userId, input.id);
     expect(session?.runs).toHaveLength(3);
     expect(session?.runs[0]).not.toHaveProperty("code");
@@ -280,7 +280,7 @@ describe.skipIf(!url)("practice store against Postgres", () => {
     }
     const open = coding(userId);
     await store.start(open);
-    const listed = await store.list(userId, "dsa", "price-pair");
+    const listed = await store.list(userId, "dsa", "share-the-bill");
     expect(listed.open.map((s) => s.id)).toEqual([open.id]);
     expect(listed.finished.map((s) => s.startedAt)).toEqual([
       later(2 * MINUTE),
@@ -419,7 +419,7 @@ describe.skipIf(!url)("practice store against Postgres", () => {
 
   const check = (exerciseId: string, dueOn: string) => ({
     trackId: "dsa",
-    chapterId: "arrays-and-hashing",
+    chapterId: "splitting-amounts",
     exerciseId,
     dueOn,
   });
@@ -433,10 +433,10 @@ describe.skipIf(!url)("practice store against Postgres", () => {
       first.id,
       finish,
       later(MINUTE),
-      check("pairs-with-gap", "2026-12-05"),
+      check("council-seats", "2026-12-05"),
     );
     expect(done.kind === "finished" && done.session.setCheck).toEqual(
-      check("pairs-with-gap", "2026-12-05"),
+      check("council-seats", "2026-12-05"),
     );
     const again = coding(userId);
     await store.start(again);
@@ -445,11 +445,11 @@ describe.skipIf(!url)("practice store against Postgres", () => {
       again.id,
       finish,
       later(2 * MINUTE),
-      check("pairs-with-gap", "2026-12-08"),
+      check("council-seats", "2026-12-08"),
     );
     expect(second.kind === "finished" && second.session.setCheck).toBeNull();
-    expect(await store.openCheck(userId, "dsa", "pairs-with-gap")).toEqual(
-      check("pairs-with-gap", "2026-12-05"),
+    expect(await store.openCheck(userId, "dsa", "council-seats")).toEqual(
+      check("council-seats", "2026-12-05"),
     );
   });
 
@@ -462,10 +462,10 @@ describe.skipIf(!url)("practice store against Postgres", () => {
       first.id,
       finish,
       later(MINUTE),
-      check("pairs-with-gap", "2026-12-05"),
+      check("council-seats", "2026-12-05"),
     );
     const sibling = (over: Partial<NewPracticeSession> = {}) =>
-      coding(userId, { exerciseId: "pairs-with-gap", ...over });
+      coding(userId, { exerciseId: "council-seats", ...over });
 
     // A day early it's ordinary practice, which sets its own sibling's check
     const early = sibling();
@@ -476,32 +476,32 @@ describe.skipIf(!url)("practice store against Postgres", () => {
       early.id,
       finish,
       later(2 * MINUTE),
-      check("price-pair", "2026-12-07"),
+      check("share-the-bill", "2026-12-07"),
     );
     expect(
-      await store.openCheck(userId, "dsa", "pairs-with-gap"),
+      await store.openCheck(userId, "dsa", "council-seats"),
     ).not.toBeNull();
 
     const onTheDay = sibling();
     const checking = await store.start(onTheDay, "2026-12-05");
     expect(checking.kind !== "id_reused" && checking.session.checkFor).toBe(
-      "price-pair",
+      "share-the-bill",
     );
     const done = await store.finish(
       userId,
       onTheDay.id,
       finish,
       later(3 * MINUTE),
-      check("price-pair", "2026-12-08"),
+      check("share-the-bill", "2026-12-08"),
     );
     // The check is done, and it sets nothing new
     expect(done.kind === "finished" && done.session.checkFor).toBe(
-      "price-pair",
+      "share-the-bill",
     );
     expect(done.kind === "finished" && done.session.setCheck).toBeNull();
-    expect(await store.openCheck(userId, "dsa", "pairs-with-gap")).toBeNull();
-    expect(await store.openCheck(userId, "dsa", "price-pair")).toEqual(
-      check("price-pair", "2026-12-07"),
+    expect(await store.openCheck(userId, "dsa", "council-seats")).toBeNull();
+    expect(await store.openCheck(userId, "dsa", "share-the-bill")).toEqual(
+      check("share-the-bill", "2026-12-07"),
     );
   });
 
@@ -514,21 +514,21 @@ describe.skipIf(!url)("practice store against Postgres", () => {
       first.id,
       finish,
       later(MINUTE),
-      check("pairs-with-gap", "2026-12-05"),
+      check("council-seats", "2026-12-05"),
     );
-    const early = coding(userId, { exerciseId: "pairs-with-gap" });
+    const early = coding(userId, { exerciseId: "council-seats" });
     const opened = await store.start(early, "2026-12-04");
     expect(opened.kind !== "id_reused" && opened.session.checkFor).toBeNull();
     const again = await store.start(
-      coding(userId, { exerciseId: "pairs-with-gap" }),
+      coding(userId, { exerciseId: "council-seats" }),
       "2026-12-05",
     );
     expect(again).toMatchObject({
       kind: "resumed",
-      session: { id: early.id, checkFor: "price-pair" },
+      session: { id: early.id, checkFor: "share-the-bill" },
     });
     await store.finish(userId, early.id, finish, later(2 * MINUTE));
-    expect(await store.openCheck(userId, "dsa", "pairs-with-gap")).toBeNull();
+    expect(await store.openCheck(userId, "dsa", "council-seats")).toBeNull();
   });
 
   it("keeps a rehearsal draft for a lock that comes after the grace", async () => {
@@ -571,20 +571,20 @@ describe.skipIf(!url)("practice store against Postgres", () => {
       first.id,
       finish,
       later(MINUTE),
-      check("pairs-with-gap", "2026-12-05"),
+      check("council-seats", "2026-12-05"),
     );
     expect(await store.dueChecks(userId, "2026-12-04")).toEqual([]);
     const due = await store.dueChecks(userId, "2026-12-05");
     expect(due).toEqual([
       {
         id: expect.any(String),
-        ...check("pairs-with-gap", "2026-12-05"),
-        forExerciseId: "price-pair",
+        ...check("council-seats", "2026-12-05"),
+        forExerciseId: "share-the-bill",
       },
     ]);
     expect(await store.dueChecks(userId, "2026-12-20")).toHaveLength(1);
     expect(await store.dueChecks(other, "2026-12-20")).toEqual([]);
-    expect(await store.openCheck(other, "dsa", "pairs-with-gap")).toBeNull();
+    expect(await store.openCheck(other, "dsa", "council-seats")).toBeNull();
   });
 
   it("lists a track's finished sessions with their last run and check", async () => {
@@ -603,9 +603,9 @@ describe.skipIf(!url)("practice store against Postgres", () => {
       first.id,
       { ...finish, passed: true, lookedUp: false },
       later(3 * MINUTE),
-      check("pairs-with-gap", "2026-12-05"),
+      check("council-seats", "2026-12-05"),
     );
-    const second = coding(userId, { exerciseId: "pairs-with-gap" });
+    const second = coding(userId, { exerciseId: "council-seats" });
     await store.start(second, "2026-12-05");
     await store.addRun(userId, second.id, run());
     await store.addRun(userId, second.id, {
@@ -624,8 +624,8 @@ describe.skipIf(!url)("practice store against Postgres", () => {
 
     expect(await store.finishedIn(userId, "dsa")).toEqual([
       {
-        chapterId: "arrays-and-hashing",
-        exerciseId: "pairs-with-gap",
+        chapterId: "splitting-amounts",
+        exerciseId: "council-seats",
         kind: "coding",
         mode: "practice",
         finishedAt: later(6 * MINUTE),
@@ -635,8 +635,8 @@ describe.skipIf(!url)("practice store against Postgres", () => {
         transferCheck: true,
       },
       {
-        chapterId: "arrays-and-hashing",
-        exerciseId: "price-pair",
+        chapterId: "splitting-amounts",
+        exerciseId: "share-the-bill",
         kind: "coding",
         mode: "practice",
         finishedAt: later(3 * MINUTE),
@@ -682,9 +682,9 @@ describe.skipIf(!url)("practice store against Postgres", () => {
       first.id,
       finish,
       later(MINUTE),
-      check("pairs-with-gap", "2026-12-05"),
+      check("council-seats", "2026-12-05"),
     );
-    const checking = coding(userId, { exerciseId: "pairs-with-gap" });
+    const checking = coding(userId, { exerciseId: "council-seats" });
     await store.start(checking, "2026-12-05");
     await store.finish(userId, checking.id, finish, later(2 * MINUTE));
     await users.removeAll();

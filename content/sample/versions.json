@@ -1,0 +1,71 @@
+{
+  "card-chapter/amount-by-currency": ["splitting-amounts"],
+  "card-chapter/correct-a-split": ["splitting-amounts"],
+  "card-chapter/split-mistakes": ["splitting-amounts"],
+  "card-chapter/split-steps": ["splitting-amounts"],
+  "card-chapter/what-to-record": ["splitting-amounts"],
+  "card-chapter/when-decimal-type": ["splitting-amounts"],
+  "card-chapter/when-refuse-to-save": ["splitting-amounts"],
+  "card-chapter/when-tie-rule": ["splitting-amounts"],
+  "card-chapter/why-not-decimals": ["splitting-amounts"],
+  "card-chapter/why-rounding-each-fails": ["splitting-amounts"],
+  "card-chapter/why-save-shares": ["splitting-amounts"],
+  "card-chapter/why-whole-remainders": ["splitting-amounts"],
+  "card/amount-by-currency": [
+    "2e3506a2705dd8399c42e8c15d55941a8a2a012e522901f5cbe4a12918b1b0cb"
+  ],
+  "card/correct-a-split": [
+    "8c65fe3dcdb562d432b0717a159d0740544851be76d4643ffac302c60f235a4c"
+  ],
+  "card/split-mistakes": [
+    "7c8176cd66878ae04f6af3a7ad4ec2e221a2393b37d039e42a483ef61549a9c6"
+  ],
+  "card/split-steps": [
+    "b232c2a65a99236bf63b7c6e16fcf634615ad052a19ca32dd772a5490eb2a3c3"
+  ],
+  "card/what-to-record": [
+    "1881702595939e54d6abe34a1c44c335d5ebb57c3e96686918772fb04f2e6b3d"
+  ],
+  "card/when-decimal-type": [
+    "c69f2ba6c9dcded4f8c08d17512c34c1d87abca95c0eb9693ff129e707c898c3"
+  ],
+  "card/when-refuse-to-save": [
+    "dcdbab18da8edde740e2ba291e1942e7420cdc1a4d7da36a59a353782454d963"
+  ],
+  "card/when-tie-rule": [
+    "f848d5f0b0b946109d6359c2dd975fb333cec0658b0c33be36956c31ea092537"
+  ],
+  "card/why-not-decimals": [
+    "2d9054e40f23edf1bc2ade47f986133e7abf4916393286d8f603a844b4d1c5d3"
+  ],
+  "card/why-rounding-each-fails": [
+    "640b3f736415340689777b50b9d4da4e3acaa1e311f70a9086b7530a4d9c3be6"
+  ],
+  "card/why-save-shares": [
+    "484ee75d12cbea8eb755ac9c5cd7571abb88913a42e6af893ea7c54fbb5e5c3f"
+  ],
+  "card/why-whole-remainders": [
+    "3ab36dd274eb0a884fe50715624ec2fa19c8e65ff29aeee14e5a00a168d900f1"
+  ],
+  "chapter/splitting-amounts": [
+    "26664d106a0957f8d90d9997bf839478faaec3d0d8f051acef4b42d2cb8427e8"
+  ],
+  "exercise/council-seats": [
+    "e8578a295824bdb845a488f0468d1f11b16536c128154e191a84fba1e5f51941"
+  ],
+  "exercise/group-trip-costs": [
+    "2e8d07e7ed1b1977ec7aaac8afda362455f9b736d8bb46f7cba89d7779c0cf71"
+  ],
+  "exercise/share-the-bill": [
+    "dfda10eb8e0a5d25855e7b8d9fc5e918d3a82d95a1f882b552078cbac9440903"
+  ],
+  "exercise/shared-server-bill": [
+    "4d0dadfd214fba396ea83d46a908ff04aa2f816f97a22fdbeaf0afb0b71d545a"
+  ],
+  "rubric/coding-practice": [
+    "e1fba2a9580b4e4f11a023e79f96bc7162ff0fcc2ca44c21f871241dc0e91892"
+  ],
+  "rubric/design-review": [
+    "98ed7685a2139376d087a7873a8a00b7b81373c2bcaa06b60f0dcb690ca0fdc1"
+  ]
+}

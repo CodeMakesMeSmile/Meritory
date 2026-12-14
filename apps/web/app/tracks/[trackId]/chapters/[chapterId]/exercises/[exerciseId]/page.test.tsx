@@ -76,36 +76,36 @@ function content() {
         ],
         chapters: [
           {
-            id: "case-studies",
-            title: "Case studies",
+            id: "design-basics",
+            title: "Design basics",
             order: 10,
             skills: [{ id: "s", name: "Skill" }],
-            explanation: "# Cases",
+            explanation: "# Basics",
             cards: [],
             exercises: [
               {
-                id: "unified-api",
+                id: "trip-costs",
                 kind: "design",
-                title: "A unified API",
+                title: "Trip costs",
                 difficulty: "hard",
                 skills: ["s"],
-                sibling: "webhooks",
+                sibling: "server-bill",
                 rubric: "design-review",
                 statement:
-                  "Design an API over many providers. <script>x</script>",
+                  "Design an app that splits costs. <script>x</script>",
                 answer: "THE MODEL ANSWER",
                 hash: "h",
                 version: 1,
               },
               {
-                id: "customer-story",
+                id: "first-story",
                 kind: "design",
-                title: "A customer story",
+                title: "A first story",
                 difficulty: "medium",
                 skills: ["s"],
-                sibling: "ownership-story",
+                sibling: "second-story",
                 rubric: "story-review",
-                statement: "Tell me about a customer.",
+                statement: "Tell me about a project.",
                 answer: "THE STORY ANSWER",
                 hash: "h",
                 version: 1,
@@ -155,14 +155,14 @@ function content() {
 async function render(exerciseId: string, mode?: string) {
   const params = Promise.resolve({
     trackId: "system-design",
-    chapterId: "case-studies",
+    chapterId: "design-basics",
     exerciseId,
   });
   const searchParams = Promise.resolve(mode ? { mode } : {});
   return renderToStaticMarkup(await ExercisePage({ params, searchParams }));
 }
 
-const PATH = "/tracks/system-design/chapters/case-studies/exercises";
+const PATH = "/tracks/system-design/chapters/design-basics/exercises";
 
 /** Where the current answer mode tab points */
 function currentTab(html: string) {
@@ -181,9 +181,9 @@ describe("exercise page", () => {
       {
         id: "c1",
         trackId: "system-design",
-        chapterId: "case-studies",
+        chapterId: "design-basics",
         exerciseId,
-        title: "A unified API",
+        title: "Trip costs",
         kind: "design",
         forTitle: "Webhooks for many customers",
         dueOn: "2026-12-04",
@@ -192,51 +192,51 @@ describe("exercise page", () => {
   });
 
   it("says it's a transfer check while one is due", async () => {
-    api.checks = due("unified-api");
-    expect(await render("unified-api")).toContain(
+    api.checks = due("trip-costs");
+    expect(await render("trip-costs")).toContain(
       "Transfer check for Webhooks for many customers",
     );
-    api.checks = due("customer-story");
-    expect(await render("unified-api")).not.toContain("Transfer check");
+    api.checks = due("first-story");
+    expect(await render("trip-costs")).not.toContain("Transfer check");
     api.checks = "down";
-    expect(await render("unified-api")).toContain("Your answer");
+    expect(await render("trip-costs")).toContain("Your answer");
   });
 
   it("shows the statement and the answer box, but not the model answer", async () => {
-    const html = await render("unified-api");
-    expect(html).toContain("A unified API");
-    expect(html).toContain("Design an API over many providers.");
+    const html = await render("trip-costs");
+    expect(html).toContain("Trip costs");
+    expect(html).toContain("Design an app that splits costs.");
     expect(html).toContain("Your answer");
     expect(html).toContain("Score my answer");
     expect(html).not.toContain("THE MODEL ANSWER");
     expect(html).not.toContain("<script>");
     expect(html).toContain(
-      'href="/tracks/system-design/chapters/case-studies"',
+      'href="/tracks/system-design/chapters/design-basics"',
     );
   });
 
   it("offers practice and rehearsal as tabs, practice first", async () => {
-    const html = await render("unified-api");
+    const html = await render("trip-costs");
     expect(html).toContain('aria-label="Answer mode"');
-    expect(currentTab(html)).toBe(`${PATH}/unified-api`);
-    expect(html).toContain(`href="${PATH}/unified-api?mode=rehearse"`);
+    expect(currentTab(html)).toBe(`${PATH}/trip-costs`);
+    expect(html).toContain(`href="${PATH}/trip-costs?mode=rehearse"`);
     expect(html).not.toContain("Start rehearsal");
   });
 
   it("rehearses a design case in 45 minutes, apart from practice", async () => {
-    const html = await render("unified-api", "rehearse");
-    expect(currentTab(html)).toBe(`${PATH}/unified-api?mode=rehearse`);
+    const html = await render("trip-costs", "rehearse");
+    expect(currentTab(html)).toBe(`${PATH}/trip-costs?mode=rehearse`);
     expect(html).toContain("Rehearse in 45 minutes");
     expect(html).toContain("Start rehearsal");
     expect(html).toContain("Past rehearsals");
-    expect(html).toContain("Design an API over many providers.");
+    expect(html).toContain("Design an app that splits costs.");
     expect(html).not.toContain("Score my answer");
     expect(html).not.toContain("Write it the way");
     expect(html).not.toContain("THE MODEL ANSWER");
   });
 
   it("rehearses a story in 5 minutes", async () => {
-    const html = await render("customer-story", "rehearse");
+    const html = await render("first-story", "rehearse");
     expect(html).toContain("Rehearse in 5 minutes");
     expect(html).not.toContain("THE STORY ANSWER");
   });

@@ -1,0 +1,9 @@
+id: group-trip-costs
+kind: design
+title: An app that splits a trip's costs
+difficulty: medium
+skills:
+  - fair-split
+  - record-split
+sibling: shared-server-bill
+rubric: design-review

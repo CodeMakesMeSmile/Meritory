@@ -7,7 +7,7 @@ import type {
   RecallStore,
   StoredPracticeSession,
 } from "@meritory/server";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { buildApp } from "./app.ts";
 import {
   CODE_RUN_LIMIT,
@@ -17,11 +17,6 @@ import {
 } from "./code.ts";
 import type { CurrentSession } from "./session.ts";
 import { builtContent } from "./test-content.ts";
-
-// Building the whole curriculum can take longer than one test's time limit when every file runs at once
-beforeAll(async () => {
-  await builtContent();
-}, 60000);
 
 const ORIGIN = "https://meritory.test";
 const URL = "/v1/code/runs";
@@ -50,9 +45,9 @@ const SESSION_ID = randomUUID();
 
 const OPEN: StoredPracticeSession = {
   id: SESSION_ID,
-  trackId: "dsa",
-  chapterId: "arrays-and-hashing",
-  exerciseId: "price-pair",
+  trackId: "sample",
+  chapterId: "splitting-amounts",
+  exerciseId: "share-the-bill",
   exerciseVersion: 1,
   kind: "coding",
   rubricId: "coding-practice",
@@ -129,9 +124,9 @@ async function start(
 
 const body = (over: Record<string, unknown> = {}) => ({
   sessionId: SESSION_ID,
-  trackId: "dsa",
-  chapterId: "arrays-and-hashing",
-  exerciseId: "price-pair",
+  trackId: "sample",
+  chapterId: "splitting-amounts",
+  exerciseId: "share-the-bill",
   language: "python",
   code: "class Solution: pass",
   ...over,
@@ -165,7 +160,7 @@ describe("code runs", () => {
     const res = await post(api, body());
     expect(res.statusCode).toBe(200);
     expect(res.json()).toMatchObject(PASSED);
-    expect(seen[0]?.signature.function).toBe("pricePair");
+    expect(seen[0]?.signature.function).toBe("shareBill");
     expect(seen[0]?.cases.length).toBeGreaterThan(0);
   });
 
@@ -182,9 +177,9 @@ describe("code runs", () => {
     const design = await post(
       api,
       body({
-        trackId: "system-design",
-        chapterId: "case-studies",
-        exerciseId: "unified-data-api",
+        trackId: "sample",
+        chapterId: "splitting-amounts",
+        exerciseId: "group-trip-costs",
       }),
     );
     expect(design.statusCode).toBe(404);
@@ -287,8 +282,8 @@ describe("saved runs", () => {
     version: 3 as const,
     status: "fail" as const,
     tests: [
-      { name: "finds the pair", status: "pass" as const },
-      { name: "no pair", status: "fail" as const, message: "got [0, 1]" },
+      { name: "splits the bill", status: "pass" as const },
+      { name: "no leftover", status: "fail" as const, message: "got [0, 1]" },
     ],
   };
 
@@ -307,8 +302,8 @@ describe("saved runs", () => {
         status: "fail",
         code: "class Solution: pass",
         tests: [
-          { name: "finds the pair", status: "pass" },
-          { name: "no pair", status: "fail" },
+          { name: "splits the bill", status: "pass" },
+          { name: "no leftover", status: "fail" },
         ],
       }),
     ]);
@@ -320,7 +315,7 @@ describe("saved runs", () => {
     expect(
       (await post(api, body({ sessionId: randomUUID() }))).statusCode,
     ).toBe(404);
-    const other = await post(api, body({ exerciseId: "pairs-with-gap" }));
+    const other = await post(api, body({ exerciseId: "council-seats" }));
     expect(other.statusCode).toBe(404);
     expect((await post(api, body({ sessionId: "nope" }))).statusCode).toBe(400);
     expect(seen).toEqual([]);

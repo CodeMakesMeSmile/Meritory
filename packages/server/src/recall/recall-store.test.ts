@@ -26,7 +26,7 @@ const later = (ms: number) => new Date(start.getTime() + ms);
 
 const CHAPTER: ChapterCards = {
   trackId: "dsa",
-  chapterId: "arrays-and-hashing",
+  chapterId: "splitting-amounts",
   cards: [
     { id: "card-a", version: 1 },
     { id: "card-b", version: 2 },
@@ -54,7 +54,7 @@ describe.skipIf(!url)("recall store against Postgres", () => {
   const input = (over: Partial<ReviewInput> = {}): ReviewInput => ({
     id: randomUUID(),
     trackId: "dsa",
-    chapterId: "arrays-and-hashing",
+    chapterId: "splitting-amounts",
     cardId: "card-a",
     cardVersion: 1,
     rating: "good",
@@ -312,7 +312,7 @@ describe.skipIf(!url)("recall store against Postgres", () => {
         kind: "undone",
         card: {
           trackId: "dsa",
-          chapterId: "arrays-and-hashing",
+          chapterId: "splitting-amounts",
           cardId: "card-a",
           dueAt: start,
         },

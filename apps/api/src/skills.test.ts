@@ -31,7 +31,7 @@ const CHAPTERS: ServedChapter[] = [
       {
         id: "find-pairs",
         cards: ["pair-a", "pair-b"],
-        exercises: ["price-pair", "pairs-with-gap"],
+        exercises: ["share-the-bill", "council-seats"],
       },
       { id: "know-costs", cards: ["cost-a"], exercises: [] },
     ],
@@ -278,7 +278,7 @@ describe.skipIf(!url)("skills against Postgres", () => {
       await recall.undo(id, third, at(`${DAYS[2]}T15:01:00Z`));
       expect((await skill("know-costs")).recall.days).toBe(2);
       expect(reads).toHaveBeenCalledTimes(3);
-      await practised(id, "price-pair", { on: "2026-11-21" });
+      await practised(id, "share-the-bill", { on: "2026-11-21" });
       await skill("know-costs");
       expect(reads).toHaveBeenCalledTimes(4);
       // Another track has its own answer
@@ -298,7 +298,7 @@ describe.skipIf(!url)("skills against Postgres", () => {
       at("2026-10-01T12:00:00Z"),
     );
     await recalledOn(other, ["pair-a", "pair-b", "cost-a"]);
-    await practised(other, "price-pair");
+    await practised(other, "share-the-bill");
     const { api } = await learner();
     const res = await get(api, "dsa");
     expect(res?.headers["cache-control"]).toBe("no-store");
@@ -338,13 +338,13 @@ describe.skipIf(!url)("skills against Postgres", () => {
     const { id, skill } = await learner();
     await recalledOn(id, ["pair-a", "pair-b"]);
     expect((await skill("find-pairs")).level).toBe("learning");
-    await practised(id, "price-pair");
+    await practised(id, "share-the-bill");
     expect(await skill("find-pairs")).toMatchObject({
       level: "independent",
       recall: { steady: 2, days: 3, unanswered: 0 },
       passes: [
         {
-          exerciseId: "price-pair",
+          exerciseId: "share-the-bill",
           as: "practice",
           scoredBy: "tests",
           passedOn: "2026-11-20",
@@ -359,7 +359,7 @@ describe.skipIf(!url)("skills against Postgres", () => {
     ["something was looked up", { lookedUp: true }],
   ])("doesn't count a coding exercise when %s", async (_why, over) => {
     const { id, skill } = await learner();
-    await practised(id, "price-pair", over);
+    await practised(id, "share-the-bill", over);
     // Finishing it still starts the skill
     expect(await skill("find-pairs")).toMatchObject({
       level: "learning",
@@ -372,15 +372,15 @@ describe.skipIf(!url)("skills against Postgres", () => {
   it("counts a passed transfer check", async () => {
     const { id, skill } = await learner();
     await recalledOn(id, ["pair-a", "pair-b"]);
-    await practised(id, "price-pair", {
+    await practised(id, "share-the-bill", {
       passed: false,
       on: "2026-11-15",
-      next: "pairs-with-gap",
+      next: "council-seats",
     });
-    await practised(id, "pairs-with-gap");
+    await practised(id, "council-seats");
     expect(await skill("find-pairs")).toMatchObject({
       level: "independent",
-      passes: [{ exerciseId: "pairs-with-gap", as: "transfer-check" }],
+      passes: [{ exerciseId: "council-seats", as: "transfer-check" }],
     });
   });
 

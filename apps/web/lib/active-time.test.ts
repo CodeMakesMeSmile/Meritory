@@ -58,28 +58,28 @@ describe("stored time", () => {
       sentMs: 30_000,
       pending: { id: PART, seconds: 60 },
     };
-    writeTime("dsa", "price-pair", "practice", time);
-    expect(readTime("dsa", "price-pair", "practice")).toEqual(time);
-    expect(readTime("dsa", "price-pair", "rehearsal")).toEqual(NO_TIME);
+    writeTime("dsa", "share-the-bill", "practice", time);
+    expect(readTime("dsa", "share-the-bill", "practice")).toEqual(time);
+    expect(readTime("dsa", "share-the-bill", "rehearsal")).toEqual(NO_TIME);
   });
 
   it("drops a first pass later than the time counted, and anything else odd", () => {
     store.set(
-      "meritory.active.dsa.price-pair.practice",
+      "meritory.active.dsa.share-the-bill.practice",
       JSON.stringify({ ms: 10_000, firstPass: 60 }),
     );
-    expect(readTime("dsa", "price-pair", "practice")).toEqual({
+    expect(readTime("dsa", "share-the-bill", "practice")).toEqual({
       ...NO_TIME,
       ms: 10_000,
     });
     store.set(
-      "meritory.active.dsa.price-pair.practice",
+      "meritory.active.dsa.share-the-bill.practice",
       JSON.stringify({ ms: -5, firstPass: "x" }),
     );
-    expect(readTime("dsa", "price-pair", "practice")).toEqual(NO_TIME);
+    expect(readTime("dsa", "share-the-bill", "practice")).toEqual(NO_TIME);
     // Sent time and a waiting part need a session, and never pass the count
     store.set(
-      "meritory.active.dsa.price-pair.practice",
+      "meritory.active.dsa.share-the-bill.practice",
       JSON.stringify({
         ms: 10_000,
         session: "1; drop table",
@@ -87,12 +87,12 @@ describe("stored time", () => {
         pending: { id: PART, seconds: 5 },
       }),
     );
-    expect(readTime("dsa", "price-pair", "practice")).toEqual({
+    expect(readTime("dsa", "share-the-bill", "practice")).toEqual({
       ...NO_TIME,
       ms: 10_000,
     });
     store.set(
-      "meritory.active.dsa.price-pair.practice",
+      "meritory.active.dsa.share-the-bill.practice",
       JSON.stringify({
         ms: 10_000,
         session: A,
@@ -100,7 +100,7 @@ describe("stored time", () => {
         pending: { id: "x", seconds: 0 },
       }),
     );
-    expect(readTime("dsa", "price-pair", "practice")).toEqual({
+    expect(readTime("dsa", "share-the-bill", "practice")).toEqual({
       ...NO_TIME,
       ms: 10_000,
       session: A,

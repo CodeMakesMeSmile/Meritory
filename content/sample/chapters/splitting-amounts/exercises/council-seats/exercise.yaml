@@ -1,0 +1,18 @@
+id: council-seats
+kind: coding
+title: Seats on the student council
+difficulty: medium
+skills:
+  - fair-split
+sibling: share-the-bill
+rubric: coding-practice
+requires:
+  - correctness
+signature:
+  function: assignSeats
+  params:
+    - name: members
+      type: int[]
+    - name: seats
+      type: int
+  returns: int[]

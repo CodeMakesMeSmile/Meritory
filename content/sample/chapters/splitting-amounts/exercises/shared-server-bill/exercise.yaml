@@ -1,0 +1,9 @@
+id: shared-server-bill
+kind: design
+title: Billing teams for the servers they share
+difficulty: medium
+skills:
+  - fair-split
+  - record-split
+sibling: group-trip-costs
+rubric: design-review

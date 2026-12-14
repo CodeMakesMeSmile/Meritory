@@ -52,7 +52,7 @@ function chapter(id: string, title: string, order: number) {
   };
 }
 
-function content(arraysTitle = "Arrays and hashing") {
+function content(arraysTitle = "Array basics") {
   return {
     hash: "h",
     tracks: [
@@ -60,7 +60,7 @@ function content(arraysTitle = "Arrays and hashing") {
         id: "dsa",
         title: "Data structures and algorithms",
         chapters: [
-          chapter("pointers", "Two pointers", 2),
+          chapter("pointers", "Pointer basics", 2),
           chapter("arrays", arraysTitle, 1),
         ],
         rubrics: [],
@@ -120,7 +120,7 @@ beforeEach(() => {
 });
 
 describe("Home", () => {
-  // Two pointers was started first, so a sitting serves its new cards first
+  // Pointer basics was started first, so a sitting serves its new cards first
   it("lists due chapters in book order, with the new cards the API says each gets", async () => {
     api.due = due({
       newLeftToday: 10,
@@ -130,8 +130,8 @@ describe("Home", () => {
     expect(html).toContain("Start recall");
     expect(html).toContain("3 to recall, 2 new");
     expect(html).toContain("8 new</span>");
-    expect(html.indexOf("Arrays and hashing")).toBeLessThan(
-      html.indexOf("Two pointers"),
+    expect(html.indexOf("Array basics")).toBeLessThan(
+      html.indexOf("Pointer basics"),
     );
     expect(html).toContain("We add up to 10 new cards a day");
   });
@@ -161,7 +161,7 @@ describe("Home", () => {
     expect(html).toContain("Loading your cards");
     expect(html).toContain('class="steps-loader');
     expect(html).not.toContain("Start recall");
-    expect(html).toContain("Arrays and hashing");
+    expect(html).toContain("Array basics");
     expect(html).not.toContain("learned");
   });
 
@@ -175,12 +175,12 @@ describe("Home", () => {
   it("starts a new learner on the first chapter, with what it teaches", async () => {
     api.due = due();
     const html = await home();
-    expect(html).toContain("Start with Arrays and hashing");
+    expect(html).toContain("Start with Array basics");
     expect(html).toContain("21 cards");
     expect(html).toContain("You&#x27;ll learn to:");
     expect(html).toContain("<li>Skill</li>");
     expect(html).toContain('href="/tracks/dsa/chapters/arrays"');
-    expect(html).toContain("Read Arrays and hashing");
+    expect(html).toContain("Read Array basics");
     expect(html).toContain("up to 10 new a day");
     expect(html).not.toContain("Start recall");
     expect(html).not.toContain("Next up");
@@ -190,7 +190,7 @@ describe("Home", () => {
     api.due = due({ chapters: [counts("arrays", 3, 0)] });
     const html = await home();
     expect(html).toContain("Next up");
-    expect(html).toContain("Read Two pointers");
+    expect(html).toContain("Read Pointer basics");
     expect(html).not.toContain("Start with");
   });
 
@@ -217,7 +217,7 @@ describe("Home", () => {
     const html = await home();
     expect(html).toContain("Your cards didn&#x27;t load");
     expect(html).toContain("Try again");
-    expect(html).toContain("Two pointers");
+    expect(html).toContain("Pointer basics");
     expect(html).not.toContain("learned");
   });
 
@@ -303,7 +303,7 @@ describe("Interview line", () => {
     api.interview = "down";
     const html = await home();
     expect(html).not.toContain("Interview on");
-    expect(html).toContain("Arrays and hashing");
+    expect(html).toContain("Array basics");
   });
 });
 
@@ -365,9 +365,9 @@ describe("Reviews cap", () => {
       trackId: "dsa",
       chapterId: "arrays",
       exerciseId: "pair-gap",
-      title: "Pairs a set gap apart",
+      title: "Seats on the student council",
       kind: "coding",
-      forTitle: "Two prices for a gift card",
+      forTitle: "Share the bill",
       dueOn: "2026-12-04",
     };
 
@@ -380,10 +380,10 @@ describe("Reviews cap", () => {
       );
       const words = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
       expect(words).toContain(
-        "Pairs a set gap apart DSA Transfer check for Two prices for a gift card DUE Coding",
+        "Seats on the student council DSA Transfer check for Share the bill DUE Coding",
       );
-      expect(words.indexOf("Pairs a set gap apart")).toBeLessThan(
-        words.indexOf("Arrays and hashing"),
+      expect(words.indexOf("Seats on the student council")).toBeLessThan(
+        words.indexOf("Array basics"),
       );
     });
 
@@ -391,13 +391,13 @@ describe("Reviews cap", () => {
       api.checks = { checks: [{ ...check, kind: "design" }] };
       api.due = due();
       let html = await home();
-      expect(html.indexOf("Pairs a set gap apart")).toBeLessThan(
+      expect(html.indexOf("Seats on the student council")).toBeLessThan(
         html.indexOf("Start with"),
       );
       expect(html).toContain("Design</span>");
       api.due = due({ chapters: [counts("arrays", 0, 0)] });
       html = await home();
-      expect(html.indexOf("Pairs a set gap apart")).toBeLessThan(
+      expect(html.indexOf("Seats on the student council")).toBeLessThan(
         html.indexOf("Nothing due right now"),
       );
     });

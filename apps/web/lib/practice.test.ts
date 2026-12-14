@@ -153,8 +153,8 @@ describe("practiceOrder", () => {
 
 describe("helpers", () => {
   it("encodes each part of the exercise path", () => {
-    expect(exercisePath("system-design", "case-studies", "a/b")).toBe(
-      "/tracks/system-design/chapters/case-studies/exercises/a%2Fb",
+    expect(exercisePath("system-design", "design-basics", "a/b")).toBe(
+      "/tracks/system-design/chapters/design-basics/exercises/a%2Fb",
     );
   });
 

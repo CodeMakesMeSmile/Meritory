@@ -13,10 +13,10 @@ const coding = {
       name: "Correctness",
       scoredBy: "tests",
       levels: [
-        "Fails most cases.",
-        "Passes the common cases.",
-        "Fails one or two cases.",
-        "Passes every case.",
+        "Few cases pass.",
+        "The main cases pass.",
+        "Nearly every case passes.",
+        "Every case passes.",
       ],
     },
     {
@@ -76,7 +76,7 @@ function codingRun(passed: number): DebriefRun {
       i < passed
         ? { name: `case ${i}`, status: "pass" as const }
         : {
-            name: `an empty list has no pair ${i}`,
+            name: `nobody owes anything ${i}`,
             status: "fail" as const,
             message: "Expected [] but got [1]",
           },
@@ -104,7 +104,7 @@ function render(over: Partial<DebriefProps>) {
         note: "Counted only while this page was open and you were typing or clicking.",
       }}
       extra={{}}
-      chapterHref="/tracks/dsa/chapters/arrays-and-hashing"
+      chapterHref="/tracks/dsa/chapters/splitting-amounts"
       onBack={noop}
       onSaved={noop}
       onPracticeAgain={noop}
@@ -124,7 +124,7 @@ describe("Debrief", () => {
       words.indexOf("Score yourself"),
     );
     expect(words).toContain("From your last run, at 4:12 pm.");
-    expect(words).toContain("Level 4, set by the tests Passes every case.");
+    expect(words).toContain("Level 4, set by the tests Every case passes.");
     expect(words).toContain(
       "Passed You scored 14 of 16. It passes at 12, with no criterion below 2 and Correctness at 3 or more.",
     );
@@ -141,7 +141,7 @@ describe("Debrief", () => {
     const words = text(render({ run: codingRun(8) }));
     expect(words).toContain("8 of 11 cases passed");
     expect(words).toContain(
-      "Failed an empty list has no pair 8 Expected [] but got [1]",
+      "Failed nobody owes anything 8 Expected [] but got [1]",
     );
     expect(words).toContain("Level 2, set by the tests");
     expect(words).toContain("Not a pass yet You scored 12 of 16.");
@@ -241,7 +241,7 @@ describe("Debrief", () => {
 
   const pair = {
     trackId: "dsa",
-    chapterId: "arrays-and-hashing",
+    chapterId: "splitting-amounts",
   };
 
   it("says when the transfer check falls, before saving", () => {
@@ -253,8 +253,8 @@ describe("Debrief", () => {
             checkFor: null,
             nextCheck: {
               ...pair,
-              exerciseId: "pairs-with-gap",
-              title: "Pairs a set gap apart",
+              exerciseId: "council-seats",
+              title: "Seats on the student council",
               dueOn: "2026-12-04",
             },
           },
@@ -262,7 +262,7 @@ describe("Debrief", () => {
       }),
     );
     expect(words).toContain(
-      "What happens next Transfer check on Friday, December 4: Pairs a set gap apart, the sibling of this problem. It shows on Home that day.",
+      "What happens next Transfer check on Friday, December 4: Seats on the student council, the sibling of this problem. It shows on Home that day.",
     );
     expect(words.indexOf("What happens next")).toBeGreaterThan(
       words.indexOf("One line to remember"),
@@ -277,17 +277,15 @@ describe("Debrief", () => {
           transfer: {
             checkFor: {
               ...pair,
-              exerciseId: "price-pair",
-              title: "Two prices for a gift card",
+              exerciseId: "share-the-bill",
+              title: "Share the bill",
             },
             nextCheck: null,
           },
         },
       }),
     );
-    expect(words).toContain(
-      "Debrief Transfer check for Two prices for a gift card",
-    );
+    expect(words).toContain("Debrief Transfer check for Share the bill");
     expect(words).not.toContain("What happens next");
   });
 
@@ -302,11 +300,11 @@ describe("Debrief", () => {
     const words = text(
       render({
         initial: { status: "saved" },
-        answers: { ...NO_ANSWERS, lesson: "  Check the empty list first " },
+        answers: { ...NO_ANSWERS, lesson: "  Check the tie rule first " },
       }),
     );
     expect(words).toContain("Debrief saved");
-    expect(words).toContain("Your line to remember Check the empty list first");
+    expect(words).toContain("Your line to remember Check the tie rule first");
     expect(words).toContain("Back to the chapter");
     expect(words).toContain("Practice again");
   });

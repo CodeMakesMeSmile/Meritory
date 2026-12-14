@@ -98,8 +98,8 @@ describe.skipIf(!url)("week hours against Postgres", () => {
       id,
       userId,
       trackId: "dsa",
-      chapterId: "arrays-and-hashing",
-      exerciseId: "price-pair",
+      chapterId: "splitting-amounts",
+      exerciseId: "share-the-bill",
       exerciseVersion: 1,
       kind: "coding",
       rubricId: "coding-practice",
@@ -126,7 +126,7 @@ describe.skipIf(!url)("week hours against Postgres", () => {
       userId,
       {
         trackId: "dsa",
-        chapterId: "arrays-and-hashing",
+        chapterId: "splitting-amounts",
         cards: [
           { id: "card-a", version: 1 },
           { id: "card-b", version: 1 },
@@ -139,7 +139,7 @@ describe.skipIf(!url)("week hours against Postgres", () => {
       const review = {
         id: randomUUID(),
         trackId: "dsa",
-        chapterId: "arrays-and-hashing",
+        chapterId: "splitting-amounts",
         cardId,
         cardVersion: 1,
         rating: "good" as const,

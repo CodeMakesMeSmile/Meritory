@@ -1,0 +1,38 @@
+id: coding-practice
+title: Coding practice
+criteria:
+  - id: correctness
+    name: Correctness
+    scoredBy: tests
+    levels:
+      - Few or none of the cases pass.
+      - The main cases pass, but several others don't.
+      - Nearly every case passes.
+      - Every case passes.
+  - id: approach
+    name: Approach
+    scoredBy: self
+    levels:
+      - I had no plan, or it couldn't have worked.
+      - My plan worked, but I couldn't say what it costs to run.
+      - I chose a plan that fits and knew roughly what it costs.
+      - I weighed two plans, gave the cost of each, and said why I chose one.
+  - id: code-quality
+    name: Code quality
+    scoredBy: self
+    levels:
+      - I'd struggle to follow this code next week.
+      - Someone else could follow it with my help.
+      - Someone else could follow it alone, apart from a spot or two.
+      - It reads easily from top to bottom, and nothing is there twice.
+  - id: communication
+    name: Communication
+    scoredBy: self
+    levels:
+      - I said nothing while I worked.
+      - I answered questions but didn't offer my reasoning.
+      - I explained my plan before I wrote it.
+      - I explained my plan, checked it on a small example, and said what I was unsure of.
+pass:
+  total: 12
+  lowest: 2

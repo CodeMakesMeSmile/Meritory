@@ -21,20 +21,23 @@ const count = (html: string, text: string) => html.split(text).length - 1;
 
 const NOW = "2026-11-19T15:00:00.000Z";
 
-const lesson = { title: "Slices copy", explanation: "Each slice copies." };
+const lesson = {
+  title: "Round down first",
+  explanation: "Rounding up can add a cent.",
+};
 const common = {
   id: "c",
   skill: "s",
   asks: "why",
-  prompt: "When should you pass indices?",
-  reworded: "Why pass indices instead?",
+  prompt: "When do you round down?",
+  reworded: "What does rounding down fix?",
   lesson,
 };
 
 function item(card: Record<string, unknown>, retry = false): SittingCard {
   return {
     key: "dsa/arrays/c",
-    chapterTitle: "Arrays and hashing",
+    chapterTitle: "Array basics",
     card: { ...common, ...card } as unknown as Card,
     session: {
       trackId: "dsa",
@@ -59,8 +62,8 @@ const render = (items: SittingCard[]) =>
 
 describe("a recall sitting", () => {
   it("opens a prompt card with Space as a shortcut", () => {
-    const html = render([item({ type: "prompt", points: ["Copies"] })]);
-    expect(html).toContain("When should you pass indices?");
+    const html = render([item({ type: "prompt", points: ["Leftover cents"] })]);
+    expect(html).toContain("When do you round down?");
     expect(html).toContain(
       "Answer in your own words, out loud or typed. A guess still helps.",
     );
@@ -71,9 +74,11 @@ describe("a recall sitting", () => {
   });
 
   it("asks a missed card in other words", () => {
-    const html = render([item({ type: "prompt", points: ["Copies"] }, true)]);
-    expect(html).toContain("Why pass indices instead?");
-    expect(html).not.toContain("When should you pass indices?");
+    const html = render([
+      item({ type: "prompt", points: ["Leftover cents"] }, true),
+    ]);
+    expect(html).toContain("What does rounding down fix?");
+    expect(html).not.toContain("When do you round down?");
   });
 
   it("offers pick one as native radios", () => {
@@ -81,8 +86,8 @@ describe("a recall sitting", () => {
       item({
         type: "pick-one",
         options: [
-          { text: "Copies cost time", correct: true, reason: "Right" },
-          { text: "Slices are free", reason: "No" },
+          { text: "Cents go missing", correct: true, reason: "Right" },
+          { text: "Rounding is free", reason: "No" },
         ],
       }),
     ]);
@@ -93,7 +98,7 @@ describe("a recall sitting", () => {
 
   it("lays out steps to place for ordering", () => {
     const html = render([
-      item({ type: "ordering", steps: ["Hash", "Reduce", "Look"] }),
+      item({ type: "ordering", steps: ["Weigh", "Subtract", "Hand out"] }),
     ]);
     expect(html).toContain("Tap the steps from first to last.");
     expect(html).not.toContain("underlined word");
@@ -108,8 +113,8 @@ describe("a recall sitting", () => {
         matchHeading: "Cost",
         matchName: "a cost",
         pairs: [
-          { item: "Read index i", match: "O(1)" },
-          { item: "Search unsorted", match: "O(n)" },
+          { item: "Add to a total", match: "O(1)" },
+          { item: "Find the largest", match: "O(n)" },
         ],
         extraMatches: ["O(log n)"],
       }),
@@ -146,9 +151,9 @@ describe("a recall sitting", () => {
     const card = {
       ...common,
       type: "prompt",
-      points: ["Copies"],
-      misconception: "A slice is free.",
-      lesson: { ...lesson, fix: "Pass the start and end." },
+      points: ["Leftover cents"],
+      misconception: "Rounding cancels out.",
+      lesson: { ...lesson, fix: "Round every share down." },
     } as unknown as Card & { type: "prompt" };
     const html = renderToStaticMarkup(
       <PromptCard
@@ -170,11 +175,11 @@ describe("a recall sitting", () => {
         after={<button type="button">Next card</button>}
       />,
     );
-    expect(html).toContain("Slices copy");
+    expect(html).toContain("Round down first");
     expect(html).toContain("You&#x27;ll get another go in 1 minute.");
-    expect(html).toContain("Each slice copies.");
+    expect(html).toContain("Rounding up can add a cent.");
     expect(html).toContain("Next time");
-    expect(html).toContain("Pass the start and end.");
+    expect(html).toContain("Round every share down.");
     expect(html).toContain("Next card");
     expect(html).not.toContain("Common mix-up");
     expect(html).not.toContain("Missed</span>");
@@ -184,13 +189,13 @@ describe("a recall sitting", () => {
     const card = {
       ...common,
       type: "pick-one",
-      misconception: "A slice is free.",
-      lesson: { ...lesson, fix: "Pass the start and end." },
+      misconception: "Rounding cancels out.",
+      lesson: { ...lesson, fix: "Round every share down." },
     } as unknown as Card;
     const missed = renderToStaticMarkup(
       <Lesson card={card} missed wait="1 minute" />,
     );
-    expect(missed.indexOf("Each slice copies.")).toBeLessThan(
+    expect(missed.indexOf("Rounding up can add a cent.")).toBeLessThan(
       missed.indexOf("Next time"),
     );
     expect(missed.indexOf("Next time")).toBeLessThan(
@@ -205,7 +210,7 @@ describe("a recall sitting", () => {
     const refused = renderToStaticMarkup(
       <Lesson card={card} missed wait={null} />,
     );
-    expect(refused).toContain("Each slice copies.");
+    expect(refused).toContain("Rounding up can add a cent.");
     expect(refused).not.toContain("another go");
     expect(refused).not.toContain("see this again");
   });
@@ -234,8 +239,8 @@ describe("a recall sitting", () => {
   });
 
   it("rules a right pick green and a missed pick red beside a green answer", () => {
-    const pick = { text: "Indices", reason: "No copy", correct: true };
-    const wrong = { text: "Slices", reason: "Copies", correct: false };
+    const pick = { text: "Whole cents", reason: "No rounding", correct: true };
+    const wrong = { text: "Decimals", reason: "Not exact", correct: false };
     const right = renderToStaticMarkup(
       <PickOneAnswers pick={pick} answer={pick} right />,
     );
@@ -281,7 +286,7 @@ describe("a recall sitting", () => {
 
   it("rules each checked match green when right and red with the answer when not", () => {
     const pairs = [
-      { item: "Binary search", match: "O(log n)" },
+      { item: "Halve a sorted list", match: "O(log n)" },
       { item: "One pass", match: "O(n)" },
     ];
     const right = renderToStaticMarkup(
@@ -300,17 +305,17 @@ describe("a recall sitting", () => {
 
   it("offers I don't know on every card type before it's answered", () => {
     const cards = [
-      { type: "prompt", points: ["Copies"] },
+      { type: "prompt", points: ["Leftover cents"] },
       {
         type: "pick-one",
-        options: [{ text: "Copies cost time", correct: true, reason: "Right" }],
+        options: [{ text: "Cents go missing", correct: true, reason: "Right" }],
       },
-      { type: "ordering", steps: ["Hash", "Reduce"] },
+      { type: "ordering", steps: ["Weigh", "Subtract"] },
       {
         type: "matching",
         matchHeading: "Cost",
         matchName: "a cost",
-        pairs: [{ item: "Read index i", match: "O(1)" }],
+        pairs: [{ item: "Add to a total", match: "O(1)" }],
       },
     ];
     for (const card of cards) {
@@ -322,7 +327,7 @@ describe("a recall sitting", () => {
   });
 
   it("saves I don't know as Missed, with the reminder on the first miss only", () => {
-    const card = item({ type: "prompt", points: ["Copies"] });
+    const card = item({ type: "prompt", points: ["Leftover cents"] });
     const first = dontKnowResult(card, new Date(NOW), false);
     expect(first.rating).toBe("again");
     expect(first.checked).toEqual({
@@ -372,8 +377,8 @@ describe("a recall sitting", () => {
       ...common,
       type: "pick-one",
       options: [
-        { text: "Copies cost time", correct: true, reason: "Each copies" },
-        { text: "Slices are free", reason: "No" },
+        { text: "Cents go missing", correct: true, reason: "Each one rounds" },
+        { text: "Rounding is free", reason: "No" },
       ],
     } as unknown as Card & { type: "pick-one" };
     const html = renderToStaticMarkup(
@@ -383,16 +388,16 @@ describe("a recall sitting", () => {
     expect(count(html, "border-success")).toBe(1);
     expect(html).not.toContain("border-danger");
     expect(html).not.toContain("Your pick");
-    expect(html).toContain("Copies cost time");
-    expect(html).not.toContain("Slices are free");
-    expect(html).toContain("Slices copy");
+    expect(html).toContain("Cents go missing");
+    expect(html).not.toContain("Rounding is free");
+    expect(html).toContain("Round down first");
   });
 
   it("shows the right order in green after I don't know", () => {
     const card = {
       ...common,
       type: "ordering",
-      steps: ["Hash", "Reduce", "Look"],
+      steps: ["Weigh", "Subtract", "Hand out"],
     } as unknown as Card & { type: "ordering" };
     const html = renderToStaticMarkup(
       <OrderingCard {...cardProps} item={item(card)} card={card} />,
@@ -401,9 +406,9 @@ describe("a recall sitting", () => {
     expect(html).not.toContain("Your order");
     expect(count(html, "border-success")).toBe(3);
     expect(html).not.toContain("border-danger");
-    expect(html.indexOf("Hash")).toBeLessThan(html.indexOf("Reduce"));
-    expect(html.indexOf("Reduce")).toBeLessThan(html.indexOf("Look"));
-    expect(html).toContain("Each slice copies.");
+    expect(html.indexOf("Weigh")).toBeLessThan(html.indexOf("Subtract"));
+    expect(html.indexOf("Subtract")).toBeLessThan(html.indexOf("Hand out"));
+    expect(html).toContain("Rounding up can add a cent.");
   });
 
   it("shows the right matches in green after I don't know", () => {
@@ -413,8 +418,8 @@ describe("a recall sitting", () => {
       matchHeading: "Cost",
       matchName: "a cost",
       pairs: [
-        { item: "Read index i", match: "O(1)" },
-        { item: "Search unsorted", match: "O(n)" },
+        { item: "Add to a total", match: "O(1)" },
+        { item: "Find the largest", match: "O(n)" },
       ],
     } as unknown as Card & { type: "matching" };
     const html = renderToStaticMarkup(
@@ -423,16 +428,16 @@ describe("a recall sitting", () => {
     expect(count(html, "border-success")).toBe(2);
     expect(html).not.toContain("border-danger");
     expect(html).not.toContain("It&#x27;s");
-    expect(html).toContain("Each slice copies.");
+    expect(html).toContain("Rounding up can add a cent.");
   });
 
   it("shows the key points, mix-up, and lesson after I don't know on a free answer", () => {
     const card = {
       ...common,
       type: "prompt",
-      points: ["Each slice copies its values"],
-      misconception: "A slice is free.",
-      lesson: { ...lesson, fix: "Pass the start and end." },
+      points: ["Each share loses a fraction"],
+      misconception: "Rounding cancels out.",
+      lesson: { ...lesson, fix: "Round every share down." },
     } as unknown as Card & { type: "prompt" };
     const html = renderToStaticMarkup(
       <PromptCard
@@ -452,9 +457,9 @@ describe("a recall sitting", () => {
     const order = [
       "Here&#x27;s the answer",
       "Key points",
-      "Each slice copies its values",
+      "Each share loses a fraction",
       "Common mix-up",
-      "Slices copy",
+      "Round down first",
       "You&#x27;ll get another go in 1 minute.",
       "Next time",
     ].map((text) => html.indexOf(text));
@@ -485,12 +490,12 @@ describe("a recall sitting", () => {
   it("shows only the explanation under a missed order or match", () => {
     const card = { ...common, type: "ordering" } as unknown as Card;
     const html = renderToStaticMarkup(<Explanation card={card} />);
-    expect(html).toContain("Each slice copies.");
-    expect(html).not.toContain("Slices copy");
+    expect(html).toContain("Rounding up can add a cent.");
+    expect(html).not.toContain("Round down first");
   });
 
   it("hides the shortcut hint unless there's a mouse or trackpad", () => {
-    const html = render([item({ type: "prompt", points: ["Copies"] })]);
+    const html = render([item({ type: "prompt", points: ["Leftover cents"] })]);
     expect(html).toContain(
       "hidden flex-wrap items-center gap-x-8 any-pointer-fine:flex",
     );
@@ -569,7 +574,7 @@ describe("a recall sitting", () => {
     }) as const;
   const review = {
     id: "r2",
-    card: item({ type: "prompt", points: ["Copies"] }).session,
+    card: item({ type: "prompt", points: ["Leftover cents"] }).session,
     rating: "good",
     answeredAt: new Date(NOW),
     durationMs: 1000,
@@ -607,7 +612,7 @@ describe("a recall sitting", () => {
   });
 
   it("shows no Undo line on the first card", () => {
-    const html = render([item({ type: "prompt", points: ["Copies"] })]);
+    const html = render([item({ type: "prompt", points: ["Leftover cents"] })]);
     expect(html).not.toContain("Last card saved as");
   });
 

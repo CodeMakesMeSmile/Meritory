@@ -27,14 +27,14 @@ const MINUTE = 60 * 1000;
 const NOW = new Date("2026-12-02T14:00:00Z");
 
 const CODING = {
-  trackId: "dsa",
-  chapterId: "arrays-and-hashing",
-  exerciseId: "price-pair",
+  trackId: "sample",
+  chapterId: "splitting-amounts",
+  exerciseId: "share-the-bill",
 };
 const DESIGN = {
-  trackId: "system-design",
-  chapterId: "case-studies",
-  exerciseId: "unified-data-api",
+  trackId: "sample",
+  chapterId: "splitting-amounts",
+  exerciseId: "group-trip-costs",
 };
 
 const DEBRIEF = { lookedUp: false, explained: true };
@@ -44,7 +44,7 @@ let content: ServedContent;
 
 beforeAll(async () => {
   content = await builtContent();
-}, 60000);
+});
 
 afterEach(async () => {
   await app?.close();
@@ -111,7 +111,7 @@ describe("practice routes refuse bad requests before the database", () => {
     },
     {
       method: "GET" as const,
-      url: "/v1/practice/sessions?trackId=dsa&exerciseId=price-pair",
+      url: "/v1/practice/sessions?trackId=sample&exerciseId=share-the-bill",
     },
     { method: "GET" as const, url: `/v1/practice/sessions/${id}` },
     { method: "GET" as const, url: "/v1/practice/transfer-checks" },
@@ -170,7 +170,7 @@ describe("practice routes refuse bad requests before the database", () => {
         { method: "GET" as const, url: `/v1/practice/sessions/${part}` },
         {
           method: "GET" as const,
-          url: `/v1/practice/sessions?trackId=${part}&exerciseId=price-pair`,
+          url: `/v1/practice/sessions?trackId=${part}&exerciseId=share-the-bill`,
         },
         {
           method: "POST" as const,
@@ -343,7 +343,7 @@ describe.skipIf(!url)("practice routes against Postgres", () => {
     ).toBe(404);
     const listed = await other(
       "GET",
-      "/v1/practice/sessions?trackId=dsa&exerciseId=price-pair",
+      "/v1/practice/sessions?trackId=sample&exerciseId=share-the-bill",
     );
     expect(listed.json()).toEqual({ open: [], finished: [] });
     expect((await anna("GET", base)).statusCode).toBe(200);
@@ -397,10 +397,10 @@ describe.skipIf(!url)("practice routes against Postgres", () => {
   });
 
   const SIBLING = {
-    trackId: "system-design",
-    chapterId: "case-studies",
-    exerciseId: "webhook-delivery-service",
-    title: "A webhook delivery service for many customers",
+    trackId: "sample",
+    chapterId: "splitting-amounts",
+    exerciseId: "shared-server-bill",
+    title: "Billing teams for the servers they share",
   };
 
   it("sets a transfer check 3 days out, on the learner's own day", async () => {
@@ -467,7 +467,7 @@ describe.skipIf(!url)("practice routes against Postgres", () => {
           id: expect.any(String),
           ...SIBLING,
           kind: "design",
-          forTitle: "A unified API over hundreds of data providers",
+          forTitle: "An app that splits a trip's costs",
           dueOn: "2026-12-05",
         },
       ],
@@ -481,10 +481,10 @@ describe.skipIf(!url)("practice routes against Postgres", () => {
     );
     expect(checking.json()).toMatchObject({
       checkFor: {
-        trackId: "system-design",
-        chapterId: "case-studies",
-        exerciseId: "unified-data-api",
-        title: "A unified API over hundreds of data providers",
+        trackId: "sample",
+        chapterId: "splitting-amounts",
+        exerciseId: "group-trip-costs",
+        title: "An app that splits a trip's costs",
       },
       nextCheck: null,
     });
@@ -500,7 +500,7 @@ describe.skipIf(!url)("practice routes against Postgres", () => {
     const chapters = content.chapters.map((chapter) => ({
       ...chapter,
       exercises: chapter.exercises?.map((exercise) =>
-        exercise.id === "unified-data-api"
+        exercise.id === "group-trip-costs"
           ? { ...exercise, sibling: "not-in-the-content" }
           : exercise,
       ),

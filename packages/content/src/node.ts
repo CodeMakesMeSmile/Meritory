@@ -1,5 +1,10 @@
 // Reading and checking content files, which needs Node
-export { type BuildResult, buildBundle, NOT_TRACKS } from "./build.ts";
+export {
+  type BuildResult,
+  buildBundle,
+  NOT_TRACKS,
+  SAMPLE_TRACK,
+} from "./build.ts";
 export {
   type LoadedChapter,
   loadTrackChapters,
