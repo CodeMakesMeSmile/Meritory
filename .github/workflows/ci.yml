@@ -116,7 +116,7 @@ jobs:
 
       # The new group applies to new sessions only, so sg starts one
       - name: Run answers inside Isolate
-        run: sg isolate -c "pnpm vitest run apps/runner/src/isolate.test.ts"
+        run: sg isolate -c "pnpm vitest run apps/runner/src/isolate.test.ts apps/runner/src/run.test.ts"
         env:
           ISOLATE_TESTS: "1"
           # vitest.config needs it under CI, and these tests never open it

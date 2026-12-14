@@ -12,7 +12,7 @@ import {
   type Language,
   runCode,
 } from "./run.ts";
-import { directSandbox } from "./sandbox.ts";
+import { directSandbox, isolateSandbox } from "./sandbox.ts";
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const SOLUTION: Record<Language, string> = {
@@ -60,6 +60,10 @@ beforeAll(async () => {
 
 const sandbox = directSandbox();
 
+/** Uses Isolate when it's set up, in a box isolate.test.ts doesn't use */
+const solutionSandbox =
+  process.env.ISOLATE_TESTS === "1" ? isolateSandbox(998) : sandbox;
+
 function request(
   exercise: BundleCodingExercise,
   language: Language,
@@ -82,7 +86,10 @@ describe.each(["typescript", "python"] as const)("%s harness", (language) => {
         continue;
       }
       const code = await readFile(join(solutions, SOLUTION[language]), "utf8");
-      const result = await runCode(request(exercise, language, code), sandbox);
+      const result = await runCode(
+        request(exercise, language, code),
+        solutionSandbox,
+      );
       const failed = result.tests.filter((t) => t.status !== "pass");
       expect({
         exercise: exercise.id,
