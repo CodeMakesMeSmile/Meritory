@@ -18,7 +18,10 @@ export async function loadRubrics(
   problems: Problem[],
 ): Promise<TrackRubrics> {
   const rubrics: TrackRubrics = new Map();
-  for (const file of await yamlFiles(path.join(trackDir, "rubrics"))) {
+  for (const file of await yamlFiles(
+    path.join(trackDir, "rubrics"),
+    problems,
+  )) {
     // File names can't repeat, so neither can the ids that must match them
     const name = path.basename(file, ".yaml");
     const found: Problem[] = [];

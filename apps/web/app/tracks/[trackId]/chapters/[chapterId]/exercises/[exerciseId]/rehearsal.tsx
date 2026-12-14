@@ -29,6 +29,7 @@ import {
   wordCount,
 } from "@/lib/practice";
 import {
+  draftPractice,
   listPractice,
   lockPractice,
   type PracticeOutcome,
@@ -58,6 +59,9 @@ import { Debrief, passRule } from "./debrief";
 import { ScoreCriteria } from "./score-criteria";
 
 const SHOWN_PAST = 5;
+
+/** How often a changed answer is sent while the clock runs */
+const DRAFT_EVERY_MS = 10_000;
 
 const DEADLINE_PASSED = "practice_deadline_passed";
 const FINISHED = "practice_finished";
@@ -197,6 +201,14 @@ export function Rehearsal({
   async function saveLock(locked: { sessionId: string; answer: string }) {
     if (lockSaved.current === locked.sessionId) return true;
     const saved = await lockPractice(locked.sessionId, locked.answer);
+    if (saved.ok && (saved.value.answer ?? "") !== locked.answer) {
+      // The lock came late, so the server kept the last draft it had in time
+      setNotice(
+        saved.value.answer
+          ? "The clock ran out before your last changes reached Meritory, so the answer saved is from a few seconds earlier. Your scores will still be saved."
+          : "The clock ran out before your answer reached Meritory, so it wasn't saved. Your scores will still be saved.",
+      );
+    }
     if (saved.ok || saved.code === FINISHED) {
       lockSaved.current = locked.sessionId;
       return true;
@@ -204,7 +216,7 @@ export function Rehearsal({
     if (saved.code === DEADLINE_PASSED) {
       lockSaved.current = locked.sessionId;
       setNotice(
-        "The clock ran out before your answer reached Meritory, so it wasn't saved. Your scores still will be.",
+        "The clock ran out before your answer reached Meritory, so it wasn't saved. Your scores will still be saved.",
       );
       return true;
     }
@@ -224,6 +236,34 @@ export function Rehearsal({
     const timer = window.setInterval(() => setNow(Date.now()), 500);
     return () => window.clearInterval(timer);
   }, [running]);
+
+  // Drafts reach the server while the clock runs, because a hidden tab's
+  // timers slow down and the lock can then arrive too late to count
+  const writing = useRef("");
+  writing.current = run?.answer ?? "";
+  const draftSent = useRef<string | null>(null);
+  useEffect(() => {
+    if (!running || !timedId) return;
+    const save = () => {
+      const answer = writing.current;
+      if (answer === draftSent.current) return;
+      draftSent.current = answer;
+      void draftPractice(timedId, answer).then((saved) => {
+        if (!saved.ok && draftSent.current === answer) draftSent.current = null;
+      });
+    };
+    const timer = window.setInterval(save, DRAFT_EVERY_MS);
+    const hidden = () => {
+      if (document.visibilityState === "hidden") save();
+    };
+    document.addEventListener("visibilitychange", hidden);
+    window.addEventListener("pagehide", save);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", hidden);
+      window.removeEventListener("pagehide", save);
+    };
+  }, [running, timedId]);
 
   useEffect(() => {
     if (!loaded || !run || run.lockedAt !== null) return;
@@ -270,14 +310,14 @@ export function Rehearsal({
       startedAt: Date.parse(session.startedAt),
       endsAt: Date.parse(session.endsAt ?? session.startedAt),
     });
+    // An open rehearsal comes back with the draft the server kept
+    const kept = { ...fresh, answer: session.answer ?? "" };
     const current = session.lockedAt
-      ? {
-          ...fresh,
-          answer: session.answer ?? "",
-          lockedAt: Date.parse(session.lockedAt),
-        }
-      : fresh;
+      ? { ...kept, lockedAt: Date.parse(session.lockedAt) }
+      : kept;
     if (session.lockedAt) lockSaved.current = session.id;
+    // The server already has this answer, so only a change is sent
+    draftSent.current = kept.answer;
     setRehearsals((s) => ({ ...s, current }));
     setAnnouncement(`Rehearsal started. ${minutesText(minutes)} left.`);
     focusSoon(answerRef);
@@ -337,7 +377,20 @@ export function Rehearsal({
               }
         }
         extra={{ activeSeconds: active.now() }}
+        activeNow={() => active.now()}
         chapterHref={chapterHref}
+        onEnded={(problem) => {
+          // It's finished on the server, so it leaves this page's open rehearsal
+          writeOpenDebrief(trackId, exerciseId, "rehearsal", null);
+          setDebriefRun(null);
+          setRehearsals((s) => ({ ...s, current: null }));
+          void loadPast(trackId, exerciseId).then((past) => {
+            if (past) setRehearsals((s) => ({ ...s, past }));
+          });
+          // The start view shows problems, not notices
+          setProblem(problem);
+          focusSoon(startRef);
+        }}
         onBack={() => {
           setDebriefRun(null);
           writeOpenDebrief(trackId, exerciseId, "rehearsal", null);

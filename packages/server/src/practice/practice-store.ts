@@ -10,6 +10,7 @@ import {
   isNotNull,
   isNull,
   lte,
+  max,
   sql,
 } from "drizzle-orm";
 import type { Database } from "../db/client.ts";
@@ -86,6 +87,21 @@ export type StoredPracticeSummary = Pick<
   "id" | "mode" | "startedAt" | "total" | "max" | "passed"
 > & { finishedAt: Date };
 
+/** A finished session, as evidence for its exercise's skills */
+export interface FinishedPractice {
+  chapterId: string;
+  exerciseId: string;
+  kind: PracticeKind;
+  mode: PracticeMode;
+  finishedAt: Date;
+  /** Null when the rubric changed during the session */
+  passed: boolean | null;
+  lookedUp: boolean | null;
+  /** Whether the last run passed every test, always false for design */
+  testsPassed: boolean;
+  transferCheck: boolean;
+}
+
 export interface NewRun {
   language: StoredRun["language"];
   status: RunStatus;
@@ -108,6 +124,8 @@ export interface FinishInput {
   explained?: boolean;
   activeSeconds?: number;
   firstPassSeconds?: number;
+  /** The runs the scores were worked out from, so a run saved since is noticed */
+  runs?: number;
 }
 
 export type StartResult =
@@ -121,6 +139,11 @@ export type RunResult =
   | Closed
   | { kind: "not_coding" }
   | { kind: "full" };
+
+export type DraftResult =
+  | { kind: "saved" | "locked" | "too_late" }
+  | Closed
+  | { kind: "not_rehearsal" };
 
 export type LockResult =
   | { kind: "locked" | "too_late"; session: StoredPracticeSession }
@@ -141,7 +164,7 @@ export type TimeResult = { kind: "saved"; activeSeconds: number } | Closed;
 export type FinishResult =
   | { kind: "finished"; session: StoredPracticeSession }
   | Closed
-  | { kind: "not_locked" };
+  | { kind: "not_locked" | "run_added" };
 
 export interface PracticeLimits {
   /** Saved runs in one session */
@@ -297,40 +320,54 @@ export function createPracticeStore(
     return row;
   }
 
+  /** Makes a session the exercise's open transfer check, once the check is due */
+  async function attachCheck(
+    writer: Reader,
+    input: Pick<NewPracticeSession, "userId" | "trackId" | "exerciseId">,
+    sessionId: string,
+    today: string,
+  ) {
+    await writer
+      .update(transferChecks)
+      .set({ checkSessionId: sessionId })
+      .where(
+        and(
+          eq(transferChecks.userId, input.userId),
+          eq(transferChecks.trackId, input.trackId),
+          eq(transferChecks.exerciseId, input.exerciseId),
+          isNull(transferChecks.doneAt),
+          isNull(transferChecks.checkSessionId),
+          lte(transferChecks.dueOn, today),
+        ),
+      );
+  }
+
   return {
     /**
      * Starts a session, or hands back the open one for this exercise and mode.
-     * A new session on or after a transfer check's day is that check.
+     * A session started or picked up again on or after a transfer check's day is that check.
      */
     async start(
       input: NewPracticeSession,
       today?: string,
     ): Promise<StartResult> {
       const open = await openSession(db, input);
-      if (open) return { kind: "resumed", session: await detailsOf(db, open) };
-      const [made] = await db
-        .insert(practiceSessions)
-        .values(input)
-        .onConflictDoNothing()
-        .returning();
-      if (made) {
-        if (today) {
-          await db
-            .update(transferChecks)
-            .set({ checkSessionId: made.id })
-            .where(
-              and(
-                eq(transferChecks.userId, input.userId),
-                eq(transferChecks.trackId, input.trackId),
-                eq(transferChecks.exerciseId, input.exerciseId),
-                isNull(transferChecks.doneAt),
-                isNull(transferChecks.checkSessionId),
-                lte(transferChecks.dueOn, today),
-              ),
-            );
-        }
-        return { kind: "started", session: await detailsOf(db, made) };
+      if (open) {
+        // Opened before the check's day and picked up on it, so it's the check
+        if (today) await attachCheck(db, input, open.id, today);
+        return { kind: "resumed", session: await detailsOf(db, open) };
       }
+      // Together, so a session can't be left without the check it should be
+      const made = await db.transaction(async (tx) => {
+        const [row] = await tx
+          .insert(practiceSessions)
+          .values(input)
+          .onConflictDoNothing()
+          .returning();
+        if (row && today) await attachCheck(tx, input, row.id, today);
+        return row;
+      });
+      if (made) return { kind: "started", session: await detailsOf(db, made) };
       // Another request opened one first, or the id is already taken
       const raced = await openSession(db, input);
       if (raced)
@@ -388,6 +425,69 @@ export function createPracticeStore(
       };
     },
 
+    /** Changes whenever a session in the track finishes, since a finished one can't change */
+    async finishedStamp(userId: string, trackId: string): Promise<string> {
+      const [row] = await db
+        .select({ rows: count(), latest: max(practiceSessions.finishedAt) })
+        .from(practiceSessions)
+        .where(
+          and(
+            eq(practiceSessions.userId, userId),
+            eq(practiceSessions.trackId, trackId),
+            isNotNull(practiceSessions.finishedAt),
+          ),
+        );
+      return `${row?.rows ?? 0}:${row?.latest?.getTime() ?? 0}`;
+    },
+
+    /** Every finished session in a track, newest first */
+    async finishedIn(
+      userId: string,
+      trackId: string,
+    ): Promise<FinishedPractice[]> {
+      const lastRun = db
+        .select({ status: practiceRuns.status })
+        .from(practiceRuns)
+        .where(eq(practiceRuns.sessionId, practiceSessions.id))
+        .orderBy(desc(practiceRuns.ranAt))
+        .limit(1)
+        .as("last_run");
+      const rows = await db
+        .select({
+          chapterId: practiceSessions.chapterId,
+          exerciseId: practiceSessions.exerciseId,
+          kind: practiceSessions.kind,
+          mode: practiceSessions.mode,
+          finishedAt: practiceSessions.finishedAt,
+          passed: practiceSessions.passed,
+          lookedUp: practiceSessions.lookedUp,
+          lastRun: lastRun.status,
+          checkId: transferChecks.id,
+        })
+        .from(practiceSessions)
+        .leftJoinLateral(lastRun, sql`true`)
+        .leftJoin(
+          transferChecks,
+          eq(transferChecks.checkSessionId, practiceSessions.id),
+        )
+        .where(
+          and(
+            eq(practiceSessions.userId, userId),
+            eq(practiceSessions.trackId, trackId),
+            isNotNull(practiceSessions.finishedAt),
+          ),
+        )
+        .orderBy(desc(practiceSessions.finishedAt));
+      return rows.map(({ lastRun, checkId, ...row }) => ({
+        ...row,
+        kind: row.kind as PracticeKind,
+        mode: row.mode as PracticeMode,
+        finishedAt: row.finishedAt as Date,
+        testsPassed: lastRun === "pass",
+        transferCheck: checkId !== null,
+      }));
+    },
+
     /** Saves a checked run with its code */
     async addRun(
       userId: string,
@@ -438,6 +538,7 @@ export function createPracticeStore(
           return { kind: "locked", session: await detailsOf(tx, session) };
         const late =
           now.getTime() > session.endsAt.getTime() + limits.deadlineGraceMs;
+        // A late lock keeps the last draft, which was saved inside the time
         const [row] = await tx
           .update(practiceSessions)
           .set(
@@ -448,9 +549,33 @@ export function createPracticeStore(
           .where(eq(practiceSessions.id, id))
           .returning();
         return {
-          kind: late ? "too_late" : "locked",
+          kind: late && session.answer === null ? "too_late" : "locked",
           session: await detailsOf(tx, row as SessionRow),
         };
+      });
+    },
+
+    /** Keeps a rehearsal answer as written so far, so a late lock still has it */
+    async saveDraft(
+      userId: string,
+      id: string,
+      answer: string,
+      now: Date,
+    ): Promise<DraftResult> {
+      return db.transaction(async (tx) => {
+        const session = await ownSessionForUpdate(tx, userId, id);
+        if (!session) return { kind: "not_found" };
+        if (session.finishedAt) return { kind: "already_finished" };
+        if (session.mode !== "rehearsal" || !session.endsAt)
+          return { kind: "not_rehearsal" };
+        if (session.lockedAt) return { kind: "locked" };
+        if (now.getTime() > session.endsAt.getTime() + limits.deadlineGraceMs)
+          return { kind: "too_late" };
+        await tx
+          .update(practiceSessions)
+          .set({ answer })
+          .where(eq(practiceSessions.id, id));
+        return { kind: "saved" };
       });
     },
 
@@ -557,6 +682,14 @@ export function createPracticeStore(
         if (session.finishedAt) return { kind: "already_finished" };
         if (session.mode === "rehearsal" && !session.lockedAt)
           return { kind: "not_locked" };
+        if (input.runs !== undefined) {
+          const [saved] = await tx
+            .select({ runs: count() })
+            .from(practiceRuns)
+            .where(eq(practiceRuns.sessionId, id));
+          // A run that saved after the scores were worked out would be the last run
+          if ((saved?.runs ?? 0) !== input.runs) return { kind: "run_added" };
+        }
         // The finish carries the time since the last save, so it tops up the parts
         const counted = await timeOf(tx, id);
         const active = Math.min(

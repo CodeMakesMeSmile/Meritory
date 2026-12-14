@@ -126,8 +126,8 @@ function back(type: string, value: unknown): unknown {
 
 function show(value: unknown): string {
   try {
-    const text = JSON.stringify(value);
-    if (text !== undefined) return text;
+    const text = JSON.stringify(value, named);
+    if (text !== undefined) return text.replace(MARKED, "$1");
   } catch {
     // Falls through to the plain name below
   }
@@ -138,10 +138,55 @@ function show(value: unknown): string {
   }
 }
 
+// JSON turns these into null, which would pass a case that expects null
+function exact(this: unknown, key: string, value: unknown): unknown {
+  const number = value instanceof Number ? value.valueOf() : value;
+  const empty =
+    value === undefined ||
+    typeof value === "function" ||
+    typeof value === "symbol";
+  // An invalid date, or anything else whose own JSON form is null
+  const madeNull =
+    value === null && (this as Record<string, unknown>)[key] !== null;
+  const lost =
+    (typeof number === "number" && !Number.isFinite(number)) ||
+    (empty && Array.isArray(this)) ||
+    madeNull;
+  if (lost) throw new TypeError("JSON can't carry this value");
+  return value;
+}
+
+// Shown by name, where JSON would print null
+function named(this: unknown, key: string, value: unknown): unknown {
+  const number = value instanceof Number ? value.valueOf() : value;
+  if (typeof number === "number" && !Number.isFinite(number)) {
+    return `${MARK}${number}${MARK}`;
+  }
+  const original = (this as Record<string, unknown>)[key];
+  if (value === null && original !== null) {
+    const name = original instanceof Date ? "Invalid Date" : typeof original;
+    return `${MARK}${name}${MARK}`;
+  }
+  const empty =
+    value === undefined ||
+    typeof value === "function" ||
+    typeof value === "symbol";
+  return empty && Array.isArray(this)
+    ? `${MARK}${value === undefined ? "undefined" : typeof value}${MARK}`
+    : value;
+}
+
+// Wraps a name, so its quotes can come off after JSON adds them
+const MARK = "\u0000";
+const MARKED =
+  /"\\u0000(NaN|-?Infinity|Invalid Date|undefined|function|symbol|object)\\u0000"/g;
+
 /** Adds what came back, or how it looks when JSON can't carry it */
 function carry(line: Line, value: unknown): Line {
   try {
-    if (JSON.stringify(value) !== undefined) return { ...line, actual: value };
+    if (JSON.stringify(value, exact) !== undefined) {
+      return { ...line, actual: value };
+    }
   } catch {
     // Falls through to how it looks
   }
@@ -306,3 +351,5 @@ for (const test of cases) {
     : await runFunction(target as Callable, signature, test);
   record({ name: test.name, ...result });
 }
+// A timer left running in the solution would hold the box until the time limit
+process.exit(0);

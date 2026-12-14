@@ -4,7 +4,7 @@ import {
   PROVIDER_LABELS,
   type Provider,
 } from "@meritory/contracts/sign-in-messages";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { authClient } from "@/lib/auth-client";
 
 function GitHubLogo() {
@@ -70,6 +70,15 @@ export function ProviderButtons({
   disabled = false,
 }: ProviderButtonsProps) {
   const [opening, setOpening] = useState<Provider | null>(null);
+
+  // Back from the provider can restore this page as it was left, buttons off
+  useEffect(() => {
+    const restored = (event: PageTransitionEvent) => {
+      if (event.persisted) setOpening(null);
+    };
+    window.addEventListener("pageshow", restored);
+    return () => window.removeEventListener("pageshow", restored);
+  }, []);
 
   async function open(provider: Provider) {
     if (opening) return;

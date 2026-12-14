@@ -18,6 +18,8 @@ export type MarkdownProblem = { line: number | null; message: string };
 /** Finds raw HTML and unsafe links in CommonMark text */
 export function markdownProblems(text: string): MarkdownProblem[] {
   const problems: MarkdownProblem[] = [];
+  // Raw HTML and every kind of link need one of these, and parsing is slow
+  if (!/[<[]/.test(text)) return problems;
   const visit = (node: MarkdownNode) => {
     const line = node.position?.start.line ?? null;
     if (node.type === "html") {

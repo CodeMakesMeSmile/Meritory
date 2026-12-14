@@ -122,6 +122,11 @@ describe("practice routes refuse bad requests before the database", () => {
     },
     {
       method: "POST" as const,
+      url: `/v1/practice/sessions/${id}/draft`,
+      payload: { answer: "x" },
+    },
+    {
+      method: "POST" as const,
       url: `/v1/practice/sessions/${id}/finish`,
       payload: { scores: {}, ...DEBRIEF },
     },
@@ -594,6 +599,48 @@ describe.skipIf(!url)("practice routes against Postgres", () => {
     });
     expect(late.statusCode).toBe(409);
     expect(late.json().code).toBe("practice_deadline_passed");
+  });
+
+  it("keeps the last draft when the lock comes after the grace", async () => {
+    const { anna, other } = await twoLearners();
+    const id = (
+      await anna(
+        "POST",
+        "/v1/practice/sessions",
+        startBody({ ...DESIGN, mode: "rehearsal", minutes: 5 }),
+      )
+    ).json().id;
+    const base = `/v1/practice/sessions/${id}`;
+    expect(
+      (await other("POST", `${base}/draft`, { answer: "x" })).statusCode,
+    ).toBe(404);
+    clock = new Date(NOW.getTime() + 4 * MINUTE);
+    const draft = await anna("POST", `${base}/draft`, { answer: "So far" });
+    expect(draft.statusCode).toBe(204);
+    clock = new Date(NOW.getTime() + 5 * MINUTE + DEADLINE_GRACE_MS + 1000);
+    const tooLate = await anna("POST", `${base}/draft`, { answer: "More" });
+    expect(tooLate.statusCode).toBe(409);
+    const late = await anna("POST", `${base}/lock`, { answer: "More" });
+    expect(late.statusCode).toBe(200);
+    expect(late.json()).toMatchObject({ answer: "So far" });
+    // The answer can't change once it's locked
+    const after = await anna("POST", `${base}/draft`, { answer: "Changed" });
+    expect(after.statusCode).toBe(409);
+    expect((await anna("GET", base)).json()).toMatchObject({
+      answer: "So far",
+    });
+  });
+
+  it("keeps drafts for rehearsals only", async () => {
+    const { anna } = await twoLearners();
+    const id = (
+      await anna("POST", "/v1/practice/sessions", startBody(DESIGN))
+    ).json().id;
+    const res = await anna("POST", `/v1/practice/sessions/${id}/draft`, {
+      answer: "x",
+    });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().code).toBe("practice_not_rehearsal");
   });
 
   it("checks scores against the rubric the session started on", async () => {

@@ -101,6 +101,15 @@ describe("loadTrackChapters", () => {
     });
   });
 
+  it("still checks the track file and rubrics of a track with no chapters", async () => {
+    await write("track.yaml", TRACK.replace("id: dsa", "id: other"));
+    await write("rubrics/design-review.yml", "id: design-review");
+    expect(await problemLines()).toEqual([
+      "track.yaml:1 id other must match its folder name, dsa",
+      "rubrics/design-review.yml must end in .yaml, or it isn't read",
+    ]);
+  });
+
   it("reports a missing track file", async () => {
     await writeChapter("arrays", 1);
     expect(await problemLines()).toEqual([
@@ -216,6 +225,23 @@ describe("loadTrackChapters", () => {
     expect(await problemLines()).toEqual([
       "chapters/arrays/chapter.yaml:7 prerequisites go in a circle: arrays -> hashing -> arrays",
     ]);
+  });
+
+  it("checks a long chain of prerequisites quickly", async () => {
+    await write("track.yaml", TRACK);
+    const id = (n: number) => `chapter-${String(n).padStart(2, "0")}`;
+    for (let n = 1; n <= 40; n++) {
+      const before = [n - 1, n - 2].filter((m) => m >= 1);
+      const list = before.map((m) => `  - ${id(m)}\n`).join("");
+      await writeChapter(id(n), n, list ? `prerequisites:\n${list}` : "");
+    }
+    expect(await problemLines()).toEqual([]);
+  });
+
+  it("reads a file saved with a byte order mark", async () => {
+    await write("track.yaml", `\uFEFF${TRACK}`);
+    await writeChapter("arrays", 1);
+    expect(await problemLines()).toEqual([]);
   });
 
   it("reports a missing chapter file and explanation", async () => {

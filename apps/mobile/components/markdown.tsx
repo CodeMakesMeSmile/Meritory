@@ -1,7 +1,7 @@
 import { parseMarkdown } from "@meritory/content/markdown";
 import { textStyles } from "@meritory/design-tokens";
 import * as Linking from "expo-linking";
-import type { ReactNode } from "react";
+import { type ReactNode, useMemo } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import {
   isInline,
@@ -302,7 +302,7 @@ export function Markdown({
   renderText,
 }: MarkdownProps) {
   const theme = useTheme();
-  const root = parseMarkdown(text) as MarkdownNode;
+  const root = useMemo(() => parseMarkdown(text) as MarkdownNode, [text]);
   return (
     <View style={styles.blocks}>
       {renderBlocks(root.children ?? [], {

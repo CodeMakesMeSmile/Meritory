@@ -103,7 +103,13 @@ function Done({
       }
       setLine(doneLine(saved, now, new Date(result.data.dayEndsAt)));
       const newWaiting = result.data.chapters.some((c) => c.new > 0);
-      setTomorrow(tomorrowLine(result.data.dueTomorrow, newWaiting));
+      setTomorrow(
+        tomorrowLine(
+          result.data.dueTomorrow,
+          newWaiting,
+          result.data.newCardsPerDay,
+        ),
+      );
     });
   }, [saved]);
 

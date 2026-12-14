@@ -21,6 +21,7 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -122,7 +123,13 @@ function Done({
       }
       setLine(doneLine(saved, now, new Date(result.data.dayEndsAt)));
       const newWaiting = result.data.chapters.some((c) => c.new > 0);
-      setTomorrow(tomorrowLine(result.data.dueTomorrow, newWaiting));
+      setTomorrow(
+        tomorrowLine(
+          result.data.dueTomorrow,
+          newWaiting,
+          result.data.newCardsPerDay,
+        ),
+      );
     });
   }, [saved]);
 
@@ -158,7 +165,8 @@ function Done({
 /** One sitting of due cards, from the first card to the done screen */
 export function Sitting({ items, now }: { items: SittingCard[]; now: string }) {
   const router = useRouter();
-  const loadedAt = new Date(now);
+  // The same object each render, so the rating shortcuts aren't set up again
+  const loadedAt = useMemo(() => new Date(now), [now]);
   const [index, setIndex] = useState(0);
   const [checked, setChecked] = useState<Checked | null>(null);
   const [saving, setSaving] = useState<Saving>({ state: "idle" });

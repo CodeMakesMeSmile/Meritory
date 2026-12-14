@@ -31,7 +31,7 @@ export async function loadTrackFacts(
 ): Promise<TrackFacts> {
   const problems: Problem[] = [];
   const facts: LoadedFact[] = [];
-  const factFiles = await yamlFiles(path.join(trackDir, "facts"));
+  const factFiles = await yamlFiles(path.join(trackDir, "facts"), problems);
 
   const categoriesFile = path.join(trackDir, "categories.yaml");
   const categoriesText = await readText(categoriesFile);

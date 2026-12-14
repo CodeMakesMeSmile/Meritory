@@ -49,4 +49,13 @@ export {
   settledReviewsPerDay,
   targetFraction,
 } from "./settings.ts";
+export {
+  type CardAnswer,
+  type CardHistory,
+  cardHistories,
+  type SkillEvidence,
+  type SkillLevel,
+  type SkillStanding,
+  skillStanding,
+} from "./skills.ts";
 export { weekStart } from "./week.ts";

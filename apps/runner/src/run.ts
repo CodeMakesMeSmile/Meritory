@@ -58,6 +58,18 @@ const FILES: Record<Language, { solution: string; harness: string }> = {
   python: { solution: "solution.py", harness: "harness.py" },
 };
 
+// Node removes types without building, so syntax that needs a build can't run
+const NEEDS_A_BUILD = "is not supported in strip-only mode";
+const TYPESCRIPT_HINT =
+  "The runner takes TypeScript whose types can simply be removed, so enums, namespaces, and constructor parameters marked private or public don't run. Declare the field in the class and set it in the constructor.";
+
+/** Adds what to do when the error is about syntax Node can't run as it is */
+export function withTypeScriptHint(message: string): string {
+  return message.includes(NEEDS_A_BUILD)
+    ? `${message}. ${TYPESCRIPT_HINT}`
+    : message;
+}
+
 const HARNESS_DIR = new URL("./harness/", import.meta.url);
 
 function cap(text: string): string {
@@ -142,7 +154,9 @@ export function collectResults(
       return {
         version: 3,
         status: "error",
-        message: cap(String(line.message ?? "The code didn't load.")),
+        message: cap(
+          withTypeScriptHint(String(line.message ?? "The code didn't load.")),
+        ),
         tests: [],
       };
     }

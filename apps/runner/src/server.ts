@@ -177,11 +177,20 @@ export function createRunnerServer(options: RunnerOptions): Server {
       return;
     }
     const slot = await taking;
+    // The caller gave up while this waited in line, so nobody would read the result
+    if (req.socket.destroyed) {
+      pool.give(slot);
+      return;
+    }
+    const run = options.run(request, slot);
     try {
-      send(res, 200, await within(options.run(request, slot), deadline));
+      send(res, 200, await within(run, deadline));
     } catch (error) {
       console.error(error);
       send(res, 500, { code: "runner_failed" });
+      // A run past its deadline may still hold the box, so the next run waits
+      // for it to end, but only for one more deadline
+      await within(run, deadline).catch(() => {});
     } finally {
       pool.give(slot);
     }

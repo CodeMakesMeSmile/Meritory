@@ -1,5 +1,6 @@
 import { access, appendFile } from "node:fs/promises";
 import path from "node:path";
+import { NOT_TRACKS } from "./build.ts";
 import { formatProblem, type LoadedFact, loadTrackFacts } from "./load.ts";
 import {
   DUE_SOON_DAYS,
@@ -179,15 +180,21 @@ export type RecheckOptions = {
   err?: (text: string) => void;
 };
 
-/** Every folder that holds a track file */
+const exists = (file: string) =>
+  access(file).then(
+    () => true,
+    () => false,
+  );
+
+/** Every folder that holds a track file, or facts alone */
 async function trackFolders(contentDir: string): Promise<string[]> {
   const tracks: string[] = [];
   for (const name of await subfolders(contentDir)) {
+    if (NOT_TRACKS.has(name)) continue;
     const dir = path.join(contentDir, name);
-    const found = await access(path.join(dir, "track.yaml")).then(
-      () => true,
-      () => false,
-    );
+    const found =
+      (await exists(path.join(dir, "track.yaml"))) ||
+      (await exists(path.join(dir, "categories.yaml")));
     if (found) tracks.push(dir);
   }
   return tracks;

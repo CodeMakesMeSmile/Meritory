@@ -45,9 +45,6 @@ export async function loadTrackChapters(
   const chapters: LoadedChapter[] = [];
   const chaptersDir = path.join(trackDir, "chapters");
   const folders = await subfolders(chaptersDir);
-  if (folders.length === 0) {
-    return { track: undefined, chapters, rubrics: [], problems };
-  }
 
   const trackFile = path.join(trackDir, "track.yaml");
   const trackRead = await readYamlFile<TrackFile>(
@@ -55,7 +52,7 @@ export async function loadTrackChapters(
     trackFile,
     problems,
   );
-  if (!trackRead) {
+  if (!trackRead && folders.length > 0) {
     problems.push({
       file: trackFile,
       line: null,
@@ -72,6 +69,10 @@ export async function loadTrackChapters(
   }
 
   const rubrics = await loadRubrics(trackDir, problems);
+  // Its track file and rubrics are still checked, but it's left out of the bundle
+  if (folders.length === 0) {
+    return { track: undefined, chapters, rubrics: [], problems };
+  }
   const lines = new Map<string, (pointer: string) => number | null>();
   const cardChapter = new Map<string, string>();
   const ids: TrackIds = { exercises: new Map(), cases: new Map() };
@@ -229,6 +230,8 @@ function findLoop(
   start: string,
   byId: Map<string, LoadedChapter>,
 ): string[] | undefined {
+  // Each chapter is walked once, or a long chain of prerequisites takes minutes
+  const walked = new Set<string>();
   const walk = (id: string, trail: string[]): string[] | undefined => {
     for (const next of byId.get(id)?.prerequisites ?? []) {
       // A chapter listing itself is reported on its own
@@ -236,7 +239,8 @@ function findLoop(
         if (trail.length > 1) return trail;
         continue;
       }
-      if (trail.includes(next) || !byId.has(next)) continue;
+      if (walked.has(next) || !byId.has(next)) continue;
+      walked.add(next);
       const loop = walk(next, [...trail, next]);
       if (loop) return loop;
     }

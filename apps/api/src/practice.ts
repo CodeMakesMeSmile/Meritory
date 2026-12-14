@@ -42,6 +42,8 @@ export const PRACTICE_LIMITS = {
   starts: 20,
   reads: 60,
   changes: 20,
+  // Sent every few seconds while a rehearsal answer changes
+  drafts: 30,
   // Saved each time the page hides, which can be often
   times: 60,
 } as const;
@@ -379,12 +381,54 @@ export async function registerPracticeRoutes(
           return refuse(reply, 409, {
             code: PRACTICE_ERRORS.deadlinePassed,
             message:
-              "The clock ran out before your answer reached us, so it wasn't saved.",
+              "The clock ran out before your answer reached us, and no earlier draft was saved.",
           });
         case "not_rehearsal":
           return refuse(reply, 409, {
             code: PRACTICE_ERRORS.notRehearsal,
             message: "Only a rehearsal locks its answer.",
+          });
+        case "already_finished":
+          return refuse(reply, 409, FINISHED);
+        default:
+          return refuse(reply, 404, NOT_FOUND);
+      }
+    },
+  );
+
+  scope.post<{ Params: PracticeParams; Body: LockPracticeBody }>(
+    "/practice/sessions/:id/draft",
+    {
+      bodyLimit: ANSWER_BODY_LIMIT,
+      schema: {
+        summary: "Keep a rehearsal answer as written so far",
+        tags: ["practice"],
+        params: PracticeParams,
+        body: LockPracticeBody,
+      },
+      config: perMinute(PRACTICE_LIMITS.drafts, "practice-drafts"),
+    },
+    async (request, reply) => {
+      const { user } = request.current as CurrentSession;
+      const result = await deps.store.saveDraft(
+        user.id,
+        request.params.id,
+        request.body.answer,
+        deps.now(),
+      );
+      switch (result.kind) {
+        case "saved":
+          return reply.code(204).send();
+        case "locked":
+        case "too_late":
+          return refuse(reply, 409, {
+            code: PRACTICE_ERRORS.deadlinePassed,
+            message: "The clock ran out, so the answer can't change.",
+          });
+        case "not_rehearsal":
+          return refuse(reply, 409, {
+            code: PRACTICE_ERRORS.notRehearsal,
+            message: "Only a rehearsal keeps a draft.",
           });
         case "already_finished":
           return refuse(reply, 409, FINISHED);
@@ -540,11 +584,16 @@ export async function registerPracticeRoutes(
       const finished = await deps.store.finish(
         user.id,
         session.id,
-        { ...body, ...result },
+        { ...body, ...result, runs: session.runs.length },
         deps.now(),
         next,
       );
       switch (finished.kind) {
+        case "run_added":
+          return refuse(reply, 409, {
+            code: PRACTICE_ERRORS.runAdded,
+            message: "A test run just finished. Save your Debrief again.",
+          });
         case "finished":
           return described(deps, user.id, finished.session);
         case "not_locked":

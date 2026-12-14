@@ -19,6 +19,7 @@ import { registerContentRoutes, type ServedContent } from "./content.ts";
 import { registerHoursRoutes } from "./hours.ts";
 import { registerPracticeRoutes } from "./practice.ts";
 import { registerRecallRoutes } from "./recall.ts";
+import { registerSkillsRoutes } from "./skills.ts";
 
 export interface CurrentSession {
   user: SignedInUser;
@@ -172,6 +173,15 @@ export async function registerSignedInRoutes(
       registerHoursRoutes(hours, {
         practice: deps.practice,
         recall: deps.recall,
+        now: deps.now ?? (() => new Date()),
+      }),
+    );
+
+    await scope.register((skills) =>
+      registerSkillsRoutes(skills, {
+        practice: deps.practice,
+        recall: deps.recall,
+        chapters: deps.content.chapters,
         now: deps.now ?? (() => new Date()),
       }),
     );

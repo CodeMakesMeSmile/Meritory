@@ -34,12 +34,27 @@ export function parseContent(text: string): ContentResponse | null {
   }
 }
 
+// The parsed copy, so each screen doesn't read and parse the whole file again
+const parsed = new WeakMap<ContentStore, ContentResponse>();
+// Counts clears, so a read that began before one can't put the old copy back
+let cleared = 0;
+
+/** Call when the store is cleared, so the old copy isn't served from memory */
+export function forgetParsedCopy(store: ContentStore) {
+  cleared += 1;
+  parsed.delete(store);
+}
+
 async function kept(store: ContentStore): Promise<ContentResponse | null> {
+  const remembered = parsed.get(store);
+  if (remembered) return remembered;
+  const began = cleared;
   const text = await store.read().catch(() => null);
   if (text === null) return null;
   const content = parseContent(text);
   // A copy that can't be read is thrown away, so the next fetch replaces it
   if (!content) await store.clear().catch(() => {});
+  else if (began === cleared) parsed.set(store, content);
   return content;
 }
 
@@ -52,6 +67,8 @@ export async function loadContent(
   request: ContentRequest,
 ): Promise<ContentResult> {
   const copy = await kept(request.store);
+  // Counted from here, since throwing away an unreadable copy is a clear too
+  const began = cleared;
   const fallBack = (): ContentResult =>
     copy ? { ok: true, content: copy } : { ok: false, reason: "failed" };
   let res: Response;
@@ -71,7 +88,15 @@ export async function loadContent(
   const text = await res.text().catch(() => null);
   const content = text === null ? null : parseContent(text);
   if (text === null || !content) return fallBack();
+  // Signed out while this loaded, so the copy isn't kept for the next account
+  if (began !== cleared) return { ok: true, content };
   // A failed save only costs another download next time
   await request.store.write(text).catch(() => {});
+  // Signed out while it saved, so what was just written goes too
+  if (began !== cleared) {
+    await request.store.clear().catch(() => {});
+    return { ok: true, content };
+  }
+  parsed.set(request.store, content);
   return { ok: true, content };
 }

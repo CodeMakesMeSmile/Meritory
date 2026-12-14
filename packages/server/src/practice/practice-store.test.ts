@@ -505,6 +505,62 @@ describe.skipIf(!url)("practice store against Postgres", () => {
     );
   });
 
+  it("makes a session opened early and picked up on the day the check", async () => {
+    const userId = await users.create();
+    const first = coding(userId);
+    await store.start(first);
+    await store.finish(
+      userId,
+      first.id,
+      finish,
+      later(MINUTE),
+      check("pairs-with-gap", "2026-12-05"),
+    );
+    const early = coding(userId, { exerciseId: "pairs-with-gap" });
+    const opened = await store.start(early, "2026-12-04");
+    expect(opened.kind !== "id_reused" && opened.session.checkFor).toBeNull();
+    const again = await store.start(
+      coding(userId, { exerciseId: "pairs-with-gap" }),
+      "2026-12-05",
+    );
+    expect(again).toMatchObject({
+      kind: "resumed",
+      session: { id: early.id, checkFor: "price-pair" },
+    });
+    await store.finish(userId, early.id, finish, later(2 * MINUTE));
+    expect(await store.openCheck(userId, "dsa", "pairs-with-gap")).toBeNull();
+  });
+
+  it("keeps a rehearsal draft for a lock that comes after the grace", async () => {
+    const userId = await users.create();
+    const other = await users.create();
+    const input = rehearsal(userId);
+    await store.start(input);
+    const draft = (answer: string, at: Date, who = userId) =>
+      store.saveDraft(who, input.id, answer, at);
+    expect((await draft("x", later(MINUTE), other)).kind).toBe("not_found");
+    expect((await draft("So far", later(44 * MINUTE))).kind).toBe("saved");
+    expect((await draft("Late", later(45 * MINUTE + 31_000))).kind).toBe(
+      "too_late",
+    );
+    const late = await store.lock(
+      userId,
+      input.id,
+      "Late",
+      later(45 * MINUTE + 31_000),
+    );
+    expect(late).toMatchObject({
+      kind: "locked",
+      session: { answer: "So far", lockedAt: later(45 * MINUTE) },
+    });
+    expect((await draft("Changed", later(46 * MINUTE))).kind).toBe("locked");
+    const practice = coding(userId);
+    await store.start(practice);
+    expect(
+      (await store.saveDraft(userId, practice.id, "x", later(MINUTE))).kind,
+    ).toBe("not_rehearsal");
+  });
+
   it("lists checks once they're due, for the owner only", async () => {
     const userId = await users.create();
     const other = await users.create();
@@ -529,6 +585,114 @@ describe.skipIf(!url)("practice store against Postgres", () => {
     expect(await store.dueChecks(userId, "2026-12-20")).toHaveLength(1);
     expect(await store.dueChecks(other, "2026-12-20")).toEqual([]);
     expect(await store.openCheck(other, "dsa", "pairs-with-gap")).toBeNull();
+  });
+
+  it("lists a track's finished sessions with their last run and check", async () => {
+    const userId = await users.create();
+    const other = await users.create();
+    const pass = run({
+      status: "pass",
+      tests: [{ name: "finds the pair", status: "pass" }],
+    });
+    const first = coding(userId);
+    await store.start(first);
+    await store.addRun(userId, first.id, pass);
+    await store.addRun(userId, first.id, run({ ranAt: later(2 * MINUTE) }));
+    await store.finish(
+      userId,
+      first.id,
+      { ...finish, passed: true, lookedUp: false },
+      later(3 * MINUTE),
+      check("pairs-with-gap", "2026-12-05"),
+    );
+    const second = coding(userId, { exerciseId: "pairs-with-gap" });
+    await store.start(second, "2026-12-05");
+    await store.addRun(userId, second.id, run());
+    await store.addRun(userId, second.id, {
+      ...pass,
+      ranAt: later(5 * MINUTE),
+    });
+    await store.finish(userId, second.id, finish, later(6 * MINUTE));
+    // An open session, another track, and another learner stay out
+    await store.start(coding(userId));
+    const elsewhere = coding(userId, { trackId: "system-design" });
+    await store.start(elsewhere);
+    await store.finish(userId, elsewhere.id, finish, later(MINUTE));
+    const theirs = coding(other);
+    await store.start(theirs);
+    await store.finish(other, theirs.id, finish, later(MINUTE));
+
+    expect(await store.finishedIn(userId, "dsa")).toEqual([
+      {
+        chapterId: "arrays-and-hashing",
+        exerciseId: "pairs-with-gap",
+        kind: "coding",
+        mode: "practice",
+        finishedAt: later(6 * MINUTE),
+        passed: false,
+        lookedUp: null,
+        testsPassed: true,
+        transferCheck: true,
+      },
+      {
+        chapterId: "arrays-and-hashing",
+        exerciseId: "price-pair",
+        kind: "coding",
+        mode: "practice",
+        finishedAt: later(3 * MINUTE),
+        passed: true,
+        lookedUp: false,
+        // Only the last run counts
+        testsPassed: false,
+        transferCheck: false,
+      },
+    ]);
+    for (const attack of SQL_ATTACKS) {
+      expect(await store.finishedIn(userId, attack)).toEqual([]);
+    }
+  });
+
+  it("refuses a finish worked out before the last run saved", async () => {
+    const userId = await users.create();
+    const input = coding(userId);
+    await store.start(input);
+    await store.addRun(userId, input.id, run());
+    const stale = await store.finish(
+      userId,
+      input.id,
+      { ...finish, runs: 0 },
+      later(MINUTE),
+    );
+    expect(stale.kind).toBe("run_added");
+    const fresh = await store.finish(
+      userId,
+      input.id,
+      { ...finish, runs: 1 },
+      later(MINUTE),
+    );
+    expect(fresh.kind).toBe("finished");
+  });
+
+  it("lets an account with a finished check be removed", async () => {
+    const userId = await users.create();
+    const first = coding(userId);
+    await store.start(first);
+    await store.finish(
+      userId,
+      first.id,
+      finish,
+      later(MINUTE),
+      check("pairs-with-gap", "2026-12-05"),
+    );
+    const checking = coding(userId, { exerciseId: "pairs-with-gap" });
+    await store.start(checking, "2026-12-05");
+    await store.finish(userId, checking.id, finish, later(2 * MINUTE));
+    await users.removeAll();
+    const rows = await db
+      .select()
+      .from(practiceSessions)
+      .where(eq(practiceSessions.userId, userId));
+    expect(rows).toEqual([]);
   });
 
   it("goes with the account", async () => {

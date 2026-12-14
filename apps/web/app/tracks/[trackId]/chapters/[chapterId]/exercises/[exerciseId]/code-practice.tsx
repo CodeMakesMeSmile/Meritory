@@ -154,7 +154,8 @@ export function CodePractice({
       }
       session.current = resumed.id;
       active.attach(resumed.id);
-      setLastRun({ ...last, ranAt: new Date(last.ranAt) });
+      // A run made while this loaded is newer
+      setLastRun((now) => now ?? { ...last, ranAt: new Date(last.ranAt) });
       if (open?.sessionId === resumed.id) {
         setAnswers(open.answers);
         setScores(open.scores);
@@ -290,6 +291,8 @@ export function CodePractice({
         outcome.code === CODE_RUN_ERRORS.noSession
       ) {
         session.current = null;
+        // Its run can't be debriefed any more
+        setLastRun(null);
       }
       setProblem(runProblem(outcome));
     }
@@ -364,8 +367,16 @@ export function CodePractice({
           activeSeconds: used,
           ...(firstPass === null ? {} : { firstPassSeconds: firstPass }),
         }}
+        activeNow={() => active.now()}
         chapterHref={chapterHref}
         onBack={closeDebrief}
+        onEnded={(problem) => {
+          // The next run starts a new session
+          session.current = null;
+          setLastRun(null);
+          closeDebrief();
+          setProblem(`${problem} Run the tests again to start a new session.`);
+        }}
         onSaved={() => {
           writeOpenDebrief(trackId, exerciseId, "practice", null);
           active.reset();

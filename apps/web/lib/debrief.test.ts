@@ -136,7 +136,19 @@ describe("saveDebrief", () => {
       json(409, { code: "practice_finished" }),
       json(200, { ...session, cause: "froze" }),
     );
-    expect(await saveDebrief(ID, body)).toMatchObject({ saved: false });
+    expect(await saveDebrief(ID, body)).toMatchObject({
+      saved: false,
+      ended: true,
+      problem: expect.stringContaining("already finished"),
+    });
+  });
+
+  it("asks for another save when a test run finished first", async () => {
+    answer(json(409, { code: "practice_run_added" }));
+    expect(await saveDebrief(ID, body)).toEqual({
+      saved: false,
+      problem: "A test run just finished. Save your Debrief again.",
+    });
   });
 });
 

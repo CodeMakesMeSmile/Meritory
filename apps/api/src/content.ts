@@ -30,6 +30,13 @@ export interface ServedExercise {
   };
 }
 
+/** A skill with the cards and exercises its level comes from */
+export interface ServedSkill {
+  id: string;
+  cards: string[];
+  exercises: string[];
+}
+
 /** A chapter's cards, which recall needs to start and check reviews */
 export interface ServedChapter {
   trackId: string;
@@ -37,6 +44,7 @@ export interface ServedChapter {
   cards: { id: string; version: number }[];
   coding?: ServedCoding[];
   exercises?: ServedExercise[];
+  skills?: ServedSkill[];
 }
 
 /** The built bundle, kept as the exact text that's sent */
@@ -68,6 +76,15 @@ export function indexContent(bundle: Pick<Bundle, "tracks">): ServedChapter[] {
             ]
           : [],
       ),
+      skills: chapter.skills.map(({ id }) => ({
+        id,
+        cards: chapter.cards
+          .filter((card) => card.skill === id)
+          .map((card) => card.id),
+        exercises: chapter.exercises
+          .filter((exercise) => exercise.skills.includes(id))
+          .map((exercise) => exercise.id),
+      })),
       exercises: chapter.exercises.flatMap((exercise) => {
         const rubric = track.rubrics.find((r) => r.id === exercise.rubric);
         if (!rubric) return [];

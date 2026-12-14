@@ -172,16 +172,31 @@ export async function readYamlFile<T>(
 
 export async function readText(file: string): Promise<string | undefined> {
   try {
-    return await readFile(file, "utf8");
+    const text = await readFile(file, "utf8");
+    // Some Windows tools save a byte order mark, which isn't part of the text
+    return text.startsWith("\uFEFF") ? text.slice(1) : text;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
     throw error;
   }
 }
 
-export async function yamlFiles(dir: string): Promise<string[]> {
+/** The folder's YAML files, reporting any whose ending would leave it unread */
+export async function yamlFiles(
+  dir: string,
+  problems?: Problem[],
+): Promise<string[]> {
   try {
     const names = await readdir(dir);
+    for (const name of names) {
+      if (/\.ya?ml$/i.test(name) && !name.endsWith(".yaml")) {
+        problems?.push({
+          file: path.join(dir, name),
+          line: null,
+          message: "must end in .yaml, or it isn't read",
+        });
+      }
+    }
     return names
       .filter((name) => name.endsWith(".yaml"))
       .sort()

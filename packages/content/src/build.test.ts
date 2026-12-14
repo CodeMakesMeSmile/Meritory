@@ -338,6 +338,18 @@ describe("content bundle", () => {
     );
   });
 
+  it("leaves cases unlocked while the signature can't check them", async () => {
+    const dir = path.join(chapterDir, "exercises", "two-sum");
+    const file = path.join(dir, "exercise.yaml");
+    const text = await readFile(file, "utf8");
+    await write(file, text.replace(/type: int$/m, "type: integer"));
+
+    await lockTrack(track);
+    await expect(
+      readFile(path.join(dir, "cases.lock.json"), "utf8"),
+    ).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
   it("leaves a case with a problem unlocked, so it can still be fixed", async () => {
     const dir = path.join(chapterDir, "exercises", "two-sum");
     const cases = (target: unknown) =>

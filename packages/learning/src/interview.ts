@@ -1,4 +1,4 @@
-import { DAY_STARTS_AT_HOUR, recallDayStart } from "./day.ts";
+import { DAY_STARTS_AT_HOUR, recallDay } from "./day.ts";
 import {
   type LearnerSettings,
   SUGGESTED_SETTINGS,
@@ -39,13 +39,7 @@ export function recallDate(
   timeZone: string,
   startHour = DAY_STARTS_AT_HOUR,
 ): string {
-  // en-CA writes dates as YYYY-MM-DD
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(recallDayStart(now, timeZone, startHour));
+  return recallDay(now, timeZone, startHour).date;
 }
 
 /** The settings that decide the recall target on a given day */

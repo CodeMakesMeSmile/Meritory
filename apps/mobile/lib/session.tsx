@@ -1,8 +1,10 @@
 import {
   createContext,
   type ReactNode,
+  useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -67,24 +69,26 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return () => returned.remove();
   }, [signedIn]);
 
-  function signOut() {
+  const signOut = useCallback(() => {
     choseSignOut.current = true;
     // The stored session is gone before this request is sent, so offline is fine
     authClient.signOut().catch(() => {});
-  }
+  }, []);
 
-  return (
-    <SessionContext
-      value={{
-        user: data?.user ?? null,
-        loading: !firstCheckDone && !signedIn,
-        endedElsewhere,
-        signOut,
-      }}
-    >
-      {children}
-    </SessionContext>
+  const name = data?.user.name ?? null;
+  const loading = !firstCheckDone && !signedIn;
+  // Session checks on every return to the app must not reload the open screen
+  const session = useMemo(
+    () => ({
+      user: name === null ? null : { name },
+      loading,
+      endedElsewhere,
+      signOut,
+    }),
+    [name, loading, endedElsewhere, signOut],
   );
+
+  return <SessionContext value={session}>{children}</SessionContext>;
 }
 
 export function useSession() {

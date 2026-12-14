@@ -15,12 +15,14 @@ import {
 } from "@meritory/learning";
 import {
   and,
+  asc,
   count,
   desc,
   eq,
   gte,
   isNotNull,
   lt,
+  max,
   ne,
   notExists,
   sql,
@@ -50,6 +52,14 @@ export interface ChapterCards {
   trackId: string;
   chapterId: string;
   cards: { id: string; version: number }[];
+}
+
+export interface StoredAnswer {
+  chapterId: string;
+  cardId: string;
+  at: Date;
+  recalled: boolean;
+  dueAt: Date;
 }
 
 export interface StoredRecallCard extends CardKey {
@@ -497,10 +507,6 @@ export function createRecallStore(db: Database["db"]) {
       return { total, byTrack };
     },
 
-    /**
-     * Reviews since then of cards last seen before then, so new cards and
-     * same-day repeats don't count toward a reviews cap
-     */
     /** Time spent on reviews since a moment, leaving out ones later undone */
     async reviewMsSince(userId: string, since: Date): Promise<number> {
       const undo = alias(recallReviews, "undo");
@@ -525,6 +531,10 @@ export function createRecallStore(db: Database["db"]) {
       return Number(row?.ms ?? 0);
     },
 
+    /**
+     * Reviews since then of cards last seen before then, so new cards and
+     * same-day repeats don't count toward a reviews cap
+     */
     async reviewsSince(userId: string, since: Date): Promise<number> {
       const undo = alias(recallReviews, "undo");
       const [row] = await db
@@ -546,6 +556,54 @@ export function createRecallStore(db: Database["db"]) {
           ),
         );
       return row?.seen ?? 0;
+    },
+
+    /** Changes whenever a review or an undo is saved in the track, so unchanged answers needn't be read again */
+    async answersStamp(userId: string, trackId: string): Promise<string> {
+      const [row] = await db
+        .select({ rows: count(), latest: max(recallReviews.acceptedAt) })
+        .from(recallReviews)
+        .where(
+          and(
+            eq(recallReviews.userId, userId),
+            eq(recallReviews.trackId, trackId),
+          ),
+        );
+      return `${row?.rows ?? 0}:${row?.latest?.getTime() ?? 0}`;
+    },
+
+    /** Every answer in a track that still counts, oldest first */
+    async answers(userId: string, trackId: string): Promise<StoredAnswer[]> {
+      const undo = alias(recallReviews, "undo");
+      const rows = await db
+        .select({
+          chapterId: recallReviews.chapterId,
+          cardId: recallReviews.cardId,
+          at: recallReviews.reviewTime,
+          rating: recallReviews.rating,
+          dueAt: recallReviews.dueAt,
+        })
+        .from(recallReviews)
+        .where(
+          and(
+            eq(recallReviews.userId, userId),
+            eq(recallReviews.trackId, trackId),
+            isNotNull(recallReviews.rating),
+            notExists(
+              db
+                .select({ id: undo.id })
+                .from(undo)
+                .where(eq(undo.undoes, recallReviews.id)),
+            ),
+          ),
+        )
+        .orderBy(asc(recallReviews.reviewTime), asc(recallReviews.acceptedAt));
+      return rows.map(({ rating, ...row }) => ({
+        ...row,
+        at: row.at as Date,
+        recalled: rating !== GRADES.again,
+        dueAt: row.dueAt as Date,
+      }));
     },
 
     async review(

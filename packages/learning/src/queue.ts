@@ -40,7 +40,8 @@ export function buildRecallQueue<T extends QueueCard>(
   now: Date,
   limits: QueueLimits,
 ): T[] {
-  const reviewsLeft = limits.reviewsLeft ?? null;
+  const reviewsLeft =
+    limits.reviewsLeft == null ? null : Math.max(0, limits.reviewsLeft);
   const due = cards
     .filter(
       (card) =>

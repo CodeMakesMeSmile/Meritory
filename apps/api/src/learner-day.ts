@@ -37,14 +37,14 @@ export async function learnerDay(
   const stored = await store.settings(userId);
   const { learner, timeZone } = stored;
   const start = recallDayStart(now, timeZone, learner.dayStartsAt);
-  const seen = await store.newSeenSince(userId, start);
+  const [seen, reviewed] = await Promise.all([
+    store.newSeenSince(userId, start),
+    learner.reviewsPerDay === null ? 0 : store.reviewsSince(userId, start),
+  ]);
   const reviewsLeft =
     learner.reviewsPerDay === null
       ? null
-      : Math.max(
-          0,
-          learner.reviewsPerDay - (await store.reviewsSince(userId, start)),
-        );
+      : Math.max(0, learner.reviewsPerDay - reviewed);
   const limits: QueueLimits = {
     newLeft: Math.max(0, learner.newCardsPerDay - seen.total),
     trackNewLeft: trackNewLeft(learner.trackNewLimits, seen.byTrack),

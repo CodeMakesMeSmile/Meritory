@@ -73,7 +73,11 @@ export default async function RecallPage() {
       due && due.chapters.length === 0 ? (
         <Message
           title="Nothing to recall yet"
-          text="Start a chapter and its cards join recall, up to 10 new a day."
+          text={
+            due.newCardsPerDay > 0
+              ? `Start a chapter and its cards join recall, up to ${due.newCardsPerDay} new a day.`
+              : "Start a chapter and its cards join recall once new cards are back on in Settings."
+          }
           action={home}
         />
       ) : (

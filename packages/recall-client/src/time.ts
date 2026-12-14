@@ -13,10 +13,16 @@ const UNITS: Unit[] = [
 /** The largest unit that fits, rounded, never below 1 minute */
 function measure(from: Date, to: Date) {
   const span = Math.max(MINUTE, to.getTime() - from.getTime());
-  const unit =
-    UNITS.find((candidate) => span >= candidate.size) ??
-    (UNITS[UNITS.length - 1] as Unit);
-  return { count: Math.max(1, Math.round(span / unit.size)), unit };
+  const fits = UNITS.findIndex((candidate) => span >= candidate.size);
+  const index = fits === -1 ? UNITS.length - 1 : fits;
+  const unit = UNITS[index] as Unit;
+  const count = Math.max(1, Math.round(span / unit.size));
+  const larger = UNITS[index - 1];
+  // Just under a day rounds to 24 hours, which reads better as 1 day
+  if (larger && count * unit.size >= larger.size) {
+    return { count: 1, unit: larger };
+  }
+  return { count, unit };
 }
 
 /** On a rating button, such as "6 min" or "54 d" */

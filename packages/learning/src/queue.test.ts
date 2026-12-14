@@ -96,6 +96,12 @@ describe("buildRecallQueue", () => {
         reviewsLeft: 0,
       }),
     ).toEqual([]);
+    expect(
+      buildRecallQueue([due, dueAt("due-1", 2), ...fresh(2)], now, {
+        newLeft: 10,
+        reviewsLeft: -1,
+      }),
+    ).toEqual([]);
   });
 });
 

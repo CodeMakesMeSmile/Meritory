@@ -49,6 +49,7 @@ export {
 export {
   createPracticeStore,
   type DueCheck,
+  type FinishedPractice,
   type FinishInput,
   MAX_ACTIVE_SECONDS,
   type NewPracticeSession,
@@ -73,6 +74,7 @@ export {
   type ReviewResult,
   type SavedReview,
   type SettingsChange,
+  type StoredAnswer,
   type StoredRecallCard,
   type StoredSettings,
   UNDO_WINDOW_MS,

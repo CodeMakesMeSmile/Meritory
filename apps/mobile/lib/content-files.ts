@@ -1,5 +1,5 @@
 import { File, Paths } from "expo-file-system";
-import type { ContentStore } from "./content-copy";
+import { type ContentStore, forgetParsedCopy } from "./content-copy";
 
 // The document folder, because the system may empty the cache folder
 const file = () => new File(Paths.document, "content.json");
@@ -15,6 +15,7 @@ export const contentFiles: ContentStore = {
     await copy.write(text);
   },
   async clear() {
+    forgetParsedCopy(contentFiles);
     const copy = file();
     if (copy.exists) copy.delete();
   },

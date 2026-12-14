@@ -91,6 +91,13 @@ describe("waits", () => {
     expect(shortWait(NOW, later(54 * 24 * 60 * MIN))).toBe("54 d");
   });
 
+  it("moves up a unit when rounding fills it", () => {
+    expect(shortWait(NOW, later(24 * 60 * MIN - 400))).toBe("1 d");
+    expect(longWait(NOW, later(24 * 60 * MIN - 400))).toBe("1 day");
+    expect(shortWait(NOW, later(60 * MIN - 400))).toBe("1 h");
+    expect(shortWait(NOW, later(23 * 60 * MIN))).toBe("23 h");
+  });
+
   it("says it in words", () => {
     expect(longWait(NOW, later(MIN))).toBe("1 minute");
     expect(longWait(NOW, later(10 * MIN))).toBe("10 minutes");
@@ -199,12 +206,15 @@ describe("done screen", () => {
   });
 
   it("says what tomorrow holds, or nothing", () => {
-    expect(tomorrowLine(4, true)).toBe(
+    expect(tomorrowLine(4, true, 10)).toBe(
       "Tomorrow: 4 to recall and up to 10 new",
     );
-    expect(tomorrowLine(0, true)).toBe("Tomorrow: up to 10 new");
-    expect(tomorrowLine(3, false)).toBe("Tomorrow: 3 to recall");
-    expect(tomorrowLine(0, false)).toBeNull();
+    expect(tomorrowLine(0, true, 3)).toBe("Tomorrow: up to 3 new");
+    expect(tomorrowLine(3, false, 10)).toBe("Tomorrow: 3 to recall");
+    expect(tomorrowLine(0, false, 10)).toBeNull();
+    // New cards are turned off in Settings
+    expect(tomorrowLine(3, true, 0)).toBe("Tomorrow: 3 to recall");
+    expect(tomorrowLine(0, true, 0)).toBeNull();
   });
 });
 

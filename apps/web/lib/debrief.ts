@@ -126,6 +126,13 @@ type DebriefMode = "practice" | "rehearsal";
 
 const FINISHED = "practice_finished";
 
+const RUN_ADDED = "practice_run_added";
+const RUN_ADDED_TEXT = "A test run just finished. Save your Debrief again.";
+
+/** What the page says when the session was finished from another tab or device */
+export const ENDED_ELSEWHERE =
+  "This session was already finished in another tab or on another device, so this Debrief can't be added to it.";
+
 /**
  * Finishes the session with the Debrief. A retry after a save whose answer
  * got lost finds it finished, which counts when the server kept these answers.
@@ -133,13 +140,18 @@ const FINISHED = "practice_finished";
 export async function saveDebrief(
   sessionId: string,
   body: FinishPracticeBody,
-): Promise<{ saved: true } | { saved: false; problem: string }> {
+): Promise<{ saved: true } | { saved: false; problem: string; ended?: true }> {
   const finished = await finishPractice(sessionId, body);
   if (finished.ok) return { saved: true };
   if (finished.code === FINISHED) {
     const session = await getPractice(sessionId);
     if (session.ok && savedAlready(session.value, body)) return { saved: true };
+    // Finished with other answers, so trying this session again can't work
+    if (session.ok)
+      return { saved: false, problem: ENDED_ELSEWHERE, ended: true };
   }
+  if (finished.code === RUN_ADDED)
+    return { saved: false, problem: RUN_ADDED_TEXT };
   return { saved: false, problem: saveProblem(finished) };
 }
 

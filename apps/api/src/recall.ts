@@ -60,8 +60,16 @@ const perMinute = (max: number, groupId: string) => ({
   rateLimit: { max, timeWindow: "1 minute", groupId },
 });
 
-/** Cards still in the bundle, with the chapter's place in it and the card's current version */
-function liveCards(stored: StoredRecallCard[], chapters: ServedChapter[]) {
+type BundleIndex = {
+  order: Map<string, number>;
+  versions: Map<string, number>;
+};
+const indexes = new WeakMap<ServedChapter[], BundleIndex>();
+
+// Built once for a bundle, since every due and session read needs it
+function bundleIndex(chapters: ServedChapter[]): BundleIndex {
+  const kept = indexes.get(chapters);
+  if (kept) return kept;
   const order = new Map<string, number>();
   const versions = new Map<string, number>();
   chapters.forEach((chapter, index) => {
@@ -71,6 +79,14 @@ function liveCards(stored: StoredRecallCard[], chapters: ServedChapter[]) {
       versions.set(`${key}/${card.id}`, card.version);
     }
   });
+  const built = { order, versions };
+  indexes.set(chapters, built);
+  return built;
+}
+
+/** Cards still in the bundle, with the chapter's place in it and the card's current version */
+function liveCards(stored: StoredRecallCard[], chapters: ServedChapter[]) {
+  const { order, versions } = bundleIndex(chapters);
   return stored
     .flatMap((row) => {
       const key = chapterKey(row.trackId, row.chapterId);

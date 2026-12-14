@@ -85,7 +85,11 @@ export const accounts = pgTable(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (table) => [index("accounts_user_id_idx").on(table.userId)],
+  (table) => [
+    index("accounts_user_id_idx").on(table.userId),
+    // Every provider sign-in looks the account up by these
+    index("accounts_provider_idx").on(table.providerId, table.accountId),
+  ],
 );
 
 // Sign-in with an unlinked provider stays refused until it's linked again from Account
@@ -200,6 +204,14 @@ export const recallReviews = pgTable(
       sql`(${table.rating} is null) = (${table.undoes} is not null)`,
     ),
     index("recall_reviews_user_time_idx").on(table.userId, table.reviewTime),
+    // One card's reviews, newest first, which an undo and the skill levels read
+    index("recall_reviews_card_idx").on(
+      table.userId,
+      table.trackId,
+      table.chapterId,
+      table.cardId,
+      table.acceptedAt,
+    ),
   ],
 );
 
@@ -451,7 +463,7 @@ export const transferChecks = pgTable(
     // The session started on or after that day, which is the check itself
     checkSessionId: uuid("check_session_id")
       .unique()
-      .references(() => practiceSessions.id, { onDelete: "set null" }),
+      .references(() => practiceSessions.id, { onDelete: "cascade" }),
     doneAt: timestamp("done_at", { withTimezone: true }),
     createdAt: createdAt(),
   },

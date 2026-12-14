@@ -638,6 +638,53 @@ describe.skipIf(!url)("recall store against Postgres", () => {
     expect(await store.timeZone(other)).toBe("UTC");
   });
 
+  it("lists a track's answers oldest first, without undone ones", async () => {
+    const me = await user();
+    const other = await user();
+    const elsewhere = { ...CHAPTER, trackId: "system-design" };
+    await store.start(me, CHAPTER, start);
+    await store.start(me, elsewhere, start);
+    await store.start(other, CHAPTER, start);
+    const answer = (
+      who: string,
+      minutes: number,
+      over: Partial<ReviewInput>,
+    ) => {
+      const review = input({ answeredAt: later(minutes * MINUTE), ...over });
+      return store
+        .review(who, review, later(minutes * MINUTE))
+        .then(() => review.id);
+    };
+    await answer(me, 1, { cardId: "card-b", rating: "again" });
+    await answer(me, 2, { rating: "hard" });
+    const undone = await answer(me, 3, { cardId: "card-c" });
+    await store.undo(me, undone, later(4 * MINUTE));
+    await answer(me, 5, { trackId: "system-design" });
+    await answer(other, 1, {});
+
+    const chapterId = CHAPTER.chapterId;
+    const dueAt = expect.any(Date);
+    expect(await store.answers(me, "dsa")).toEqual([
+      {
+        chapterId,
+        cardId: "card-b",
+        at: later(MINUTE),
+        recalled: false,
+        dueAt,
+      },
+      {
+        chapterId,
+        cardId: "card-a",
+        at: later(2 * MINUTE),
+        recalled: true,
+        dueAt,
+      },
+    ]);
+    for (const attack of SQL_ATTACKS) {
+      expect(await store.answers(me, attack)).toEqual([]);
+    }
+  });
+
   it("goes with the account when it's deleted", async () => {
     const me = await user();
     await store.start(me, CHAPTER, start);

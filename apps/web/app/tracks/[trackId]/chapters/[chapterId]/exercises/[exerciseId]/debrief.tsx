@@ -249,9 +249,13 @@ export interface DebriefProps {
     FinishPracticeBody,
     "answer" | "activeSeconds" | "firstPassSeconds"
   >;
+  /** Time in use when the save is pressed, which is later than when this rendered */
+  activeNow?: () => number;
   chapterHref: string;
   onBack: () => void;
   onSaved: () => void;
+  /** The session was finished somewhere else, so it can't take this Debrief */
+  onEnded?: (problem: string) => void;
   onPracticeAgain: () => void;
   /** The state to start in, so tests can show each one */
   initial?: {
@@ -349,6 +353,7 @@ export function Debrief(props: DebriefProps) {
         criteria.map((c) => [c.id, scores[c.id] ?? 1]),
       ),
       ...props.extra,
+      ...(props.activeNow ? { activeSeconds: props.activeNow() } : {}),
     });
     setStatus("saving");
     setProblem(null);
@@ -360,6 +365,7 @@ export function Debrief(props: DebriefProps) {
     }
     setStatus("failed");
     setProblem(outcome.problem);
+    if (outcome.ended) props.onEnded?.(outcome.problem);
   }
 
   if (status === "saved") {

@@ -117,10 +117,14 @@ export function doneLine(
 }
 
 /** The done screen's Next up line, or null when nothing is waiting */
-export function tomorrowLine(dueTomorrow: number, newWaiting: boolean) {
+export function tomorrowLine(
+  dueTomorrow: number,
+  newWaiting: boolean,
+  newCardsPerDay: number,
+) {
   const parts = [
     dueTomorrow > 0 ? `${dueTomorrow} to recall` : null,
-    newWaiting ? "up to 10 new" : null,
+    newWaiting && newCardsPerDay > 0 ? `up to ${newCardsPerDay} new` : null,
   ].filter(Boolean);
   return parts.length > 0 ? `Tomorrow: ${parts.join(" and ")}` : null;
 }

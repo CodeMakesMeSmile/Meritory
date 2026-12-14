@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { type ContentStore, loadContent, parseContent } from "./content-copy";
+import {
+  type ContentStore,
+  forgetParsedCopy,
+  loadContent,
+  parseContent,
+} from "./content-copy";
 
 const HASH = "a".repeat(64);
 const NEWER = "b".repeat(64);
@@ -124,6 +129,73 @@ describe("phone content copy", () => {
     const store = memoryStore();
     store.write.mockRejectedValueOnce(new Error("disk full"));
     expect(await loadContent(request(store))).toMatchObject({ ok: true });
+  });
+
+  it("doesn't keep a copy that loaded across a sign-out", async () => {
+    const store = memoryStore();
+    let finish = (_res: Response) => {};
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise<Response>((resolve) => (finish = resolve))),
+    );
+    const loading = loadContent(request(store));
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
+    // The account changes while the bundle is on its way
+    forgetParsedCopy(store);
+    await store.clear();
+    finish(new Response(bundle(HASH), { status: 200 }));
+    expect(await loading).toMatchObject({ ok: true });
+    expect(store.write).not.toHaveBeenCalled();
+    // The next account downloads its own, with no hash from the old one
+    const next = reply(200, bundle(NEWER));
+    vi.stubGlobal("fetch", next);
+    expect(await loadContent(request(store))).toMatchObject({
+      content: { hash: NEWER },
+    });
+    expect(next).toHaveBeenCalledWith(expect.any(String), {
+      credentials: "omit",
+      headers: { Cookie: "session=abc" },
+    });
+  });
+
+  it("doesn't keep a copy that was being saved at a sign-out", async () => {
+    vi.stubGlobal("fetch", reply(200, bundle(HASH)));
+    const store = memoryStore();
+    store.clear.mockImplementation(async () => {
+      forgetParsedCopy(store);
+      store.text = null;
+    });
+    let finish = () => {};
+    store.write.mockImplementationOnce(async (text) => {
+      await new Promise<void>((resolve) => (finish = resolve));
+      store.text = text;
+    });
+    const loading = loadContent(request(store));
+    await vi.waitFor(() => expect(store.write).toHaveBeenCalled());
+    await store.clear();
+    finish();
+    expect(await loading).toMatchObject({ ok: true });
+    expect(store.text).toBeNull();
+    // The next account sends no hash from the old one
+    const next = reply(200, bundle(NEWER));
+    vi.stubGlobal("fetch", next);
+    await loadContent(request(store));
+    expect(next).toHaveBeenCalledWith(expect.any(String), {
+      credentials: "omit",
+      headers: { Cookie: "session=abc" },
+    });
+  });
+
+  it("replaces an unreadable copy in the same load", async () => {
+    vi.stubGlobal("fetch", reply(200, bundle(HASH)));
+    const store = memoryStore("{ cut off");
+    // The phone's own store forgets the parsed copy whenever it's cleared
+    store.clear.mockImplementation(async () => {
+      forgetParsedCopy(store);
+      store.text = null;
+    });
+    expect(await loadContent(request(store))).toMatchObject({ ok: true });
+    expect(store.text).toBe(bundle(HASH));
   });
 
   it("refuses text that isn't a bundle", () => {

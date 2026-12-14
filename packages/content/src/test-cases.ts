@@ -11,6 +11,7 @@ import {
   UUID_PATTERN,
 } from "./exercise.ts";
 import { ID_PATTERN, TEXT_PATTERN } from "./fact.ts";
+import { expandInput } from "./recipes.ts";
 import { canonicalJson, fitsType } from "./values.ts";
 import { checkSchema, isRecord, type Problem, readText } from "./yaml-file.ts";
 
@@ -47,11 +48,13 @@ const SAFE_CLASS = new RegExp(CLASS_PATTERN);
 /** A case with the line of its uuid, for reporting */
 export type LoadedCase = { testCase: TestCase; line: number | null };
 
-/** Reads `cases.json`, checks its shape, and returns every case in file order */
+/** Reads `cases.json`, checks its shape, and returns every case in file order, with its recipes expanded */
 export async function readCases(
   file: string,
   exerciseId: string,
   problems: Problem[],
+  /** Gathers the uuid of every case in the file, valid or not */
+  uuids?: Set<string>,
 ): Promise<LoadedCase[] | undefined> {
   const text = await readText(file);
   if (text === undefined) return undefined;
@@ -76,6 +79,17 @@ export async function readCases(
   }
 
   const cases: LoadedCase[] = [];
+  // Where to look from, so a uuid used twice gets the line of each use
+  const searched = new Map<string, number>();
+  const uuidLine = (uuid: string) => {
+    const from = searched.get(uuid) ?? 0;
+    // The uuid field itself, since a fix names an older case's uuid too
+    const field = new RegExp(`"uuid"\\s*:\\s*"${uuid}"`);
+    const found = text.slice(from).search(field);
+    if (found === -1) return null;
+    searched.set(uuid, from + found + 1);
+    return text.slice(0, from + found).split("\n").length;
+  };
   const walk = (items: unknown[], path: string) => {
     items.forEach((item, index) => {
       const at = `${path}/${index}`;
@@ -94,8 +108,8 @@ export async function readCases(
       const uuid = isRecord(item) ? item.uuid : undefined;
       const safe = typeof uuid === "string" && SAFE_UUID.test(uuid);
       const name = safe ? `case ${uuid}` : `case at ${at}`;
-      // The uuid field itself, since a fix names an older case's uuid too
-      const line = safe ? lineOf(new RegExp(`"uuid"\\s*:\\s*"${uuid}"`)) : null;
+      if (safe) uuids?.add(uuid);
+      const line = safe ? uuidLine(uuid) : null;
       const testCase = check<TestCase>(
         TestCase,
         item,
@@ -104,7 +118,11 @@ export async function readCases(
         () => line,
         problems,
       );
-      if (testCase) cases.push({ testCase, line });
+      if (!testCase) return;
+      const input = expandInput(testCase.input, (message) =>
+        problems.push({ file, line, message: `${name} ${message}` }),
+      );
+      if (input) cases.push({ testCase: { ...testCase, input }, line });
     });
   };
   walk(root.cases, "cases");
@@ -329,8 +347,10 @@ export function checkLock(
   cases: LoadedCase[],
   lock: Record<string, string>,
   problems: Problem[],
+  /** Cases in the file that didn't load, which aren't removed cases */
+  inFile: ReadonlySet<string> = new Set(),
 ) {
-  const present = new Set<string>();
+  const present = new Set<string>(inFile);
   for (const { testCase, line } of cases) {
     present.add(testCase.uuid);
     const locked = lock[testCase.uuid];

@@ -1,6 +1,13 @@
 "use client";
 
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Alert } from "@/components/alert";
 import { Button } from "@/components/button";
 import { Markdown } from "@/components/markdown";
@@ -73,6 +80,8 @@ export function DesignPractice({
   const answerId = useId();
   const hintId = useId();
   const criteria = selfCriteria(rubric);
+  // Parsed once, since the timer renders this page every second
+  const modelAnswer = useMemo(() => <Markdown text={answer} />, [answer]);
 
   useEffect(() => {
     const saved = readDraft(trackId, exerciseId, version);
@@ -192,10 +201,20 @@ export function DesignPractice({
           note: "Counted only while this page was open and you were typing or clicking.",
         }}
         extra={{ answer: draft.answer, activeSeconds: used }}
+        activeNow={() => active.now()}
         chapterHref={chapterHref}
         onBack={() => {
           setDebriefing(false);
           writeOpenDebrief(trackId, exerciseId, "practice", null);
+        }}
+        onEnded={(problem) => {
+          // Finish and debrief starts a new session, with these answers kept
+          writeOpenDebrief(trackId, exerciseId, "practice", null);
+          setSessionId(null);
+          setDebriefing(false);
+          setOpenProblem(
+            `${problem} Finish and debrief again to save it as a new session.`,
+          );
         }}
         onSaved={() => {
           writeOpenDebrief(trackId, exerciseId, "practice", null);
@@ -370,7 +389,7 @@ export function DesignPractice({
           <div className="flex flex-col gap-3">
             <h2 className="text-h2">Model answer</h2>
             <div className="border border-border bg-card p-5 md:p-8">
-              <Markdown text={answer} />
+              {modelAnswer}
             </div>
           </div>
           <div className="flex flex-wrap justify-end gap-3">

@@ -252,6 +252,7 @@ export const PRACTICE_ERRORS = {
   notCoding: "practice_not_coding",
   notRehearsal: "practice_not_rehearsal",
   deadlinePassed: "practice_deadline_passed",
+  runAdded: "practice_run_added",
   notLocked: "practice_not_locked",
   runLimit: "practice_run_limit",
   scoresDontMatch: "practice_scores_dont_match",

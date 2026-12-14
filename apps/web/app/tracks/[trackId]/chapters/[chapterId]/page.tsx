@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, unstable_rethrow } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
 import { linkClass } from "@/components/button";
 import { Markdown, markdownHeadings } from "@/components/markdown";
 import { chapterPath, findChapter, trackLabel } from "@/lib/content";
 import { exercisePath, practiceOrder } from "@/lib/practice";
-import { getContent, requireMe } from "@/lib/server-api";
+import { getContent, getDue, requireMe } from "@/lib/server-api";
 import { StartRecallButton } from "./start-recall-button";
 
 interface Props {
@@ -31,9 +31,14 @@ function plural(count: number, one: string) {
 
 export default async function ChapterPage({ params }: Props) {
   const { trackId, chapterId } = await params;
-  const [{ path, found }, me] = await Promise.all([
+  const [{ path, found }, me, due] = await Promise.all([
     load(params),
     requireMe(chapterPath(trackId, chapterId)),
+    // Only for the new cards a day, so the page still shows without it
+    getDue(chapterPath(trackId, chapterId)).catch((error: unknown) => {
+      unstable_rethrow(error);
+      return null;
+    }),
   ]);
   if (!found) notFound();
   const { track, chapter } = found;
@@ -102,7 +107,11 @@ export default async function ChapterPage({ params }: Props) {
                 </ul>
                 <p className="text-small text-secondary">
                   {plural(chapter.skills.length, "skill")}, each with a why or
-                  when card. Recall starts with up to 10 new cards a day.
+                  when card.
+                  {due &&
+                    (due.newCardsPerDay > 0
+                      ? ` Recall starts with up to ${due.newCardsPerDay} new cards a day.`
+                      : " New cards are off in Settings.")}
                 </p>
               </nav>
             )}

@@ -6,4 +6,6 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
+# A stalled download would otherwise block every later deploy
+TimeoutStartSec=15min
 ExecStart=/opt/meritory/deploy.sh

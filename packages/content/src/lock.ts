@@ -1,6 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
-import { loadTrackChapters } from "./chapters.ts";
+import { loadTrackChapters, type TrackChapters } from "./chapters.ts";
 import {
   addToLock,
   LOCK_FILE,
@@ -44,12 +44,20 @@ export async function lockTrack(trackDir: string): Promise<LockResult> {
     chapters: [],
     problems: [],
   };
-  const caseProblems = await problemsByCasesFile(trackDir);
+  const loaded = await loadTrackChapters(trackDir);
+  const caseProblems = problemsByCasesFile(loaded.problems);
+  // Cases are only checked once the chapter, the exercise, and its signature are valid
+  const checked = new Set(
+    loaded.chapters.flatMap((chapter) =>
+      chapter.exercises.map((exercise) => exercise.dir),
+    ),
+  );
   const chaptersDir = path.join(trackDir, "chapters");
   for (const chapter of await subfolders(chaptersDir)) {
     const exercisesDir = path.join(chaptersDir, chapter, "exercises");
     for (const exercise of await subfolders(exercisesDir)) {
       const dir = path.join(exercisesDir, exercise);
+      if (!checked.has(dir)) continue;
       const casesFile = path.join(dir, "cases.json");
       const found = caseProblems.get(casesFile);
       if (found) {
@@ -72,15 +80,17 @@ export async function lockTrack(trackDir: string): Promise<LockResult> {
       result.written.push({ file, added: next.added });
     }
   }
-  await recordVersions(trackDir, result);
+  // New locks clear the waiting-for-a-lock problems, so the track is read again
+  await recordVersions(
+    result.written.length > 0 ? await loadTrackChapters(trackDir) : loaded,
+    trackDir,
+    result,
+  );
   return result;
 }
 
 /** What the content check finds wrong in each cases file, apart from cases waiting for a lock */
-async function problemsByCasesFile(
-  trackDir: string,
-): Promise<Map<string, Problem[]>> {
-  const { problems } = await loadTrackChapters(trackDir);
+function problemsByCasesFile(problems: Problem[]): Map<string, Problem[]> {
   const byFile = new Map<string, Problem[]>();
   for (const problem of problems) {
     if (path.basename(problem.file) !== "cases.json") continue;
@@ -90,9 +100,11 @@ async function problemsByCasesFile(
   return byFile;
 }
 
-async function recordVersions(trackDir: string, result: LockResult) {
-  const { track, chapters, rubrics, problems } =
-    await loadTrackChapters(trackDir);
+async function recordVersions(
+  { track, chapters, rubrics, problems }: TrackChapters,
+  trackDir: string,
+  result: LockResult,
+) {
   if (!track && problems.length === 0) return;
   const file = path.join(trackDir, VERSIONS_FILE);
   // A version of content with problems would never be served

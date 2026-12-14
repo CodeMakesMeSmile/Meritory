@@ -512,6 +512,24 @@ A class's cases list the calls in order, starting with the constructor, and the 
 | `reimplements` | Optional. The uuid of an earlier case in this file that this one fixes |
 | `comments` | Optional. A list of notes, up to 500 characters each |
 
+### Long inputs
+
+Write a long, regular input as a recipe, so a reader can see what the case tests. A recipe can stand for any value in `input`, or for part of one, and `content:build` expands it before anything else reads the case.
+
+| Recipe | What it makes |
+|---|---|
+| `{ "$repeat": 1, "times": 3 }` | `[1, 1, 1]`. The repeated value can be a list or another recipe. |
+| `{ "$repeat": "ab", "times": 3, "as": "text" }` | `"ababab"`, one longer text and not a list |
+| `{ "$range": [1, 5] }` | `[1, 2, 3, 4, 5]`, with both ends included |
+| `{ "$chain": 4 }` | `[[0, 1], [1, 2], [2, 3]]`, the links that join 4 numbers in a row |
+
+A 60 by 60 grid of 1s is `{ "$repeat": { "$repeat": 1, "times": 60 }, "times": 60 }`.
+
+- One recipe can make up to 100,000 values or letters.
+- `expected` can't hold a recipe.
+- The lock covers the expanded data, so a locked case can become a recipe when the data stays the same.
+- Write irregular data out in full.
+
 ### Locked cases never change
 
 `pnpm content:lock` writes each new case's hash to `cases.lock.json`. The hash covers `property`, `input`, and `expected`, so editing a `description` or `comments` is fine. Once a case is locked:

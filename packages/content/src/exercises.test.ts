@@ -670,6 +670,26 @@ describe("cases", () => {
     ]);
   });
 
+  it("reports a recipe that doesn't work, and leaves the case unlocked", async () => {
+    await writePair({
+      cases: [
+        pairCase(1, "twoSum", { input: { nums: { $chian: 3 }, target: 9 } }),
+        pairCase(2, "twoSum", {
+          input: { nums: { $range: [1, 100_001] }, target: 9 },
+        }),
+      ],
+    });
+    const { problems } = await lockTrack(track);
+    expect(problems.map((p) => formatProblem(p, exercisesDir))).toEqual(
+      expect.arrayContaining([
+        `two-sum/cases.json:5 case ${uuid(1)} input/nums must use one recipe, $repeat, $range, or $chain`,
+        `two-sum/cases.json:20 case ${uuid(2)} input/nums makes more than 100,000 items`,
+      ]),
+    );
+    const lockFile = path.join(exercisesDir, "two-sum", LOCK_FILE);
+    expect(await readLock(lockFile, [])).toEqual({});
+  });
+
   it("reports a file that isn't JSON, or is for another exercise", async () => {
     await writePair();
     await lockAll();
@@ -694,7 +714,7 @@ describe("cases", () => {
     await writePair({ cases: [pairCase(1), pairCase(1), pairCase(3)] });
     await lockAll();
     expect(await problemLines()).toEqual([
-      `two-sum/cases.json:5 case ${uuid(1)} is also in two-sum`,
+      `two-sum/cases.json:23 case ${uuid(1)} is also in two-sum`,
       `two-sum/cases.json:41 case ${uuid(3)} is also in pair-gap`,
     ]);
   });
@@ -756,6 +776,36 @@ describe("case lock", () => {
     const relock = await lockTrack(track);
     expect(relock.written).toEqual([]);
     expect(await readFile(lockFile, "utf8")).toBe(locked);
+    expect(await problemLines()).toEqual([
+      `two-sum/cases.json:5 case ${uuid(1)} changed after it was locked, so undo the change and add a new case that reimplements it`,
+    ]);
+  });
+
+  it("keeps the lock and the version when a case becomes a recipe", async () => {
+    const numbered = (nums: unknown) => [
+      pairCase(1, "twoSum", { input: { nums, target: 9 } }),
+    ];
+    const plain = [1, 2, 3, 4, 5];
+    await writePair({ cases: numbered(plain) });
+    await lockAll();
+    const files = [
+      path.join(exercisesDir, "two-sum", LOCK_FILE),
+      path.join(track, "versions.json"),
+    ];
+    const read = () => Promise.all(files.map((file) => readFile(file, "utf8")));
+    const before = await read();
+
+    await writeCases("two-sum", numbered({ $range: [1, 5] }));
+    expect(await problemLines()).toEqual([]);
+    const relock = await lockTrack(track);
+    expect([relock.written, relock.versions]).toEqual([[], []]);
+    expect(await read()).toEqual(before);
+
+    const { chapters } = await loadTrackChapters(track);
+    const exercise = chapters[0]?.exercises.find((e) => e.id === "two-sum");
+    expect(exercise).toMatchObject({ cases: [{ input: { nums: plain } }] });
+
+    await writeCases("two-sum", numbered({ $range: [1, 6] }));
     expect(await problemLines()).toEqual([
       `two-sum/cases.json:5 case ${uuid(1)} changed after it was locked, so undo the change and add a new case that reimplements it`,
     ]);

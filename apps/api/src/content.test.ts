@@ -87,3 +87,18 @@ describe("ifNoneMatchHits", () => {
     expect(ifNoneMatchHits(['"old"', '"abc123"'], tag)).toBe(true);
   });
 });
+
+describe("a chapter's skills", () => {
+  it("shares out every card and exercise in the chapter", async () => {
+    const { chapters } = await builtContent();
+    for (const { skills = [], cards, exercises = [] } of chapters) {
+      expect(skills.flatMap((skill) => skill.cards).sort()).toEqual(
+        cards.map((card) => card.id).sort(),
+      );
+      // An exercise can belong to several skills
+      expect(
+        [...new Set(skills.flatMap((skill) => skill.exercises))].sort(),
+      ).toEqual(exercises.map((exercise) => exercise.id).sort());
+    }
+  });
+});

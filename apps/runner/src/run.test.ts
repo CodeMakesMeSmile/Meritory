@@ -146,7 +146,22 @@ const ODD: Record<Language, [string, string, RegExp][]> = {
     [
       "NaN",
       "export function pricePair(): number[] { return [NaN, NaN]; }",
-      /but got \[null,null\]$/,
+      /but got \[NaN,NaN\]$/,
+    ],
+    [
+      "a list with a gap",
+      "export function pricePair(): number[] { const a = [1, 2, 3]; delete a[1]; return a; }",
+      /but got \[1,undefined,3\]$/,
+    ],
+    [
+      "an invalid date",
+      "export function pricePair(): number[] { return new Date(Number.NaN) as unknown as number[]; }",
+      /but got Invalid Date$/,
+    ],
+    [
+      "an object whose JSON is null",
+      "export function pricePair(): number[] { return [1, { toJSON: () => null }] as unknown as number[]; }",
+      /but got \[1,object\]$/,
     ],
     [
       "BigInt",
@@ -255,6 +270,22 @@ describe.each(["typescript", "python"] as const)(
     });
   },
 );
+
+describe("typescript that needs a build", () => {
+  it("says what to write instead", async () => {
+    const code = [
+      "export function pricePair(): number[] { return []; }",
+      "class Shelf { constructor(private size: number) {} }",
+    ].join("\n");
+    const result = await runCode(
+      request(pricePair(), "typescript", code),
+      sandbox,
+    );
+    expect(result.status).toBe("error");
+    expect(result.message).toMatch(/strip-only mode/);
+    expect(result.message).toMatch(/set it in the constructor/);
+  });
+});
 
 describe("show", () => {
   it("never throws, even on a value nested too deeply to print", () => {

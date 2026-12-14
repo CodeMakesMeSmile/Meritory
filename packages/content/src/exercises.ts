@@ -255,7 +255,8 @@ async function loadCases(
   problems: Problem[],
 ): Promise<TestCase[]> {
   const casesFile = path.join(dir, "cases.json");
-  const cases = await readCases(casesFile, exerciseId, problems);
+  const inFile = new Set<string>();
+  const cases = await readCases(casesFile, exerciseId, problems, inFile);
   if (!cases) {
     problems.push({ file: casesFile, line: null, message: "is missing" });
     return [];
@@ -275,7 +276,7 @@ async function loadCases(
   if (signature) checkCases(casesFile, signature, cases, problems);
   const lockFile = path.join(dir, LOCK_FILE);
   const lock = await readLock(lockFile, problems);
-  checkLock(casesFile, lockFile, cases, lock, problems);
+  checkLock(casesFile, lockFile, cases, lock, problems, inFile);
   return cases.map(({ testCase }) => testCase);
 }
 

@@ -237,6 +237,12 @@ facts:
     expect(out[0]).toBe("Checked 1 fact in 2 tracks.");
   });
 
+  it("checks facts in a folder with no track file", async () => {
+    await rm(path.join(track(), "track.yaml"));
+    expect(await run({ strict: true })).toBe(1);
+    expect(out[0]).toBe("Checked 1 fact in 1 track.");
+  });
+
   it("passes a strict run for a track with no facts", async () => {
     await rm(path.join(track(), "facts"), { recursive: true });
     await rm(path.join(track(), "categories.yaml"));
