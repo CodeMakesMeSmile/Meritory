@@ -9,7 +9,7 @@ import { lockTrack } from "./lock.ts";
 import { formatProblem, subfolders } from "./yaml-file.ts";
 
 const guideFile = fileURLToPath(
-  new URL("../../../content/README.md", import.meta.url),
+  new URL("../../../docs/content-format.md", import.meta.url),
 );
 
 // Code blocks in these languages show a file, so each must name its path

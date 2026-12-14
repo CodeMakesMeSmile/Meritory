@@ -33,7 +33,7 @@ Thumbs.db
 apps/mobile/expo-env.d.ts
 
 
-# Course Resources
+# Reference material that stays local
 /content/resources
 
 # Private tracks that only load on this machine

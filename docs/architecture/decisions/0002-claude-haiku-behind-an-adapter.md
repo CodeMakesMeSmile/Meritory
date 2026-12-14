@@ -16,4 +16,4 @@ Moving to Amazon Bedrock later would keep billing inside AWS. It only needs a ne
 
 ## Consequences
 
-API usage is billed separately from a claude.ai subscription. Set a monthly spend limit in the Anthropic console when the key is created.
+Calls are billed by use, so the cost grows with how much feedback people ask for.

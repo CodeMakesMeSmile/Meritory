@@ -16,7 +16,7 @@ pnpm dev
 
 In `.env`, set `BETTER_AUTH_SECRET` and `MAIL_JOB_KEY` first. `openssl rand -base64 32` makes a good value for each.
 
-`pnpm dev` builds the content bundle first, because the API won't start without it. Run `pnpm content:build` again after changing content, then restart the API.
+`pnpm dev` builds the content bundle first, because the API won't start without it. Run `pnpm content:build` again after changing content, then restart the API. [The content format](docs/content-format.md) covers every file in `content/`.
 
 | What | Where |
 |---|---|
@@ -26,7 +26,7 @@ In `.env`, set `BETTER_AUTH_SECRET` and `MAIL_JOB_KEY` first. `openssl rand -bas
 | Mail inbox | http://localhost:8025 |
 | Storage console | http://localhost:9001 |
 
-`pnpm mail:preview` sends one of every email through the SMTP settings in `.env`, so locally they show up in the mail inbox. Pass an address after it to choose who they go to. Mailpit is how to check emails when contributing. Maintainers also check them in real inboxes, as described in [Sending test email through Amazon SES](docs/email-sending.md).
+`pnpm mail:preview` sends one of every email through the SMTP settings in `.env`, so locally they show up in the mail inbox. Pass an address after it to choose who they go to. Mailpit is how to check emails when contributing.
 
 Before pushing, run `pnpm check`. It runs lint, type checks, and tests. CI runs the same three, and adds the database migration, the content build, and the web build.
 

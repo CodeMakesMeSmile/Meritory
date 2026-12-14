@@ -2,7 +2,7 @@
 
 The code runner checks answers to coding exercises. It runs inside Ubuntu on WSL2, puts each run in an [Isolate](https://github.com/ioi/isolate) sandbox, and answers the API on `localhost`. Windows reaches services inside WSL2 on `localhost` with no extra setup.
 
-Only the owner's PC runs code for now. Isolate's manual advises against sharing its machine with other workloads, so staging waits.
+It only runs on a developer's own PC for now, and nothing deploys it. Isolate's manual advises against sharing its machine with other workloads.
 
 ## 1. Install Ubuntu on WSL2
 
@@ -104,7 +104,7 @@ Copy that line into the repo's `.env` on Windows, next to `RUNNER_URL=http://loc
 In Ubuntu, go to the Windows checkout, where Windows drives sit under `/mnt`. Change the path to match where your checkout is:
 
 ```bash
-cd /mnt/c/Users/YOUR_WINDOWS_NAME/Desktop/Projects/Meritory
+cd /mnt/c/path/to/Meritory
 node --env-file="$HOME/.config/meritory-runner.env" apps/runner/src/main.ts
 ```
 

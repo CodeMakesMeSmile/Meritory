@@ -1,6 +1,6 @@
 # The stack on the staging server. The deploy timer downloads this file from
 # main every 5 minutes, so a merged change here deploys like a new image.
-# Secrets come from the .env next to it, see docs/staging-server.md
+# Secrets come from the .env next to it, and .env.example lists them
 # Not "meritory", which the local dev stack uses, so the two never share containers
 name: meritory-staging
 

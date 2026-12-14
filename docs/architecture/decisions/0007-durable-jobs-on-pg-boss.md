@@ -7,7 +7,7 @@
 Background jobs live in Postgres and run through pg-boss 12. The first queue is `mail`, which carries every sign-in email.
 
 - The API adds a job during the request and doesn't wait for the write, so a reset request takes as long whether or not the account exists.
-- The job holds the email sealed with AES-256-GCM under `MAIL_JOB_KEY`. Only the kind of email and the user id are readable. In AWS the key lives in Secrets Manager.
+- The job holds the email sealed with AES-256-GCM under `MAIL_JOB_KEY`. Only the kind of email and the user id are readable. The key comes from the environment, never from the repo.
 - The worker wakes on each new job through LISTEN/NOTIFY, sends it, and deletes the job right away.
 - A 4xx reply, a dropped connection, a 5xx at sign-in or on connecting, or an unknown error retries. A 5xx reply to the envelope or the message, or a job that can't be opened, goes straight to the `mail-dead` queue.
 - Up to 9 tries over about 25 minutes. Waits double from 15 seconds up to 5 minutes, with jitter. Then the job goes to `mail-dead`, still sealed, for a week.

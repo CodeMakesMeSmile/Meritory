@@ -25,7 +25,7 @@
 - **TypeScript 6, not 7.** TypeScript 7 is out, but Expo SDK 58 expects 6.0 and expo-doctor fails on 7. Move when Expo does.
 - **No server build.** Node runs `.ts` files directly as long as they use only erasable syntax (`erasableSyntaxOnly` enforces that). Workspace packages export their source, so the API and worker deploy without a bundler.
 - **Biome.** One fast tool for lint and format instead of ESLint plus Prettier.
-- **RustFS instead of MinIO.** The architecture page names MinIO, but MinIO's images are no longer published on Docker Hub. RustFS speaks the same S3 API and runs from one image. Code only talks to S3, so production on AWS S3 is unaffected.
+- **RustFS instead of MinIO.** MinIO was the first choice, but its images are no longer published on Docker Hub. RustFS speaks the same S3 API and runs from one image. Code only talks to S3, so production on AWS S3 is unaffected.
 - **ts-fsrs with fuzz off.** The phone and server must compute identical schedules from the same review. `SCHEDULER_VERSION` in `packages/learning` is recorded with each review and bumped when the parameters change.
 
 ## Consequences
