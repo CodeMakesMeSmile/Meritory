@@ -151,6 +151,10 @@ describe("the deploy scripts", () => {
     expect(deploy).not.toContain("--force-recreate");
   });
 
+  it("checks the lessons with the image compose runs", () => {
+    expect(read("deploy.sh")).toContain(`API_IMAGE=${services.api?.image}\n`);
+  });
+
   it("keeps the .env readable by root only", () => {
     expect(read("install.sh")).toContain("chmod 0600 /opt/meritory/.env");
   });
