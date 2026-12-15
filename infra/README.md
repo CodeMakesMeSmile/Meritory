@@ -13,6 +13,6 @@ A CDK app with one stack, `MeritoryStaging`. It builds one small Lightsail serve
 
 `pnpm --filter @meritory/infra synth` builds the template without deploying, and needs no AWS account. A deploy needs one, plus the `AlertEmail` parameter for the budget alerts.
 
-`deploy.sh` downloads the lessons from the `bundle` branch of a GitHub repo, which holds the `bundle.json` that `pnpm content:build` writes. `install.sh` prints how to point the server at that repo. If the new API image can't read the lessons, nothing is restarted.
+`deploy.sh` downloads the lessons from the `bundle` branch of a GitHub repo, which holds the `bundle.json` that `pnpm content:build` writes. The API reads that file, mounted read-only, instead of the lessons built into its image. `install.sh` prints how to point the server at that repo. If the new API image can't read the lessons, nothing is restarted.
 
 To run your own copy, change `BASE` in `install.sh` and `deploy.sh`, and the image names in `compose.yml` and `deploy.sh`, to your fork.

@@ -50,7 +50,18 @@ services:
       MAIL_JOB_KEY: ${MAIL_JOB_KEY:?set it in .env}
       # Set by Cloudflare's edge. No port is open, so only the Tunnel reaches the app.
       AUTH_IP_HEADERS: cf-connecting-ip
+      # The lessons deploy.sh downloaded, not the ones in the image
+      CONTENT_BUNDLE_PATH: /lessons/bundle.json
       NODE_OPTIONS: --max-old-space-size=192
+    volumes:
+      # deploy.sh sets LESSONS_ID, and commands run by hand get the last good lessons
+      - type: bind
+        source: ./lessons/${LESSONS_ID:-current}.json
+        target: /lessons/bundle.json
+        read_only: true
+        bind:
+          # Without the file the api doesn't start, instead of reading an empty folder
+          create_host_path: false
     healthcheck:
       test:
         [

@@ -6,12 +6,21 @@ import { parse } from "yaml";
 const read = (name: string) =>
   readFileSync(new URL(`../staging/${name}`, import.meta.url), "utf8");
 
+interface Mount {
+  type: string;
+  source: string;
+  target: string;
+  read_only?: boolean;
+  bind?: { create_host_path?: boolean };
+}
+
 interface Service {
   image: string;
   depends_on?: Record<string, { condition: string }>;
   environment?: Record<string, string>;
   pre_start?: { command: string[] }[];
   ports?: string[];
+  volumes?: (string | Mount)[];
   mem_limit?: string;
   restart?: string;
 }
@@ -21,6 +30,10 @@ const compose = parse(read("compose.yml")) as {
   services: Record<string, Service>;
 };
 const { services } = compose;
+const lessons = services.api?.volumes?.find(
+  (volume): volume is Mount => typeof volume !== "string",
+);
+const lessonsPath = services.api?.environment?.CONTENT_BUNDLE_PATH;
 const APPS = ["api", "worker", "web"];
 const SCRIPTS = ["deploy.sh", "install.sh"];
 const hasDash = spawnSync("dash", ["-c", "true"]).status === 0;
@@ -99,6 +112,28 @@ describe("the staging compose file", () => {
     expect(run).toContain("ENV API_ORIGIN=");
   });
 
+  it("gives the api the downloaded lessons, read-only", () => {
+    expect(lessonsPath).toBe("/lessons/bundle.json");
+    expect(lessons).toEqual({
+      type: "bind",
+      source: `./lessons/\${LESSONS_ID:-current}.json`,
+      target: lessonsPath,
+      read_only: true,
+      bind: { create_host_path: false },
+    });
+  });
+
+  it("mounts files from the server into the api only", () => {
+    for (const [name, service] of Object.entries(services)) {
+      const fromServer = (service.volumes ?? []).filter((volume) =>
+        typeof volume === "string"
+          ? /^[./~]/.test(volume)
+          : volume.type === "bind",
+      );
+      expect(fromServer.length > 0).toBe(name === "api");
+    }
+  });
+
   it("restarts every service after a crash or a reboot", () => {
     for (const service of Object.values(services)) {
       expect(service.restart).toBe("unless-stopped");
@@ -121,6 +156,10 @@ describe("the .env template", () => {
     const used = new Set(
       [...read("compose.yml").matchAll(/\$\{([A-Z_]+)/g)].map((m) => m[1]),
     );
+    // deploy.sh sets these on each run
+    for (const [, name] of read("deploy.sh").matchAll(/^export ([A-Z_]+)$/gm)) {
+      used.delete(name);
+    }
     expect(new Set(keys.map((m) => m[1]))).toEqual(used);
   });
 
@@ -153,6 +192,22 @@ describe("the deploy scripts", () => {
 
   it("checks the lessons with the image compose runs", () => {
     expect(read("deploy.sh")).toContain(`API_IMAGE=${services.api?.image}\n`);
+  });
+
+  it("checks the lessons at the path the api reads them from", () => {
+    const deploy = read("deploy.sh");
+    expect(deploy).toContain(`dst=${lessonsPath},readonly`);
+    expect(deploy).toContain(`check-content.ts ${lessonsPath}\n`);
+  });
+
+  it("saves the lessons under the names the api's mount uses", () => {
+    const deploy = read("deploy.sh");
+    expect(deploy).toMatch(/^cd \/opt\/meritory$/m);
+    expect(deploy).toMatch(/^export LESSONS_ID$/m);
+    expect(deploy).toContain('mv lessons/new "lessons/$LESSONS_ID.json"');
+    expect(deploy).toContain(
+      'ln -f "lessons/$LESSONS_ID.json" lessons/current.json',
+    );
   });
 
   it("keeps the .env readable by root only", () => {
