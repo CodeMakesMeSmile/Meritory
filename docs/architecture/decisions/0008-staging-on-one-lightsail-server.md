@@ -33,7 +33,7 @@ Staging is small and private, so a low fixed cost matters more than managed serv
 
 The server needs IPv4, because GitHub, `ghcr.io`, and the SES SMTP endpoint have no IPv6 addresses. That rules out the cheaper IPv6-only plan.
 
-Pulling images from the server means no deploy keys and no inbound deploy port.
+The server pulls its images and lessons itself, so there's no inbound deploy port. Its only key is a read-only deploy key for the lessons.
 
 One region for everything keeps email and hosting together.
 

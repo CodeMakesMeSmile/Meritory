@@ -1,6 +1,6 @@
 # 0004: AGPL code, all-rights-reserved curriculum
 
-**Status:** Accepted, 2026-11-03
+**Status:** Superseded by [0009](0009-lessons-in-a-private-repo.md), 2026-12-14. Accepted 2026-11-03.
 
 ## Decision
 
