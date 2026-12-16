@@ -1,6 +1,6 @@
 # Contributing
 
-Outside pull requests aren't being accepted yet. A contributor agreement needs to be in place first, because the curriculum in `content/` is licensed separately from the code. Issues and bug reports are welcome.
+Outside pull requests aren't being accepted yet. A contributor agreement needs to be in place first, so the license can still change later. Issues and bug reports are welcome.
 
 ## Running it locally
 
@@ -16,7 +16,7 @@ pnpm dev
 
 In `.env`, set `BETTER_AUTH_SECRET` and `MAIL_JOB_KEY` first. `openssl rand -base64 32` makes a good value for each.
 
-`pnpm dev` builds the content bundle first, because the API won't start without it. Run `pnpm content:build` again after changing content, then restart the API. [The content format](docs/content-format.md) covers every file in `content/`.
+`pnpm dev` builds the content bundle first, because the API won't start without it. Run `pnpm content:build` again after changing content, then restart the API. [The content format](docs/content-format.md) covers every file in a track.
 
 | What | Where |
 |---|---|

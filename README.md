@@ -9,6 +9,6 @@ The prototype is in Figma: [Meritory Prototype](https://www.figma.com/design/bNJ
 
 ## License
 
-The code is open source under the [GNU AGPL v3](LICENSE). If you run a modified version as a public service, you have to publish your changes.
+Everything in this repo is open source under the [GNU AGPL v3](LICENSE), including the small sample track in `content/sample`. If you run a modified version as a public service, you have to publish your changes.
 
-The curriculum in `content/` (questions, rubrics, recall prompts and evaluation prompts) is not open. It's all rights reserved, see [LICENSE-CONTENT.md](LICENSE-CONTENT.md).
+The lessons Meritory teaches from are kept separately, and this license doesn't cover them.

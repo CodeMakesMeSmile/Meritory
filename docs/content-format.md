@@ -1,8 +1,8 @@
 # Content format
 
-The app builds its lessons from the files in `content/`. This guide covers every file in a track, so you can read ours or write your own.
+The app builds its lessons from tracks, which are folders of files. This guide covers every file in one, so you can write your own.
 
-The guide and its examples are under the AGPL, like the code. The lessons in `content/` are not, see [LICENSE-CONTENT.md](../LICENSE-CONTENT.md).
+The guide, its examples, and the sample track are under the AGPL, like the code.
 
 The examples below build one small track, and a test builds them on every pull request, so each one passes the content check as written. Synthetic data for tests lives with the code, not in `content/`.
 
