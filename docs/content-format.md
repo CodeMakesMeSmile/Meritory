@@ -6,6 +6,8 @@ The guide, its examples, and the sample track are under the AGPL, like the code.
 
 The examples below build one small track, and a test builds them on every pull request, so each one passes the content check as written. Synthetic data for tests lives with the code, not in `content/`.
 
+Paths below start at `content/`. Git ignores every folder there except `sample/`, so keep your own tracks in a [private track](#private-tracks) or in [another folder](#tracks-in-another-folder).
+
 - [Add a chapter](#add-a-chapter)
 - [Layout](#layout)
 - [Rules for every file](#rules-for-every-file)

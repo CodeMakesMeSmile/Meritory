@@ -1,0 +1,26 @@
+#!/bin/sh
+# Refuses a push when a commit the remote doesn't have yet adds or changes files
+# in content/ other than the sample track, since a pushed branch is public at once
+set -eu
+
+found=""
+while read -r _ local_oid _ _
+do
+  # Deleting a branch pushes no commits
+  case "$local_oid" in
+    *[!0]*) ;;
+    *) continue ;;
+  esac
+  # Not piped, so a failed git log stops the push
+  files="$(git -c core.quotePath=false log --format= --name-only --diff-filter=d --diff-merges=separate "$local_oid" --not --remotes -- content)"
+  found="$found$files
+"
+done
+
+found="$(printf '%s' "$found" | grep -v -E '^content/(README\.md|sample/.+)$' | sed '/^$/d' | sort -u)"
+if [ -n "$found" ]
+then
+  echo "content/ only takes the sample track, so this push would publish:" >&2
+  printf '%s\n' "$found" >&2
+  exit 1
+fi

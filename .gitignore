@@ -33,11 +33,10 @@ Thumbs.db
 apps/mobile/expo-env.d.ts
 
 
-# Reference material that stays local
-/content/resources
-
-# Private tracks that only load on this machine
-/content/private-*/
+# Only the sample track is tracked in content/
+/content/*
+!/content/README.md
+!/content/sample/
 
 # CDK output
 cdk.out/

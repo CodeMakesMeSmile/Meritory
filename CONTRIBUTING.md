@@ -16,6 +16,8 @@ pnpm dev
 
 In `.env`, set `BETTER_AUTH_SECRET` and `MAIL_JOB_KEY` first. `openssl rand -base64 32` makes a good value for each.
 
+Run `git config core.hooksPath tools/githooks` once after cloning. Its hook stops a push that would add files to `content/` other than the sample track.
+
 `pnpm dev` builds the content bundle first, because the API won't start without it. Run `pnpm content:build` again after changing content, then restart the API. [The content format](docs/content-format.md) covers every file in a track.
 
 | What | Where |
