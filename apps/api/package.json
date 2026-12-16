@@ -10,15 +10,15 @@
     "typecheck": "tsc"
   },
   "dependencies": {
-    "@fastify/rate-limit": "11.2.2",
-    "@fastify/swagger": "^9.9.5",
-    "@fastify/type-provider-typebox": "^6.3.0",
+    "@fastify/rate-limit": "11.3.0",
+    "@fastify/swagger": "^9.10.0",
+    "@fastify/type-provider-typebox": "^6.3.1",
     "@meritory/content": "workspace:*",
     "@meritory/contracts": "workspace:*",
     "@meritory/learning": "workspace:*",
     "@meritory/server": "workspace:*",
-    "fastify": "^5.12.8",
-    "typebox": "^1.4.7"
+    "fastify": "^5.12.9",
+    "typebox": "^1.4.9"
   },
   "devDependencies": {
     "@meritory/security-testing": "workspace:*"
