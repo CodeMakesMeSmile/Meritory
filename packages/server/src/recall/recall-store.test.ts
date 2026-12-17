@@ -106,6 +106,102 @@ describe.skipIf(!url)("recall store against Postgres", () => {
     });
   });
 
+  describe("cards a chapter gains", () => {
+    const HOUR = 60 * MINUTE;
+    // A chapter name of its own, so a gain reaches no other test's learner
+    const own = (): ChapterCards => ({
+      ...CHAPTER,
+      chapterId: `gains-${randomUUID()}`,
+    });
+    const grow = (chapter: ChapterCards): ChapterCards => ({
+      ...chapter,
+      cards: [...chapter.cards, { id: "card-d", version: 1 }],
+    });
+
+    it("adds them as new to everyone who started the chapter, and nobody else", async () => {
+      const [me, you, them] = [await user(), await user(), await user()];
+      const chapter = own();
+      await store.start(me, chapter, start);
+      await store.start(you, chapter, start);
+      await store.review(
+        me,
+        input({ chapterId: chapter.chapterId }),
+        later(MINUTE),
+      );
+      const before = await store.cards(me);
+
+      expect(await store.addGainedCards([grow(chapter)], later(HOUR))).toBe(2);
+      const after = await store.cards(me);
+      expect(after).toHaveLength(4);
+      for (const row of before) expect(after).toContainEqual(row);
+      expect(after.find((row) => row.cardId === "card-d")).toMatchObject({
+        position: 3,
+        addedAt: later(HOUR),
+        card: { scheduleStatus: "new", dueAt: later(HOUR) },
+      });
+      expect(await store.cards(you)).toHaveLength(4);
+      expect(await store.cards(them)).toEqual([]);
+    });
+
+    it("finds a gained card even when another was removed", async () => {
+      const me = await user();
+      const chapter = own();
+      await store.start(me, chapter, start);
+      const swapped = {
+        ...chapter,
+        cards: [...chapter.cards.slice(0, 2), { id: "card-d", version: 1 }],
+      };
+      expect(await store.addGainedCards([swapped], later(HOUR))).toBe(1);
+      expect((await store.cards(me)).map((row) => row.cardId).sort()).toEqual([
+        "card-a",
+        "card-b",
+        "card-c",
+        "card-d",
+      ]);
+    });
+
+    it("adds nothing when nothing was gained or nobody started", async () => {
+      const me = await user();
+      const chapter = own();
+      await store.start(me, chapter, start);
+      expect(
+        await store.addGainedCards([chapter, grow(own())], later(HOUR)),
+      ).toBe(0);
+      expect(await store.cards(me)).toHaveLength(3);
+    });
+
+    it("adds each card once when two starts run at the same time", async () => {
+      const me = await user();
+      const chapter = own();
+      await store.start(me, chapter, start);
+      const counts = await Promise.all([
+        store.addGainedCards([grow(chapter)], later(HOUR)),
+        store.addGainedCards([grow(chapter)], later(HOUR)),
+      ]);
+      expect(counts[0] + counts[1]).toBe(1);
+      expect(await store.cards(me)).toHaveLength(4);
+    });
+
+    it("treats attack strings in card ids as plain text", async () => {
+      const me = await user();
+      const chapter = {
+        ...own(),
+        cards: SQL_ATTACKS.map((id) => ({ id, version: 1 })),
+      };
+      await store.start(
+        me,
+        { ...chapter, cards: chapter.cards.slice(0, 1) },
+        start,
+      );
+      expect(await store.addGainedCards([chapter], later(HOUR))).toBe(
+        SQL_ATTACKS.length - 1,
+      );
+      expect((await store.cards(me)).map((row) => row.cardId).sort()).toEqual(
+        [...SQL_ATTACKS].sort(),
+      );
+    });
+  });
+
   describe("recording a review", () => {
     it("schedules the card and logs the review", async () => {
       const me = await user();

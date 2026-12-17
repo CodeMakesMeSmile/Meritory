@@ -20,6 +20,7 @@ import {
   desc,
   eq,
   gte,
+  inArray,
   isNotNull,
   lt,
   max,
@@ -276,6 +277,34 @@ const cardWhere = (userId: string, key: CardKey) =>
   );
 
 export function createRecallStore(db: Database["db"]) {
+  /** Adds the chapter's cards as new, and skips any already there */
+  async function start(
+    userId: string,
+    chapter: ChapterCards,
+    now: Date,
+  ): Promise<number> {
+    if (chapter.cards.length === 0) return 0;
+    const added = await db
+      .insert(recallCards)
+      .values(
+        chapter.cards.map((card, position) => ({
+          userId,
+          trackId: chapter.trackId,
+          chapterId: chapter.chapterId,
+          cardId: card.id,
+          position,
+          cardVersion: card.version,
+          ...scheduleColumns(
+            newRecallCard(keyOf({ ...chapter, cardId: card.id }), now),
+          ),
+          addedAt: now,
+        })),
+      )
+      .onConflictDoNothing()
+      .returning({ cardId: recallCards.cardId });
+    return added.length;
+  }
+
   async function recordOnce(
     userId: string,
     input: ReviewInput,
@@ -434,32 +463,54 @@ export function createRecallStore(db: Database["db"]) {
         .where(eq(learnerSettings.userId, userId));
     },
 
-    /** Adds the chapter's cards as new, and skips any already there */
-    async start(
-      userId: string,
-      chapter: ChapterCards,
-      now: Date,
-    ): Promise<number> {
-      if (chapter.cards.length === 0) return 0;
-      const added = await db
-        .insert(recallCards)
-        .values(
-          chapter.cards.map((card, position) => ({
-            userId,
-            trackId: chapter.trackId,
-            chapterId: chapter.chapterId,
-            cardId: card.id,
-            position,
-            cardVersion: card.version,
-            ...scheduleColumns(
-              newRecallCard(keyOf({ ...chapter, cardId: card.id }), now),
-            ),
-            addedAt: now,
-          })),
-        )
-        .onConflictDoNothing()
-        .returning({ cardId: recallCards.cardId });
-      return added.length;
+    start,
+
+    /**
+     * Adds cards these chapters have gained to every account that started
+     * them, as new, and returns how many. Reads never change anything, so the
+     * API runs this as it starts, which is the only time the lessons change.
+     */
+    async addGainedCards(chapters: ChapterCards[], now: Date): Promise<number> {
+      const chapterKeys = chapters.map(
+        (chapter) => `${chapter.trackId}/${chapter.chapterId}`,
+      );
+      const cardKeys = chapters.flatMap((chapter) =>
+        chapter.cards.map((card) => keyOf({ ...chapter, cardId: card.id })),
+      );
+      if (cardKeys.length === 0) return 0;
+      const chapterKey = sql`concat_ws('/', ${recallCards.trackId}, ${recallCards.chapterId})`;
+      const cardKey = sql`concat_ws('/', ${recallCards.trackId}, ${recallCards.chapterId}, ${recallCards.cardId})`;
+      // Counts only cards still in the chapter, so a removed card can't hide a gained one
+      const started = await db
+        .select({
+          userId: recallCards.userId,
+          trackId: recallCards.trackId,
+          chapterId: recallCards.chapterId,
+          have: sql<number>`count(*) filter (where ${inArray(cardKey, cardKeys)})`.mapWith(
+            Number,
+          ),
+        })
+        .from(recallCards)
+        .where(inArray(chapterKey, chapterKeys))
+        .groupBy(
+          recallCards.userId,
+          recallCards.trackId,
+          recallCards.chapterId,
+        );
+      const byKey = new Map(
+        chapters.map((chapter) => [
+          `${chapter.trackId}/${chapter.chapterId}`,
+          chapter,
+        ]),
+      );
+      const added = await Promise.all(
+        started.flatMap((row) => {
+          const chapter = byKey.get(`${row.trackId}/${row.chapterId}`);
+          if (!chapter || row.have >= chapter.cards.length) return [];
+          return [start(row.userId, chapter, now)];
+        }),
+      );
+      return added.reduce((sum, count) => sum + count, 0);
     },
 
     async cards(userId: string): Promise<StoredRecallCard[]> {

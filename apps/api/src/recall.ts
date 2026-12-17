@@ -62,7 +62,7 @@ const perMinute = (max: number, groupId: string) => ({
 
 type BundleIndex = {
   order: Map<string, number>;
-  versions: Map<string, number>;
+  cards: Map<string, { version: number; place: number }>;
 };
 const indexes = new WeakMap<ServedChapter[], BundleIndex>();
 
@@ -71,35 +71,53 @@ function bundleIndex(chapters: ServedChapter[]): BundleIndex {
   const kept = indexes.get(chapters);
   if (kept) return kept;
   const order = new Map<string, number>();
-  const versions = new Map<string, number>();
+  const cards = new Map<string, { version: number; place: number }>();
   chapters.forEach((chapter, index) => {
     const key = chapterKey(chapter.trackId, chapter.chapterId);
     order.set(key, index);
-    for (const card of chapter.cards) {
-      versions.set(`${key}/${card.id}`, card.version);
-    }
+    chapter.cards.forEach((card, place) => {
+      cards.set(`${key}/${card.id}`, { version: card.version, place });
+    });
   });
-  const built = { order, versions };
+  const built = { order, cards };
   indexes.set(chapters, built);
   return built;
 }
 
-/** Cards still in the bundle, with the chapter's place in it and the card's current version */
+/**
+ * Cards still in the bundle, with their current version. Chapters come in
+ * the order they were started, so a card a chapter gains later comes up
+ * beside its chapter, in the chapter's own order.
+ */
 function liveCards(stored: StoredRecallCard[], chapters: ServedChapter[]) {
-  const { order, versions } = bundleIndex(chapters);
+  const { order, cards } = bundleIndex(chapters);
+  const startedAt = new Map<string, number>();
+  for (const row of stored) {
+    const key = chapterKey(row.trackId, row.chapterId);
+    const at = row.addedAt.getTime();
+    startedAt.set(key, Math.min(at, startedAt.get(key) ?? at));
+  }
   return stored
     .flatMap((row) => {
       const key = chapterKey(row.trackId, row.chapterId);
-      const version = versions.get(`${key}/${row.cardId}`);
+      const card = cards.get(`${key}/${row.cardId}`);
       const chapterOrder = order.get(key);
-      if (version === undefined || chapterOrder === undefined) return [];
-      return [{ ...row, version, chapterOrder }];
+      if (card === undefined || chapterOrder === undefined) return [];
+      return [
+        {
+          ...row,
+          version: card.version,
+          place: card.place,
+          chapterOrder,
+          chapterStartedAt: startedAt.get(key) ?? 0,
+        },
+      ];
     })
     .sort(
       (a, b) =>
-        a.addedAt.getTime() - b.addedAt.getTime() ||
+        a.chapterStartedAt - b.chapterStartedAt ||
         a.chapterOrder - b.chapterOrder ||
-        a.position - b.position,
+        a.place - b.place,
     );
 }
 

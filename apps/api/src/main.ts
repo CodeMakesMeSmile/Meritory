@@ -61,6 +61,7 @@ const auth = createAuth({
       })
     : undefined,
 });
+const recall = createRecallStore(database.db);
 const app = await buildApp(
   {
     pingDatabase: database.ping,
@@ -84,7 +85,7 @@ const app = await buildApp(
     }),
     currentSession: createSessionLookup(auth),
     content,
-    recall: createRecallStore(database.db),
+    recall,
     practice: createPracticeStore(database.db, {
       maxRuns: MAX_RUNS,
       deadlineGraceMs: DEADLINE_GRACE_MS,
@@ -110,4 +111,7 @@ process.once("SIGINT", () => void shutdown("SIGINT"));
 
 // Fails fast if the migrate step hasn't set up the queue
 await boss.start();
+// Lessons only change with a restart, so cards a started chapter gained join here
+const added = await recall.addGainedCards(content.chapters, new Date());
+if (added > 0) app.log.info({ added }, "added new cards to started chapters");
 await app.listen({ port: config.port, host: config.host });
