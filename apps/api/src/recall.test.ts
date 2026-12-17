@@ -785,6 +785,53 @@ describe.skipIf(!url)("recall routes against Postgres", () => {
     );
   });
 
+  it("puts a gained card with its own chapter, in the chapter's order", async () => {
+    const me = await person();
+    const own = ownChapter();
+    const second: ServedChapter = {
+      trackId: "sample",
+      chapterId: `copy-${randomUUID()}`,
+      cards: [{ id: "second-card", version: 1 }],
+    };
+    // Before the other chapter in the lessons, but started after it
+    clock = NINE_AM;
+    const api = await reopen(me, withChapters(second, own.chapter));
+    await api.inject({
+      method: "POST",
+      url: own.startUrl,
+      headers: me.headers,
+    });
+    clock = new Date(NINE_AM.getTime() + MINUTE);
+    await api.inject({
+      method: "POST",
+      url: `/v1/recall/tracks/sample/chapters/${second.chapterId}/start`,
+      headers: me.headers,
+    });
+    // Room for every new card, so the whole order shows
+    await api.inject({
+      method: "PUT",
+      url: "/v1/me/settings",
+      headers: me.headers,
+      payload: { newCardsPerDay: 20 },
+    });
+
+    clock = new Date(NINE_AM.getTime() + HOUR);
+    await store.addGainedCards([own.grown], clock);
+    const api2 = await reopen(me, withChapters(second, own.grown));
+    const body = (
+      await api2.inject({ url: "/v1/recall/session", headers: me.headers })
+    ).json();
+    expect(
+      body.cards.map(
+        (c: { chapterId: string; cardId: string }) =>
+          `${c.chapterId}/${c.cardId}`,
+      ),
+    ).toEqual([
+      ...own.grown.cards.map((card) => `${own.chapter.chapterId}/${card.id}`),
+      `${second.chapterId}/second-card`,
+    ]);
+  });
+
   it("saves a known time zone by its IANA name and refuses others", async () => {
     const me = await person();
     const api = await signedIn([me]);
