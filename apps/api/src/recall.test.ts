@@ -9,7 +9,7 @@ import {
 import { testUsers } from "@meritory/server/testing";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "./app.ts";
-import type { ServedContent } from "./content.ts";
+import type { ServedChapter, ServedContent } from "./content.ts";
 import { RECALL_LIMITS } from "./recall.ts";
 import type { CurrentSession } from "./session.ts";
 import { builtContent } from "./test-content.ts";
@@ -18,7 +18,8 @@ const url = process.env.TEST_DATABASE_URL;
 
 const ORIGIN = "https://meritory.test";
 const MINUTE = 60 * 1000;
-const DAY = 24 * 60 * MINUTE;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
 // 9 a.m. in Toronto
 const NINE_AM = new Date("2026-11-19T14:00:00Z");
 
@@ -312,6 +313,42 @@ describe.skipIf(!url)("recall routes against Postgres", () => {
   const chapterCards = () =>
     content.chapters.find((c) => c.chapterId === "splitting-amounts")?.cards ??
     [];
+
+  const ADDED = { id: "split-added", version: 1 };
+
+  // The sample cards under a chapter name of their own, so a gain reaches no other test
+  function ownChapter() {
+    const chapter: ServedChapter = {
+      trackId: "sample",
+      chapterId: `copy-${randomUUID()}`,
+      cards: chapterCards(),
+    };
+    const [first, ...rest] = chapter.cards;
+    const grown: ServedChapter = {
+      ...chapter,
+      cards: [...(first ? [first] : []), ADDED, ...rest],
+    };
+    const startUrl = `/v1/recall/tracks/sample/chapters/${chapter.chapterId}/start`;
+    return { chapter, grown, startUrl };
+  }
+
+  const withChapters = (...chapters: ServedChapter[]): ServedContent => ({
+    ...content,
+    chapters: [...chapters, ...content.chapters],
+  });
+
+  async function reopen(
+    me: Awaited<ReturnType<typeof person>>,
+    served: ServedContent,
+  ) {
+    await app?.close();
+    return start({
+      recall: store,
+      sessions: { [me.cookie]: me.session },
+      content: served,
+      now,
+    });
+  }
 
   it("starts a chapter once and lists its cards as new", async () => {
     const me = await person();
@@ -653,6 +690,99 @@ describe.skipIf(!url)("recall routes against Postgres", () => {
     expect(
       body.cards.some((c: { cardId: string }) => c.cardId === removed),
     ).toBe(false);
+  });
+
+  it("never adds cards when recall is read", async () => {
+    const me = await person();
+    const own = ownChapter();
+    clock = NINE_AM;
+    const api = await reopen(me, withChapters(own.chapter));
+    await api.inject({
+      method: "POST",
+      url: own.startUrl,
+      headers: me.headers,
+    });
+
+    const api2 = await reopen(me, withChapters(own.grown));
+    const due = (
+      await api2.inject({ url: "/v1/recall/due", headers: me.headers })
+    ).json();
+    await api2.inject({ url: "/v1/recall/session", headers: me.headers });
+    expect(due.chapters).toEqual([
+      expect.objectContaining({
+        chapterId: own.chapter.chapterId,
+        new: own.chapter.cards.length,
+        total: own.grown.cards.length,
+      }),
+    ]);
+    expect(await store.cards(me.id)).toHaveLength(own.chapter.cards.length);
+  });
+
+  it("counts a gained card toward the new cards a day", async () => {
+    const me = await person();
+    const own = ownChapter();
+    clock = NINE_AM;
+    const api = await reopen(me, withChapters(own.chapter));
+    await api.inject({
+      method: "POST",
+      url: own.startUrl,
+      headers: me.headers,
+    });
+    for (const card of own.chapter.cards.slice(0, 10)) {
+      await api.inject({
+        method: "POST",
+        url: "/v1/recall/reviews",
+        headers: me.headers,
+        payload: review({
+          chapterId: own.chapter.chapterId,
+          cardId: card.id,
+          rating: "easy",
+        }),
+      });
+    }
+
+    clock = new Date(NINE_AM.getTime() + HOUR);
+    expect(await store.addGainedCards([own.grown], clock)).toBe(1);
+    const api2 = await reopen(me, withChapters(own.grown));
+    const session = async () =>
+      (
+        await api2.inject({ url: "/v1/recall/session", headers: me.headers })
+      ).json();
+    expect(await session()).toEqual({ newLeftToday: 0, cards: [] });
+    clock = new Date(NINE_AM.getTime() + DAY);
+    const ids = (await session()).cards.map(
+      (c: { cardId: string }) => c.cardId,
+    );
+    expect(ids).toContain(ADDED.id);
+  });
+
+  it("dates a gained card's first review no earlier than when it was added", async () => {
+    const me = await person();
+    const own = ownChapter();
+    clock = NINE_AM;
+    const api = await reopen(me, withChapters(own.chapter));
+    await api.inject({
+      method: "POST",
+      url: own.startUrl,
+      headers: me.headers,
+    });
+
+    clock = new Date(NINE_AM.getTime() + HOUR);
+    await store.addGainedCards([own.grown], clock);
+    const api2 = await reopen(me, withChapters(own.grown));
+    const res = await api2.inject({
+      method: "POST",
+      url: "/v1/recall/reviews",
+      headers: me.headers,
+      payload: review({
+        chapterId: own.chapter.chapterId,
+        cardId: ADDED.id,
+        rating: "again",
+      }),
+    });
+    expect(res.json().dueAt).toBe(
+      new Date(clock.getTime() + MINUTE).toISOString(),
+    );
   });
 
   it("saves a known time zone by its IANA name and refuses others", async () => {
