@@ -6,6 +6,7 @@ import type {
   RecallDueResponse,
   RecallSessionResponse,
   SettingsResponse,
+  SkillsResponse,
   TransferChecksResponse,
   WeekHoursResponse,
 } from "@meritory/contracts";
@@ -91,4 +92,14 @@ export function getWeekHours(path: string): Promise<WeekHoursResponse> {
 
 export function getSettings(path: string): Promise<SettingsResponse> {
   return serverGet<SettingsResponse>("/v1/me/settings", path);
+}
+
+export function getSkills(
+  trackId: string,
+  path: string,
+): Promise<SkillsResponse> {
+  return serverGet<SkillsResponse>(
+    `/v1/tracks/${encodeURIComponent(trackId)}/skills`,
+    path,
+  );
 }
