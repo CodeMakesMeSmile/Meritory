@@ -16,6 +16,19 @@ export {
   type TargetSettings,
 } from "./interview.ts";
 export {
+  firstTryPasses,
+  PROGRESS_DAYS,
+  type PracticeResult,
+  type ProgressAnswer,
+  practiceResults,
+  progressStart,
+  READINESS_GOALS,
+  type RecallResults,
+  recallResults,
+  rehearsalPasses,
+  type TrackResults,
+} from "./progress.ts";
+export {
   buildRecallQueue,
   NEW_CARDS_PER_DAY,
   type QueueLimits,
