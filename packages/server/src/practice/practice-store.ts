@@ -11,6 +11,7 @@ import {
   isNull,
   lte,
   max,
+  type SQL,
   sql,
 } from "drizzle-orm";
 import type { Database } from "../db/client.ts";
@@ -87,12 +88,14 @@ export type StoredPracticeSummary = Pick<
   "id" | "mode" | "startedAt" | "total" | "max" | "passed"
 > & { finishedAt: Date };
 
-/** A finished session, as evidence for its exercise's skills */
+/** A finished session, as evidence for its exercise's skills and for Progress */
 export interface FinishedPractice {
+  trackId: string;
   chapterId: string;
   exerciseId: string;
   kind: PracticeKind;
   mode: PracticeMode;
+  rubricId: string;
   finishedAt: Date;
   /** Null when the rubric changed during the session */
   passed: boolean | null;
@@ -342,6 +345,56 @@ export function createPracticeStore(
       );
   }
 
+  /** The learner's finished sessions with their last run, newest first */
+  async function finishedSessions(
+    userId: string,
+    inTrack?: SQL,
+  ): Promise<FinishedPractice[]> {
+    const lastRun = db
+      .select({ status: practiceRuns.status })
+      .from(practiceRuns)
+      .where(eq(practiceRuns.sessionId, practiceSessions.id))
+      .orderBy(desc(practiceRuns.ranAt))
+      .limit(1)
+      .as("last_run");
+    const rows = await db
+      .select({
+        trackId: practiceSessions.trackId,
+        chapterId: practiceSessions.chapterId,
+        exerciseId: practiceSessions.exerciseId,
+        kind: practiceSessions.kind,
+        mode: practiceSessions.mode,
+        rubricId: practiceSessions.rubricId,
+        finishedAt: practiceSessions.finishedAt,
+        passed: practiceSessions.passed,
+        lookedUp: practiceSessions.lookedUp,
+        lastRun: lastRun.status,
+        checkId: transferChecks.id,
+      })
+      .from(practiceSessions)
+      .leftJoinLateral(lastRun, sql`true`)
+      .leftJoin(
+        transferChecks,
+        eq(transferChecks.checkSessionId, practiceSessions.id),
+      )
+      .where(
+        and(
+          eq(practiceSessions.userId, userId),
+          inTrack,
+          isNotNull(practiceSessions.finishedAt),
+        ),
+      )
+      .orderBy(desc(practiceSessions.finishedAt));
+    return rows.map(({ lastRun, checkId, ...row }) => ({
+      ...row,
+      kind: row.kind as PracticeKind,
+      mode: row.mode as PracticeMode,
+      finishedAt: row.finishedAt as Date,
+      testsPassed: lastRun === "pass",
+      transferCheck: checkId !== null,
+    }));
+  }
+
   return {
     /**
      * Starts a session, or hands back the open one for this exercise and mode.
@@ -441,51 +494,13 @@ export function createPracticeStore(
     },
 
     /** Every finished session in a track, newest first */
-    async finishedIn(
-      userId: string,
-      trackId: string,
-    ): Promise<FinishedPractice[]> {
-      const lastRun = db
-        .select({ status: practiceRuns.status })
-        .from(practiceRuns)
-        .where(eq(practiceRuns.sessionId, practiceSessions.id))
-        .orderBy(desc(practiceRuns.ranAt))
-        .limit(1)
-        .as("last_run");
-      const rows = await db
-        .select({
-          chapterId: practiceSessions.chapterId,
-          exerciseId: practiceSessions.exerciseId,
-          kind: practiceSessions.kind,
-          mode: practiceSessions.mode,
-          finishedAt: practiceSessions.finishedAt,
-          passed: practiceSessions.passed,
-          lookedUp: practiceSessions.lookedUp,
-          lastRun: lastRun.status,
-          checkId: transferChecks.id,
-        })
-        .from(practiceSessions)
-        .leftJoinLateral(lastRun, sql`true`)
-        .leftJoin(
-          transferChecks,
-          eq(transferChecks.checkSessionId, practiceSessions.id),
-        )
-        .where(
-          and(
-            eq(practiceSessions.userId, userId),
-            eq(practiceSessions.trackId, trackId),
-            isNotNull(practiceSessions.finishedAt),
-          ),
-        )
-        .orderBy(desc(practiceSessions.finishedAt));
-      return rows.map(({ lastRun, checkId, ...row }) => ({
-        ...row,
-        kind: row.kind as PracticeKind,
-        mode: row.mode as PracticeMode,
-        finishedAt: row.finishedAt as Date,
-        testsPassed: lastRun === "pass",
-        transferCheck: checkId !== null,
-      }));
+    finishedIn(userId: string, trackId: string): Promise<FinishedPractice[]> {
+      return finishedSessions(userId, eq(practiceSessions.trackId, trackId));
+    },
+
+    /** Every finished session in every track, newest first */
+    finished(userId: string): Promise<FinishedPractice[]> {
+      return finishedSessions(userId);
     },
 
     /** Saves a checked run with its code */

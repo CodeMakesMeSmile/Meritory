@@ -624,10 +624,12 @@ describe.skipIf(!url)("practice store against Postgres", () => {
 
     expect(await store.finishedIn(userId, "dsa")).toEqual([
       {
+        trackId: "dsa",
         chapterId: "splitting-amounts",
         exerciseId: "council-seats",
         kind: "coding",
         mode: "practice",
+        rubricId: "coding-practice",
         finishedAt: later(6 * MINUTE),
         passed: false,
         lookedUp: null,
@@ -635,10 +637,12 @@ describe.skipIf(!url)("practice store against Postgres", () => {
         transferCheck: true,
       },
       {
+        trackId: "dsa",
         chapterId: "splitting-amounts",
         exerciseId: "share-the-bill",
         kind: "coding",
         mode: "practice",
+        rubricId: "coding-practice",
         finishedAt: later(3 * MINUTE),
         passed: true,
         lookedUp: false,
@@ -650,6 +654,12 @@ describe.skipIf(!url)("practice store against Postgres", () => {
     for (const attack of SQL_ATTACKS) {
       expect(await store.finishedIn(userId, attack)).toEqual([]);
     }
+    const everywhere = await store.finished(userId);
+    expect(everywhere.map((session) => session.trackId)).toEqual([
+      "dsa",
+      "dsa",
+      "system-design",
+    ]);
   });
 
   it("refuses a finish worked out before the last run saved", async () => {

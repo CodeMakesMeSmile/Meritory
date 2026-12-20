@@ -781,6 +781,65 @@ describe.skipIf(!url)("recall store against Postgres", () => {
     }
   });
 
+  it("lists every track's answers since a moment, with which were reviews", async () => {
+    const me = await user();
+    const other = await user();
+    const elsewhere = { ...CHAPTER, trackId: "system-design" };
+    for (const chapter of [CHAPTER, elsewhere]) {
+      await store.start(me, chapter, start);
+      await store.start(other, chapter, start);
+    }
+    const answer = async (
+      who: string,
+      minutes: number,
+      over: Partial<ReviewInput> = {},
+    ) => {
+      const at = later(minutes * MINUTE);
+      const review = input({ answeredAt: at, ...over });
+      expect((await store.review(who, review, at)).kind).toBe("saved");
+      return review.id;
+    };
+    const DAY = 24 * 60;
+    // Easy sends a new card straight to review, and a miss there to its steps
+    await answer(me, 1, { rating: "easy" });
+    await answer(me, 30 * DAY, { rating: "again" });
+    await answer(me, 30 * DAY + 10);
+    await answer(me, 30 * DAY + 11, { trackId: "system-design" });
+    const undone = await answer(me, 30 * DAY + 12, { cardId: "card-c" });
+    await store.undo(me, undone, later((30 * DAY + 13) * MINUTE));
+    await answer(other, 30 * DAY);
+
+    const { chapterId } = CHAPTER;
+    const since = later(30 * DAY * MINUTE);
+    expect(await store.answersSince(me, since)).toEqual([
+      {
+        trackId: "dsa",
+        chapterId,
+        cardId: "card-a",
+        at: since,
+        recalled: false,
+        review: true,
+      },
+      {
+        trackId: "dsa",
+        chapterId,
+        cardId: "card-a",
+        at: later((30 * DAY + 10) * MINUTE),
+        recalled: true,
+        review: false,
+      },
+      {
+        trackId: "system-design",
+        chapterId,
+        cardId: "card-a",
+        at: later((30 * DAY + 11) * MINUTE),
+        recalled: true,
+        review: false,
+      },
+    ]);
+    expect(await store.answersSince(me, start)).toHaveLength(4);
+  });
+
   it("goes with the account when it's deleted", async () => {
     const me = await user();
     await store.start(me, CHAPTER, start);
