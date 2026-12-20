@@ -45,6 +45,7 @@ export {
   StartPracticeBody,
   TransferChecksResponse,
 } from "./practice.ts";
+export { ProgressResponse, TrackProgress } from "./progress.ts";
 export {
   ChapterParams,
   InterviewDateResponse,

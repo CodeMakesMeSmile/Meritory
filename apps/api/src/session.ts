@@ -18,6 +18,7 @@ import { type CodeRunner, registerCodeRoutes } from "./code.ts";
 import { registerContentRoutes, type ServedContent } from "./content.ts";
 import { registerHoursRoutes } from "./hours.ts";
 import { registerPracticeRoutes } from "./practice.ts";
+import { registerProgressRoutes } from "./progress.ts";
 import { registerRecallRoutes } from "./recall.ts";
 import { registerSkillsRoutes } from "./skills.ts";
 
@@ -179,6 +180,15 @@ export async function registerSignedInRoutes(
 
     await scope.register((skills) =>
       registerSkillsRoutes(skills, {
+        practice: deps.practice,
+        recall: deps.recall,
+        chapters: deps.content.chapters,
+        now: deps.now ?? (() => new Date()),
+      }),
+    );
+
+    await scope.register((progress) =>
+      registerProgressRoutes(progress, {
         practice: deps.practice,
         recall: deps.recall,
         chapters: deps.content.chapters,
