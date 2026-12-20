@@ -1,0 +1,125 @@
+import rateLimit from "@fastify/rate-limit";
+import { ProgressResponse } from "@meritory/contracts";
+import {
+  firstTryPasses,
+  practiceResults,
+  progressStart,
+  READINESS_GOALS,
+  recallResults,
+  rehearsalPasses,
+  weekStart,
+} from "@meritory/learning";
+import type { PracticeStore, RecallStore } from "@meritory/server";
+import type { FastifyInstance } from "fastify";
+import type { ServedChapter } from "./content.ts";
+import { interviewAnswer } from "./learner-day.ts";
+import { servedCards } from "./served-cards.ts";
+import type { CurrentSession } from "./session.ts";
+
+export interface ProgressDependencies {
+  practice: PracticeStore;
+  recall: RecallStore;
+  chapters: ServedChapter[];
+  /** The server's clock, which tests replace */
+  now: () => Date;
+}
+
+/** Reads each user may make in a minute */
+export const PROGRESS_READS = 60;
+
+/** A count toward a goal, which never goes past it */
+const gate = (passed: number, goal: number) => ({
+  passed: Math.min(passed, goal),
+  goal,
+});
+
+export async function registerProgressRoutes(
+  scope: FastifyInstance,
+  deps: ProgressDependencies,
+) {
+  const trackIds = [...new Set(deps.chapters.map(({ trackId }) => trackId))];
+  const medium = new Set(
+    deps.chapters.flatMap(({ trackId, exercises = [] }) =>
+      exercises
+        .filter((exercise) => exercise.difficulty === "medium")
+        .map((exercise) => `${trackId}/${exercise.id}`),
+    ),
+  );
+
+  await scope.register(rateLimit, {
+    global: false,
+    // After the session check, so each user has their own count
+    hook: "preHandler",
+    keyGenerator: (request) => request.user?.id ?? request.ip,
+    errorResponseBuilder: (_request, context) => ({
+      statusCode: 429,
+      message: `Too many requests. Try again in ${context.after}.`,
+    }),
+  });
+
+  scope.get(
+    "/progress",
+    {
+      schema: {
+        summary: "Your recall and practice results, and the readiness goals",
+        tags: ["progress"],
+        response: { 200: ProgressResponse },
+      },
+      config: {
+        rateLimit: { max: PROGRESS_READS, timeWindow: "1 minute" },
+      },
+    },
+    async (request) => {
+      const { user } = request.current as CurrentSession;
+      const now = deps.now();
+      const { day, queue } = await servedCards(
+        deps.recall,
+        deps.chapters,
+        user.id,
+        now,
+      );
+      const { learner, timeZone } = day.stored;
+      const since = progressStart(now, timeZone, learner.dayStartsAt);
+      const [answers, finished] = await Promise.all([
+        deps.recall.answersSince(user.id, since),
+        deps.practice.finished(user.id),
+      ]);
+      const byTrack = practiceResults(finished, since);
+      return {
+        recall: {
+          ...recallResults(
+            answers.map((answer) => ({
+              ...answer,
+              card: `${answer.trackId}/${answer.chapterId}/${answer.cardId}`,
+            })),
+            weekStart(now, timeZone, learner.dayStartsAt),
+            timeZone,
+            learner.dayStartsAt,
+          ),
+          dueToday: queue.filter(
+            ({ scheduleStatus }) => scheduleStatus !== "new",
+          ).length,
+          target: Math.round(
+            interviewAnswer(day.stored, now).answer.target * 100,
+          ),
+        },
+        tracks: trackIds.flatMap((trackId) => {
+          const results = byTrack.get(trackId);
+          return results ? [{ trackId, ...results }] : [];
+        }),
+        gates: {
+          firstTries: gate(
+            firstTryPasses(finished, (trackId, exerciseId) =>
+              medium.has(`${trackId}/${exerciseId}`),
+            ),
+            READINESS_GOALS.firstTries,
+          ),
+          rehearsals: gate(
+            rehearsalPasses(finished),
+            READINESS_GOALS.rehearsals,
+          ),
+        },
+      } satisfies ProgressResponse;
+    },
+  );
+}

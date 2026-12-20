@@ -18,6 +18,7 @@ export interface ServedExercise {
   id: string;
   title: string;
   kind: "coding" | "design";
+  difficulty: "easy" | "medium" | "hard";
   /** The paired exercise in the same chapter, tried a few days later */
   sibling: string;
   version: number;
@@ -93,6 +94,7 @@ export function indexContent(bundle: Pick<Bundle, "tracks">): ServedChapter[] {
             id: exercise.id,
             title: exercise.title,
             kind: exercise.kind,
+            difficulty: exercise.difficulty,
             sibling: exercise.sibling,
             version: exercise.version,
             requires: exercise.requires ?? [],

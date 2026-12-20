@@ -153,3 +153,38 @@ export function nextRecallDayStart(
     startHour,
   );
 }
+
+/** When the recall day this many days before the one starting at dayStart began */
+export function earlierDayStart(
+  dayStart: Date,
+  days: number,
+  timeZone: string,
+  startHour = DAY_STARTS_AT_HOUR,
+): Date {
+  // 12 hours on sits inside that day, even across a clock change
+  return recallDayStart(
+    new Date(dayStart.getTime() - days * DAY + 12 * HOUR),
+    timeZone,
+    startHour,
+  );
+}
+
+/**
+ * Gives the recall day of each time asked for, which must be oldest first.
+ * Works a day out once and keeps it, since time zone lookups are slow.
+ */
+export function dayReader(
+  timeZone: string,
+  startHour = DAY_STARTS_AT_HOUR,
+): (time: Date) => string {
+  let date = "";
+  let ends = Number.NEGATIVE_INFINITY;
+  return (time) => {
+    if (time.getTime() >= ends) {
+      const day = recallDay(time, timeZone, startHour);
+      date = day.date;
+      ends = nextRecallDayStart(day.start, timeZone, startHour).getTime();
+    }
+    return date;
+  };
+}

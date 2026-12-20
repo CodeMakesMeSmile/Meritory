@@ -70,6 +70,7 @@ export {
   MAX_DURATION_MS,
   type NewSeen,
   type RecallStore,
+  type RecentAnswer,
   type ReviewInput,
   type ReviewResult,
   type SavedReview,

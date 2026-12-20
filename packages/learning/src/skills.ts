@@ -1,5 +1,5 @@
-import { nextRecallDayStart, recallDayStart } from "./day.ts";
-import { addDays, recallDate } from "./interview.ts";
+import { dayReader } from "./day.ts";
+import { addDays } from "./interview.ts";
 
 /** Days a card must be recalled on before its skill can be Independent */
 export const RECALL_DAYS = 3;
@@ -31,15 +31,9 @@ export function cardHistories(
   startHour: number,
 ): Map<string, CardHistory> {
   const histories = new Map<string, CardHistory>();
-  let day = "";
-  let dayEnds = Number.NEGATIVE_INFINITY;
+  const dayOf = dayReader(timeZone, startHour);
   for (const { card, at, recalled, dueAt } of answers) {
-    // Once for each day, since time zone lookups are slow
-    if (at.getTime() >= dayEnds) {
-      day = recallDate(at, timeZone, startHour);
-      const start = recallDayStart(at, timeZone, startHour);
-      dayEnds = nextRecallDayStart(start, timeZone, startHour).getTime();
-    }
+    const day = dayOf(at);
     const history = histories.get(card);
     if (!history) {
       histories.set(card, { days: [{ day, recalled }], dueAt });

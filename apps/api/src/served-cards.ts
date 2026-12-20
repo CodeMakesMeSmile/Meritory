@@ -1,0 +1,90 @@
+import { buildRecallQueue } from "@meritory/learning";
+import type { RecallStore, StoredRecallCard } from "@meritory/server";
+import type { ServedChapter } from "./content.ts";
+import { learnerDay } from "./learner-day.ts";
+
+export const chapterKey = (trackId: string, chapterId: string) =>
+  `${trackId}/${chapterId}`;
+
+type BundleIndex = {
+  order: Map<string, number>;
+  cards: Map<string, { version: number; place: number }>;
+};
+const indexes = new WeakMap<ServedChapter[], BundleIndex>();
+
+// Built once for a bundle, since every due and session read needs it
+function bundleIndex(chapters: ServedChapter[]): BundleIndex {
+  const kept = indexes.get(chapters);
+  if (kept) return kept;
+  const order = new Map<string, number>();
+  const cards = new Map<string, { version: number; place: number }>();
+  chapters.forEach((chapter, index) => {
+    const key = chapterKey(chapter.trackId, chapter.chapterId);
+    order.set(key, index);
+    chapter.cards.forEach((card, place) => {
+      cards.set(`${key}/${card.id}`, { version: card.version, place });
+    });
+  });
+  const built = { order, cards };
+  indexes.set(chapters, built);
+  return built;
+}
+
+/**
+ * Cards still in the bundle, with their current version. Chapters come in
+ * the order they were started, so a card a chapter gains later comes up
+ * beside its chapter, in the chapter's own order.
+ */
+function liveCards(stored: StoredRecallCard[], chapters: ServedChapter[]) {
+  const { order, cards } = bundleIndex(chapters);
+  const startedAt = new Map<string, number>();
+  for (const row of stored) {
+    const key = chapterKey(row.trackId, row.chapterId);
+    const at = row.addedAt.getTime();
+    startedAt.set(key, Math.min(at, startedAt.get(key) ?? at));
+  }
+  return stored
+    .flatMap((row) => {
+      const key = chapterKey(row.trackId, row.chapterId);
+      const card = cards.get(`${key}/${row.cardId}`);
+      const chapterOrder = order.get(key);
+      if (card === undefined || chapterOrder === undefined) return [];
+      return [
+        {
+          ...row,
+          version: card.version,
+          place: card.place,
+          chapterOrder,
+          chapterStartedAt: startedAt.get(key) ?? 0,
+        },
+      ];
+    })
+    .sort(
+      (a, b) =>
+        a.chapterStartedAt - b.chapterStartedAt ||
+        a.chapterOrder - b.chapterOrder ||
+        a.place - b.place,
+    );
+}
+
+/** The queue a sitting would serve today, without the session's length limit */
+export async function servedCards(
+  store: RecallStore,
+  chapters: ServedChapter[],
+  userId: string,
+  now: Date,
+) {
+  const day = await learnerDay(store, userId, now);
+  const cards = liveCards(await store.cards(userId), chapters);
+  const queue = buildRecallQueue(
+    cards.map((stored) => ({
+      dueAt: stored.card.dueAt,
+      scheduleStatus: stored.card.scheduleStatus,
+      trackId: stored.trackId,
+      stored,
+    })),
+    now,
+    day.limits,
+  );
+  return { day, cards, queue };
+}

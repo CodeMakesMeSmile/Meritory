@@ -63,6 +63,13 @@ export interface StoredAnswer {
   dueAt: Date;
 }
 
+export interface RecentAnswer extends CardKey {
+  at: Date;
+  recalled: boolean;
+  /** The card had come due for review, so it wasn't new or in its learning steps */
+  review: boolean;
+}
+
 export interface StoredRecallCard extends CardKey {
   position: number;
   cardVersion: number;
@@ -106,6 +113,9 @@ const GRADES: Record<RecallRating, number> = {
   good: 3,
   easy: 4,
 };
+
+/** The FSRS state of a card that has left its learning steps */
+const REVIEW_STATE = 2;
 
 type CardRow = typeof recallCards.$inferSelect;
 type ReviewRow = typeof recallReviews.$inferSelect;
@@ -654,6 +664,41 @@ export function createRecallStore(db: Database["db"]) {
         at: row.at as Date,
         recalled: rating !== GRADES.again,
         dueAt: row.dueAt as Date,
+      }));
+    },
+
+    /** Every answer since then that still counts, in every track, oldest first */
+    async answersSince(userId: string, since: Date): Promise<RecentAnswer[]> {
+      const undo = alias(recallReviews, "undo");
+      const rows = await db
+        .select({
+          trackId: recallReviews.trackId,
+          chapterId: recallReviews.chapterId,
+          cardId: recallReviews.cardId,
+          at: recallReviews.reviewTime,
+          rating: recallReviews.rating,
+          state: recallReviews.state,
+        })
+        .from(recallReviews)
+        .where(
+          and(
+            eq(recallReviews.userId, userId),
+            isNotNull(recallReviews.rating),
+            gte(recallReviews.reviewTime, since),
+            notExists(
+              db
+                .select({ id: undo.id })
+                .from(undo)
+                .where(eq(undo.undoes, recallReviews.id)),
+            ),
+          ),
+        )
+        .orderBy(asc(recallReviews.reviewTime), asc(recallReviews.acceptedAt));
+      return rows.map(({ rating, state, ...row }) => ({
+        ...row,
+        at: row.at as Date,
+        recalled: rating !== GRADES.again,
+        review: state === REVIEW_STATE,
       }));
     },
 
