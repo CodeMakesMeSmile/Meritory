@@ -3,6 +3,7 @@ import type {
   ContentResponse,
   InterviewDateResponse,
   MeResponse,
+  ProgressResponse,
   RecallDueResponse,
   RecallSessionResponse,
   SettingsResponse,
@@ -92,6 +93,10 @@ export function getWeekHours(path: string): Promise<WeekHoursResponse> {
 
 export function getSettings(path: string): Promise<SettingsResponse> {
   return serverGet<SettingsResponse>("/v1/me/settings", path);
+}
+
+export function getProgress(path: string): Promise<ProgressResponse> {
+  return serverGet<ProgressResponse>("/v1/progress", path);
 }
 
 export function getSkills(

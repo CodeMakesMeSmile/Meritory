@@ -5,22 +5,24 @@ import { KeepSession } from "./keep-session";
 import { LogoLockup } from "./logo";
 import { TimeZoneSync } from "./time-zone-sync";
 
-type Page = "home" | "chapter" | "skill-map" | "settings";
+type Page = "home" | "chapter" | "skill-map" | "progress" | "settings";
 
 function NavItem({
   href,
   current,
+  inset = "px-2 md:px-3",
   children,
 }: {
   href: string;
   current: boolean;
+  inset?: string;
   children: ReactNode;
 }) {
   return (
     <Link
       href={href}
       aria-current={current ? "page" : undefined}
-      className={`focus-ring flex h-control items-center rounded-control px-3 text-body ${
+      className={`focus-ring flex h-control items-center rounded-control text-body ${inset} ${
         current ? "bg-accent text-on-accent" : "text-primary hover:bg-sunken"
       }`}
     >
@@ -52,19 +54,22 @@ export function AppShell({
           <LogoLockup />
         </span>
         {/* On a phone the account sits beside the logo, with the pages on their own row */}
-        <div className="order-3 flex w-full gap-1 md:order-none md:w-auto md:flex-col">
+        <div className="order-3 flex w-full flex-wrap gap-1 md:order-none md:w-auto md:flex-col">
           <NavItem href="/" current={page === "home"}>
             Home
           </NavItem>
           <NavItem href="/skill-map" current={page === "skill-map"}>
             Skill map
           </NavItem>
+          <NavItem href="/progress" current={page === "progress"}>
+            Progress
+          </NavItem>
           <NavItem href="/settings" current={page === "settings"}>
             Settings
           </NavItem>
         </div>
         <div className="order-2 ml-auto flex min-w-0 items-center gap-2 md:order-none md:mt-auto md:ml-0 md:flex-col md:items-stretch md:gap-3">
-          <NavItem href="/account" current={false}>
+          <NavItem href="/account" current={false} inset="px-3">
             <span className="max-w-32 truncate md:max-w-none">{user.name}</span>
           </NavItem>
         </div>
