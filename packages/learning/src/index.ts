@@ -17,9 +17,15 @@ export {
 } from "./interview.ts";
 export {
   afterRecall,
+  CARD_MISSED_DAYS,
+  type CardDay,
+  type CardMistake,
+  cardMistake,
   checkAgain,
   checkExercise,
+  firstAnswers,
   firstRecall,
+  firstUnsolved,
   isKnowledgeGap,
   MISTAKE_DAYS,
   type MissedExercise,
