@@ -280,6 +280,7 @@ describe("Debrief", () => {
             checkFor: {
               ...pair,
               exerciseId: "share-the-bill",
+              cardId: null,
               title: "Share the bill",
             },
             nextCheck: null,

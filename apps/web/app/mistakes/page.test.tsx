@@ -41,6 +41,7 @@ function mistake(change: Partial<Mistake> = {}): Mistake {
   return {
     id: "m1",
     ...SHARE_BILL,
+    cardId: null,
     missedOn: "2026-12-01",
     cause: "code-bug",
     line: "Hand out the spare cents last.",
@@ -122,10 +123,35 @@ describe("Mistakes", () => {
     expect(html).toContain("Done November 28");
   });
 
+  it("sends a card due today to Recall, and leaves it out of the button", async () => {
+    api.mistakes = [
+      mistake(),
+      mistake({
+        id: "c1",
+        exerciseId: null,
+        cardId: "why-shares",
+        title: "Why save each share?",
+        cause: null,
+        line: null,
+        lineFor: null,
+      }),
+    ];
+    const html = await page();
+    expect(html).toContain("2 open, 2 due today");
+    expect(html).toContain("Card missed on 3 different days");
+    expect(html).toMatch(/<a [^>]*href="\/recall">Open Recall<\/a>/);
+    expect(html).toMatch(
+      /<a [^>]*href="\/mistakes\/recall">Recall 1 mistake<\/a>/,
+    );
+  });
+
   it("says so when there's nothing to fix", async () => {
     api.mistakes = [];
     const html = await page();
     expect(html).toContain("Nothing to fix right now");
+    expect(html).toContain(
+      "An exercise you miss waits here for its first recall the next day. A card you miss on 3 different days comes here too.",
+    );
     expect(html).not.toContain("due today");
     expect(html).not.toContain("<table");
   });

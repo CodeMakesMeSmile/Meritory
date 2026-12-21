@@ -85,6 +85,7 @@ function mistake(change: Partial<Mistake> = {}): Mistake {
   return {
     id: "m1",
     ...SHARE_BILL,
+    cardId: null,
     missedOn: "2026-12-01",
     cause: "code-bug",
     line: "Hand out the spare cents last.",
@@ -130,7 +131,7 @@ describe("whatHappensNext", () => {
   const first = { checkFor: null, nextCheck, ifMissed: dates };
   /** A transfer check for a mistake */
   const checking = {
-    checkFor: SHARE_BILL,
+    checkFor: { ...SHARE_BILL, cardId: null },
     nextCheck: null,
     ifMissed: { ...dates, checkAgainOn: "2026-12-12" },
   };
@@ -172,7 +173,10 @@ describe("whatHappensNext", () => {
     const nothing = { ...first, nextCheck: null };
     expect(whatHappensNext(nothing, true, null)).toBeNull();
     // A check a Debrief set, which sets nothing after it
-    const fromDebrief = { ...nothing, checkFor: SHARE_BILL };
+    const fromDebrief = {
+      ...nothing,
+      checkFor: { ...SHARE_BILL, cardId: null },
+    };
     expect(whatHappensNext(fromDebrief, true, null)).toBeNull();
     expect(whatHappensNext(fromDebrief, false, "froze")).toBeNull();
     const unread = { ...first, ifMissed: null };
@@ -266,6 +270,83 @@ describe("mistakeRows", () => {
     }
     expect(missed("something-new")).toBe("Missed December 1");
     expect(missed(null)).toBe("Missed December 1");
+  });
+});
+
+describe("a card missed on 3 days", () => {
+  /** A card's mistake, whose recalls happen in Recall until a missed check */
+  const card = (change: Partial<Mistake> = {}) =>
+    mistake({
+      id: "c1",
+      exerciseId: null,
+      cardId: "why-shares",
+      title: "Why save each share?",
+      cause: null,
+      line: null,
+      lineFor: null,
+      ...change,
+    });
+
+  it("says it's a card, and links a due recall to Recall", () => {
+    const [row] = mistakeRows([card()], content.tracks, THIS_YEAR);
+    expect(row?.title).toBe("Why save each share?");
+    expect(row?.missed).toBe("Card missed on 3 different days");
+    expect(
+      row?.steps.map(({ state, text, link }) => [state, text, link]),
+    ).toEqual([
+      ["due", "DUE", { text: "Open Recall", href: "/recall" }],
+      ["later", "Its next day in Recall", undefined],
+      ["later", "4 days later", undefined],
+    ]);
+    expect(row?.steps[1]?.spoken).toBe("Its next day in Recall after Recall 1");
+  });
+
+  it("dates a recall on the card's own day in Recall", () => {
+    const [row] = mistakeRows(
+      [
+        card({
+          recall1On: "2026-12-03",
+          step: "recall-2",
+          dueOn: "2026-12-07",
+          due: false,
+        }),
+      ],
+      content.tracks,
+      THIS_YEAR,
+    );
+    expect(row?.steps.map(({ text, link }) => [text, link])).toEqual([
+      ["Done December 3", undefined],
+      ["December 7", undefined],
+      ["4 days later", undefined],
+    ]);
+  });
+
+  it("is left out of the Mistakes recall sitting, which Recall does instead", () => {
+    expect(recallsDue([card()])).toEqual([]);
+    expect(recallItems(content, [card()], THIS_YEAR)).toEqual([]);
+  });
+
+  it("takes the exercise way after a missed check gives it a line", () => {
+    const withLine = card({
+      cause: "code-bug",
+      line: "Hand out the spare cents last.",
+      lineFor: SHARE_BILL,
+      missedOn: "2026-12-09",
+    });
+    const [row] = mistakeRows([withLine], content.tracks, THIS_YEAR);
+    expect(row?.missed).toBe(
+      "Transfer check missed December 9. Main cause: Bug in the code",
+    );
+    expect(row?.steps[0]?.link).toBeUndefined();
+    expect(row?.steps[1]?.text).toBe("2 days later");
+    expect(recallsDue([withLine])).toHaveLength(1);
+    expect(recallItems(content, [withLine], THIS_YEAR)).toMatchObject([
+      {
+        id: "c1",
+        title: "Share the bill",
+        line: "Hand out the spare cents last.",
+      },
+    ]);
   });
 });
 
