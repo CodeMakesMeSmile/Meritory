@@ -16,6 +16,7 @@ import { Alert } from "@/components/alert";
 import { Button } from "@/components/button";
 import type { CodeEditor, CodeEditorHandle } from "@/components/code-editor";
 import { CountSquares } from "@/components/count-squares";
+import type { ChapterLink } from "@/components/read-chapter";
 import { useActiveTime } from "@/lib/active-time";
 import {
   CODE_RUN_ERRORS,
@@ -72,7 +73,7 @@ export function CodePractice({
   nonce,
   rubric,
   requires,
-  chapterHref,
+  chapter,
   intro,
 }: {
   trackId: string;
@@ -87,7 +88,7 @@ export function CodePractice({
   nonce?: string;
   rubric: Rubric;
   requires: string[];
-  chapterHref: string;
+  chapter: ChapterLink;
   /** The statement, which the Debrief replaces */
   intro: ReactNode;
 }) {
@@ -368,7 +369,7 @@ export function CodePractice({
           ...(firstPass === null ? {} : { firstPassSeconds: firstPass }),
         }}
         activeNow={() => active.now()}
-        chapterHref={chapterHref}
+        chapter={chapter}
         onBack={closeDebrief}
         onEnded={(problem) => {
           // The next run starts a new session

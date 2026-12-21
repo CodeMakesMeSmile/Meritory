@@ -11,6 +11,7 @@ import {
 import { Alert } from "@/components/alert";
 import { Button } from "@/components/button";
 import { Markdown } from "@/components/markdown";
+import type { ChapterLink } from "@/components/read-chapter";
 import { useActiveTime } from "@/lib/active-time";
 import { shortDate } from "@/lib/activity";
 import {
@@ -111,7 +112,7 @@ export function Rehearsal({
   rubric,
   requires,
   answer,
-  chapterHref,
+  chapter,
   intro,
 }: {
   trackId: string;
@@ -122,7 +123,7 @@ export function Rehearsal({
   rubric: Rubric;
   requires: string[];
   answer: string;
-  chapterHref: string;
+  chapter: ChapterLink;
   /** The statement and mode tabs, which the Debrief replaces */
   intro: ReactNode;
 }) {
@@ -378,7 +379,7 @@ export function Rehearsal({
         }
         extra={{ activeSeconds: active.now() }}
         activeNow={() => active.now()}
-        chapterHref={chapterHref}
+        chapter={chapter}
         onEnded={(problem) => {
           // It's finished on the server, so it leaves this page's open rehearsal
           writeOpenDebrief(trackId, exerciseId, "rehearsal", null);

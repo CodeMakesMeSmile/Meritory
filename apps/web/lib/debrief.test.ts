@@ -1,10 +1,14 @@
 import type { PracticeSession } from "@meritory/contracts";
+import { isKnowledgeGap } from "@meritory/learning";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  becomesMistake,
+  CAUSES,
   checkAnswers,
   checkDay,
   type DebriefAnswers,
   durationText,
+  errorsLeft,
   finishBody,
   NO_ANSWERS,
   readOpenDebrief,
@@ -54,6 +58,39 @@ describe("checkAnswers", () => {
     expect(
       checkAnswers({ ...answered, lesson: "x".repeat(141) }, true).lesson,
     ).toBe("One line to remember must be 140 characters or less.");
+  });
+});
+
+describe("a miss that becomes a mistake", () => {
+  it("is for the same causes the API makes mistakes from", () => {
+    for (const { value } of CAUSES) {
+      expect(becomesMistake(true, value), value).toBe(isKnowledgeGap(value));
+      expect(becomesMistake(false, value), value).toBe(false);
+    }
+    expect(becomesMistake(true, null)).toBe(false);
+  });
+
+  it("needs a line, which spaces don't count as", () => {
+    for (const lesson of ["", "   "]) {
+      expect(checkAnswers({ ...answered, lesson }, true)).toEqual({
+        lesson:
+          "Write one line to save your Debrief. Tomorrow's recall asks for it.",
+      });
+      expect(checkAnswers({ ...answered, lesson }, false)).toEqual({});
+      const froze = { ...answered, lesson, cause: "froze" as const };
+      expect(checkAnswers(froze, true)).toEqual({});
+    }
+  });
+});
+
+describe("errorsLeft", () => {
+  it("clears what's fixed, updates what changed, and adds nothing new", () => {
+    const shown = { cause: "Pick one.", lesson: "Too long." };
+    expect(errorsLeft(shown, { lesson: "Write one." })).toEqual({
+      lesson: "Write one.",
+    });
+    expect(errorsLeft({}, { lesson: "Write one." })).toEqual({});
+    expect(errorsLeft(shown, {})).toEqual({});
   });
 });
 
@@ -199,7 +236,7 @@ describe("transfer checks", () => {
     expect(checkDay("2027-01-01")).toBe("Friday, January 1");
   });
 
-  it("reads the check from the session, and nothing when it can't", async () => {
+  it("reads what comes next from the session, and nothing when it can't", async () => {
     const nextCheck = {
       trackId: "dsa",
       chapterId: "splitting-amounts",
@@ -207,12 +244,23 @@ describe("transfer checks", () => {
       title: "Seats on the student council",
       dueOn: "2026-12-04",
     };
+    const ifMissed = {
+      recallOn: "2026-12-02",
+      check: true,
+      checkAgainOn: null,
+    };
     globalThis.fetch = vi
       .fn()
       .mockResolvedValueOnce(
-        new Response(JSON.stringify({ id: ID, checkFor: null, nextCheck })),
+        new Response(
+          JSON.stringify({ id: ID, checkFor: null, nextCheck, ifMissed }),
+        ),
       ) as typeof fetch;
-    expect(await readTransfer(ID)).toEqual({ checkFor: null, nextCheck });
+    expect(await readTransfer(ID)).toEqual({
+      checkFor: null,
+      nextCheck,
+      ifMissed,
+    });
     globalThis.fetch = vi
       .fn()
       .mockRejectedValueOnce(new TypeError("offline")) as typeof fetch;

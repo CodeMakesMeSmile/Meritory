@@ -21,6 +21,7 @@ import {
   recallsDue,
   refusedText,
   startSitting,
+  whatHappensNext,
   withoutCurrent,
 } from "./mistakes";
 import type { Exercise } from "./practice";
@@ -104,6 +105,62 @@ describe("the days between steps", () => {
   it("are the ones the API schedules with", () => {
     expect(DAYS_AFTER["recall-2"]).toBe(MISTAKE_DAYS["recall-2"]);
     expect(DAYS_AFTER.check).toBe(MISTAKE_DAYS.check);
+  });
+});
+
+describe("whatHappensNext", () => {
+  const dates = { recallOn: "2026-12-10", check: true, checkAgainOn: null };
+  const nextCheck = { ...SEATS, dueOn: "2026-12-12" };
+  const first = { checkFor: null, nextCheck, ifMissed: dates };
+  /** A transfer check for a mistake */
+  const checking = {
+    checkFor: SHARE_BILL,
+    nextCheck: null,
+    ifMissed: { ...dates, checkAgainOn: "2026-12-12" },
+  };
+
+  it("dates Recall 1 on a miss that becomes a mistake, a missed check too", () => {
+    const text =
+      "Recall 1 is tomorrow, Thursday, December 10. Recall 2 comes 2 days later, then a transfer check 4 days after that. Each one shows on Home when it's due.";
+    expect(whatHappensNext(first, false, "code-bug")).toBe(text);
+    expect(whatHappensNext(checking, false, "cant-explain")).toBe(text);
+  });
+
+  it("promises no transfer check when nothing is left to check with", () => {
+    const solved = { ...first, ifMissed: { ...dates, check: false } };
+    expect(whatHappensNext(solved, false, "code-bug")).toBe(
+      "Recall 1 is tomorrow, Thursday, December 10. Recall 2 comes 2 days later. Each one shows on Home when it's due.",
+    );
+  });
+
+  it("keeps the day 3 check for a pass, and for time or nerves", () => {
+    const text =
+      "Transfer check on Saturday, December 12: Seats on the student council, the sibling of this problem. It shows on Home that day.";
+    expect(whatHappensNext(first, true, null)).toBe(text);
+    expect(whatHappensNext(first, false, "froze")).toBe(text);
+    // A cause picked before the scores turned it into a pass doesn't count
+    expect(whatHappensNext(first, true, "code-bug")).toBe(text);
+  });
+
+  it("says how a mistake's transfer check ends", () => {
+    expect(whatHappensNext(checking, true, null)).toBe(
+      "That was the last step, so this mistake is done.",
+    );
+    expect(whatHappensNext(checking, false, "out-of-time")).toBe(
+      "This transfer check comes back on Saturday, December 12. It shows on Home that day.",
+    );
+  });
+
+  it("says nothing until a miss has its cause, or when nothing is set", () => {
+    expect(whatHappensNext(first, false, null)).toBeNull();
+    const nothing = { ...first, nextCheck: null };
+    expect(whatHappensNext(nothing, true, null)).toBeNull();
+    // A check a Debrief set, which sets nothing after it
+    const fromDebrief = { ...nothing, checkFor: SHARE_BILL };
+    expect(whatHappensNext(fromDebrief, true, null)).toBeNull();
+    expect(whatHappensNext(fromDebrief, false, "froze")).toBeNull();
+    const unread = { ...first, ifMissed: null };
+    expect(whatHappensNext(unread, false, "code-bug")).toBeNull();
   });
 });
 

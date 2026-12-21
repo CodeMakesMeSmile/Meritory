@@ -99,7 +99,10 @@ export default async function ExercisePage({ params, searchParams }: Props) {
       ? rehearsalMinutes(rubric.id, settings?.settings.rehearsalMinutes)
       : null;
   const rehearsing = minutes !== null && query.mode === "rehearse";
-  const chapterHref = chapterPath(track.id, chapter.id);
+  const chapterLink = {
+    title: chapter.title,
+    href: chapterPath(track.id, chapter.id),
+  };
   const checking = checks?.checks.find(
     (check) => check.trackId === track.id && check.exerciseId === exercise.id,
   );
@@ -128,10 +131,10 @@ export default async function ExercisePage({ params, searchParams }: Props) {
               <li aria-hidden="true">/</li>
               <li>
                 <Link
-                  href={chapterHref}
+                  href={chapterLink.href}
                   className={`${linkClass} flex h-control items-center`}
                 >
-                  {chapter.title}
+                  {chapterLink.title}
                 </Link>
               </li>
             </ol>
@@ -158,7 +161,7 @@ export default async function ExercisePage({ params, searchParams }: Props) {
               rubric={rubric}
               requires={exercise.requires ?? []}
               answer={exercise.answer}
-              chapterHref={chapterHref}
+              chapter={chapterLink}
               intro={
                 <>
                   {statement}
@@ -175,7 +178,7 @@ export default async function ExercisePage({ params, searchParams }: Props) {
               rubric={rubric}
               requires={exercise.requires ?? []}
               answer={exercise.answer}
-              chapterHref={chapterHref}
+              chapter={chapterLink}
               intro={
                 <>
                   {statement}
@@ -197,7 +200,7 @@ export default async function ExercisePage({ params, searchParams }: Props) {
             nonce={requestHeaders.get(NONCE_HEADER) ?? undefined}
             rubric={rubric}
             requires={exercise.requires ?? []}
-            chapterHref={chapterHref}
+            chapter={chapterLink}
             intro={statement}
           />
         ) : (

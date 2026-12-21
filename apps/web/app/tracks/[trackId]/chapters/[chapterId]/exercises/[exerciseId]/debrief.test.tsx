@@ -1,6 +1,7 @@
+import { ATTACKS, escapeHtml } from "@meritory/security-testing";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { type DebriefAnswers, NO_ANSWERS } from "@/lib/debrief";
+import { checkAnswers, type DebriefAnswers, NO_ANSWERS } from "@/lib/debrief";
 import type { Rubric } from "@/lib/practice";
 import { Debrief, type DebriefProps, type DebriefRun } from "./debrief";
 
@@ -104,7 +105,10 @@ function render(over: Partial<DebriefProps>) {
         note: "Counted only while this page was open and you were typing or clicking.",
       }}
       extra={{}}
-      chapterHref="/tracks/dsa/chapters/splitting-amounts"
+      chapter={{
+        title: "Splitting money",
+        href: "/tracks/dsa/chapters/splitting-amounts",
+      }}
       onBack={noop}
       onSaved={noop}
       onPracticeAgain={noop}
@@ -244,23 +248,21 @@ describe("Debrief", () => {
     chapterId: "splitting-amounts",
   };
 
+  const nextCheck = {
+    ...pair,
+    exerciseId: "council-seats",
+    title: "Seats on the student council",
+    dueOn: "2026-12-04",
+  };
+  const ifMissed = {
+    recallOn: "2026-12-02",
+    check: true,
+    checkAgainOn: null,
+  };
+  const before = { checkFor: null, nextCheck, ifMissed };
+
   it("says when the transfer check falls, before saving", () => {
-    const words = text(
-      render({
-        run: codingRun(8),
-        initial: {
-          transfer: {
-            checkFor: null,
-            nextCheck: {
-              ...pair,
-              exerciseId: "council-seats",
-              title: "Seats on the student council",
-              dueOn: "2026-12-04",
-            },
-          },
-        },
-      }),
-    );
+    const words = text(render({ initial: { transfer: before } }));
     expect(words).toContain(
       "What happens next Transfer check on Friday, December 4: Seats on the student council, the sibling of this problem. It shows on Home that day.",
     );
@@ -281,6 +283,7 @@ describe("Debrief", () => {
               title: "Share the bill",
             },
             nextCheck: null,
+            ifMissed,
           },
         },
       }),
@@ -291,9 +294,99 @@ describe("Debrief", () => {
 
   it("leaves What happens next out when there's no check to set", () => {
     const words = text(
-      render({ initial: { transfer: { checkFor: null, nextCheck: null } } }),
+      render({ initial: { transfer: { ...before, nextCheck: null } } }),
     );
     expect(words).not.toContain("What happens next");
+  });
+
+  const missed = (
+    cause: DebriefAnswers["cause"],
+    over: Partial<DebriefProps> = {},
+  ) =>
+    render({
+      run: codingRun(8),
+      answers: { ...NO_ANSWERS, cause },
+      initial: { transfer: before },
+      ...over,
+    });
+
+  it("asks for the line on a miss that becomes a mistake, and says when it's recalled", () => {
+    const html = missed("code-bug");
+    const words = text(html);
+    expect(words).toContain("One line to remember You&#x27;ll recall it");
+    expect(words).toContain(
+      "You&#x27;ll recall it tomorrow, so say what you&#x27;d do next time. Up to 140 characters.",
+    );
+    expect(html).toContain('aria-required="true"');
+    expect(html).not.toContain("aria-invalid");
+    expect(html).toMatch(
+      /<a [^>]*href="\/tracks\/dsa\/chapters\/splitting-amounts"[^>]*>Read Splitting money in a new tab<\/a>/,
+    );
+    expect(words).toContain(
+      "What happens next Recall 1 is tomorrow, Wednesday, December 2. Recall 2 comes 2 days later, then a transfer check 4 days after that. Each one shows on Home when it&#x27;s due.",
+    );
+    expect(words).not.toContain("Seats on the student council");
+  });
+
+  it("keeps the line optional when time or nerves caused the miss", () => {
+    for (const cause of ["out-of-time", "froze"] as const) {
+      const html = missed(cause);
+      const words = text(html);
+      expect(words).toContain("One line to remember (optional)");
+      expect(words).toContain("In your own words, up to 140 characters.");
+      expect(html).not.toContain("aria-required");
+      expect(words).not.toContain("in a new tab");
+      expect(words).toContain(
+        "What happens next Transfer check on Friday, December 4: Seats on the student council",
+      );
+    }
+  });
+
+  it("waits for the cause before saying what a miss sets", () => {
+    const words = text(missed(null));
+    expect(words).not.toContain("What happens next");
+    // It might be needed, so it isn't called optional yet
+    expect(words).not.toContain("(optional)");
+    const unscored = text(
+      render({ scores: {}, initial: { transfer: before } }),
+    );
+    expect(unscored).not.toContain("What happens next");
+  });
+
+  it("names a missing line on the box, above it", () => {
+    const { lesson } = checkAnswers({ ...NO_ANSWERS, cause: "code-bug" }, true);
+    const html = missed("code-bug", {
+      initial: { transfer: before, errors: { lesson } },
+    });
+    expect(html).toContain('aria-invalid="true"');
+    expect(html).toMatch(
+      /aria-describedby="[^"]*-lesson-hint [^"]*-lesson-error"/,
+    );
+    expect(text(html)).toContain(
+      "One line to remember Error: Write one line to save your Debrief. Tomorrow&#x27;s recall asks for it.",
+    );
+  });
+
+  it("drops the missing line once a score turns the miss into a pass", () => {
+    const { lesson } = checkAnswers({ ...NO_ANSWERS, cause: "code-bug" }, true);
+    const html = render({
+      answers: { ...NO_ANSWERS, cause: "code-bug" },
+      initial: { transfer: before, errors: { lesson } },
+    });
+    expect(text(html)).toContain("One line to remember (optional)");
+    expect(html).not.toContain("aria-invalid");
+    expect(html).not.toContain("Write one line to save");
+  });
+
+  it("shows the line and the chapter's name as plain text", () => {
+    for (const attack of ATTACKS) {
+      const html = missed("code-bug", {
+        answers: { ...NO_ANSWERS, cause: "code-bug", lesson: attack },
+        chapter: { title: attack, href: "/tracks/dsa/chapters/a" },
+      });
+      expect(html).toContain(`Read ${escapeHtml(attack)} in a new tab`);
+      expect(html).toContain(`value="${escapeHtml(attack)}"`);
+    }
   });
 
   it("shows the line to remember once saved", () => {

@@ -1,7 +1,6 @@
 "use client";
 
 import type { MistakeRecallResponse } from "@meritory/contracts";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   type ReactNode,
@@ -14,6 +13,7 @@ import {
 } from "react";
 import { Button, linkClass } from "@/components/button";
 import { Markdown } from "@/components/markdown";
+import { ReadChapter } from "@/components/read-chapter";
 import { shortcutsOn } from "@/lib/device-storage";
 import {
   MISTAKE_RATING_LABELS,
@@ -113,14 +113,7 @@ export function LineAndLesson({
             <Markdown text={lesson.explanation} />
           </>
         )}
-        <Link
-          href={chapter.href}
-          target="_blank"
-          rel="noopener"
-          className={`${linkClass} flex min-h-control items-center self-start`}
-        >
-          Read {chapter.title} in a new tab
-        </Link>
+        <ReadChapter chapter={chapter} />
       </div>
     </>
   );
