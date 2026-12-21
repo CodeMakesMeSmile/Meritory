@@ -61,15 +61,16 @@ const render = (items: SittingCard[]) =>
   renderToStaticMarkup(<Sitting items={items} now={NOW} />);
 
 describe("a recall sitting", () => {
-  it("opens a prompt card with Space as a shortcut", () => {
+  it("opens a prompt card with no line about shortcuts", () => {
     const html = render([item({ type: "prompt", points: ["Leftover cents"] })]);
     expect(html).toContain("When do you round down?");
     expect(html).toContain(
       "Answer in your own words, out loud or typed. A guess still helps.",
     );
     expect(html).toContain("Show key points");
-    expect(html).toContain("You can also press Space to show key points.");
-    expect(html).toContain("Turn off shortcuts");
+    // Settings explains the keys, so the card doesn't
+    expect(html).not.toContain("You can also press");
+    expect(html).not.toContain("shortcuts");
     expect(html).toContain("Stop for now");
   });
 
@@ -168,7 +169,6 @@ describe("a recall sitting", () => {
         }}
         focusOnOpen={false}
         shortcuts
-        onToggleShortcuts={() => {}}
         saving={false}
         onRate={() => {}}
         onDontKnow={() => {}}
@@ -447,7 +447,6 @@ describe("a recall sitting", () => {
         checked={dontKnow}
         focusOnOpen={false}
         shortcuts
-        onToggleShortcuts={() => {}}
         saving={false}
         onRate={() => {}}
         onDontKnow={() => {}}
@@ -492,13 +491,6 @@ describe("a recall sitting", () => {
     const html = renderToStaticMarkup(<Explanation card={card} />);
     expect(html).toContain("Rounding up can add a cent.");
     expect(html).not.toContain("Round down first");
-  });
-
-  it("hides the shortcut hint unless there's a mouse or trackpad", () => {
-    const html = render([item({ type: "prompt", points: ["Leftover cents"] })]);
-    expect(html).toContain(
-      "hidden flex-wrap items-center gap-x-8 any-pointer-fine:flex",
-    );
   });
 
   it("offers Undo with the rating it would undo", () => {

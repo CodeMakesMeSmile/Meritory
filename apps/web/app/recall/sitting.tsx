@@ -30,7 +30,6 @@ import { CountSquares } from "@/components/count-squares";
 import { useActiveClock } from "@/lib/active-time";
 import {
   readStoppedAt,
-  setShortcutsOn,
   shortcutsOn,
   writeStoppedAt,
 } from "@/lib/device-storage";
@@ -364,11 +363,6 @@ export function Sitting({ items, now }: { items: SittingCard[]; now: string }) {
     setAnnouncement(next.kind === "kept" ? next.text : undoRetryText(next));
   }
 
-  function toggleShortcuts() {
-    setShortcutsOn(!shortcuts);
-    setShortcuts(!shortcuts);
-  }
-
   function stop() {
     writeStoppedAt({ done: offset + saved.length, total });
   }
@@ -510,7 +504,6 @@ export function Sitting({ items, now }: { items: SittingCard[]; now: string }) {
           now={loadedAt}
           checked={checked}
           shortcuts={shortcuts}
-          onToggleShortcuts={toggleShortcuts}
           saving={busy}
           onRate={rate}
           onDontKnow={dontKnow}
