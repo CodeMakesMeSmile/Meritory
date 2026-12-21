@@ -1,5 +1,11 @@
 import Type, { type Static } from "typebox";
-import { CheckDate, ExerciseRef, Nullable, UUID } from "./practice.ts";
+import {
+  CheckDate,
+  ExerciseRef,
+  MissedRef,
+  Nullable,
+  UUID,
+} from "./practice.ts";
 
 const RecallStep = Type.Union([
   Type.Literal("recall-1"),
@@ -11,14 +17,17 @@ export type MistakeStep = Static<typeof MistakeStep>;
 
 export const Mistake = Type.Object({
   id: Type.String(),
-  ...ExerciseRef.properties,
+  ...MissedRef.properties,
   /** The day of the latest miss, on the learner's own calendar like every date here */
   missedOn: CheckDate,
   cause: Nullable(Type.String()),
   /** The learner's own line to remember */
   line: Nullable(Type.String()),
-  /** The exercise the line was written for, which is another one after a missed check */
-  lineFor: ExerciseRef,
+  /**
+   * The exercise the line was written for, which is another one after a missed
+   * check. None while a card's recalls happen in Recall.
+   */
+  lineFor: Nullable(ExerciseRef),
   recall1On: Nullable(CheckDate),
   recall2On: Nullable(CheckDate),
   step: MistakeStep,

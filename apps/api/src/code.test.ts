@@ -60,6 +60,7 @@ const OPEN: StoredPracticeSession = {
   activeSeconds: null,
   firstPassSeconds: null,
   checkFor: null,
+  checkForCard: null,
   setCheck: null,
   answer: null,
   total: null,

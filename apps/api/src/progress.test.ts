@@ -56,7 +56,11 @@ const CHAPTERS: ServedChapter[] = [
   {
     trackId: "dsa",
     chapterId: "arrays",
-    cards: ["card-a", "card-b", "card-c"].map((id) => ({ id, version: 1 })),
+    cards: ["card-a", "card-b", "card-c"].map((id) => ({
+      id,
+      version: 1,
+      title: id,
+    })),
     exercises: [
       ...MEDIUM.map((id) => exercise(id)),
       exercise("easy-1", { difficulty: "easy" }),

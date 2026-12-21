@@ -8,11 +8,18 @@ import {
   MistakesResponse,
   type PracticeSession,
 } from "@meritory/contracts";
-import { checkAgain, checkExercise, firstRecall } from "@meritory/learning";
-import type { MistakeStore, StoredMistake } from "@meritory/server";
+import {
+  checkAgain,
+  checkExercise,
+  firstRecall,
+  firstUnsolved,
+} from "@meritory/learning";
+import type { CardChecks, MistakeStore, StoredMistake } from "@meritory/server";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import {
+  type ChapterKey,
   type ExerciseKey,
+  findCard,
   findChapter,
   findExercise,
   type ServedChapter,
@@ -34,14 +41,52 @@ export const MISTAKE_LIMITS = { reads: 60, recalls: 60 } as const;
 
 type Solved = ReadonlyMap<string, ReadonlySet<string>>;
 
-/** The exercise that would check a miss on this one, or nothing once all are solved */
+/** What a mistake is about: an exercise, or a card missed on 3 days */
+interface Missed extends ChapterKey {
+  exerciseId?: string | null;
+  cardId?: string | null;
+}
+
+/** The exercises on a card's skill, in the chapter's order, which could check its mistake */
+export const cardChecks =
+  (chapters: ServedChapter[]): CardChecks =>
+  (key) => {
+    const chapter = findChapter(chapters, key);
+    const served = new Set(chapter?.exercises?.map(({ id }) => id));
+    const skill = chapter?.skills?.find(({ cards }) =>
+      cards.includes(key.cardId),
+    );
+    return skill?.exercises.filter((id) => served.has(id)) ?? [];
+  };
+
+/** The missed exercise's title or the card's question, while the content still has it */
+export function missedTitle(
+  chapters: ServedChapter[],
+  { trackId, chapterId, exerciseId, cardId }: Missed,
+): string | undefined {
+  if (cardId) return findCard(chapters, { trackId, chapterId, cardId })?.title;
+  return exerciseId
+    ? findExercise(chapters, { trackId, chapterId, exerciseId })?.title
+    : undefined;
+}
+
+/** The exercise that would check a miss, or nothing once all are solved */
 function checkOf(
   chapters: ServedChapter[],
-  missed: ExerciseKey,
+  missed: Missed,
   solved: Solved,
   taken?: ReadonlySet<string>,
 ): ServedExercise | undefined {
   const { exercises = [], skills = [] } = findChapter(chapters, missed) ?? {};
+  const inTrack = solved.get(missed.trackId) ?? new Set();
+  if (missed.cardId) {
+    const id = firstUnsolved(
+      cardChecks(chapters)({ ...missed, cardId: missed.cardId }),
+      inTrack,
+      taken,
+    );
+    return exercises.find((e) => e.id === id);
+  }
   const exercise = exercises.find(({ id }) => id === missed.exerciseId);
   if (!exercise) return undefined;
   const sharing = new Set(
@@ -56,7 +101,7 @@ function checkOf(
       sibling: exercises.find((e) => e.id === exercise.sibling)?.id ?? null,
       related: exercises.map((e) => e.id).filter((e) => sharing.has(e)),
     },
-    solved.get(missed.trackId) ?? new Set(),
+    inTrack,
     taken,
   );
   return exercises.find((e) => e.id === id);
@@ -113,12 +158,12 @@ export async function leftUncheckable(
   userId: string,
   { trackId, exerciseId }: ExerciseKey,
 ): Promise<string[]> {
-  // One whose exercise left the content stays, in case it comes back
+  // One whose exercise or card left the content stays, in case it comes back
   const waiting = (await store.open(userId)).filter(
     (mistake) =>
       mistake.step === "check" &&
       mistake.trackId === trackId &&
-      findExercise(chapters, mistake),
+      missedTitle(chapters, mistake) !== undefined,
   );
   if (waiting.length === 0) return [];
   const solved = await store.solved(userId);
@@ -190,38 +235,53 @@ export async function registerMistakeRoutes(
         store.open(user.id),
         store.solved(user.id),
       ]);
+      const at = now();
       const checks = checksDue(chapters, open, solved, day);
       return {
-        // One that lost its exercises to a content change can't be worked, so it's left out
+        // One that lost its exercises or card to a content change can't be worked, so it's left out
         mistakes: open.flatMap((mistake) => {
-          const { trackId, chapterId } = mistake;
+          const { trackId, chapterId, exerciseId, cardId } = mistake;
           const named = (exercise: ServedExercise) => ({
             trackId,
             chapterId,
             exerciseId: exercise.id,
             title: exercise.title,
           });
-          const missed = findExercise(chapters, mistake);
-          if (!missed || isUncheckable(chapters, mistake, solved)) return [];
-          const written = findExercise(chapters, {
-            trackId,
-            chapterId,
-            exerciseId: mistake.lineExerciseId,
-          });
+          const title = missedTitle(chapters, mistake);
+          if (title === undefined || isUncheckable(chapters, mistake, solved)) {
+            return [];
+          }
+          const exerciseOf = (id: string | null) =>
+            id
+              ? findExercise(chapters, { trackId, chapterId, exerciseId: id })
+              : undefined;
+          const written =
+            exerciseOf(mistake.lineExerciseId) ?? exerciseOf(exerciseId);
+          // A card's recalls are its answers in Recall until a missed check gives it a line
+          const inRecall = mistake.lineExerciseId === null;
+          if (!inRecall && !written) return [];
+          const cardDue =
+            !inRecall ||
+            mistake.step === "check" ||
+            (mistake.cardDueAt !== null && mistake.cardDueAt <= at);
           const check = checks.find((due) => due.mistake.id === mistake.id);
           return [
             {
               id: mistake.id,
-              ...named(missed),
+              trackId,
+              chapterId,
+              exerciseId,
+              cardId,
+              title,
               missedOn: mistake.missedOn,
               cause: mistake.cause,
               line: mistake.line,
-              lineFor: named(written ?? missed),
+              lineFor: written && !inRecall ? named(written) : null,
               recall1On: mistake.recall1On,
               recall2On: mistake.recall2On,
               step: mistake.step,
               dueOn: mistake.dueOn,
-              due: mistake.dueOn <= day,
+              due: mistake.dueOn <= day && cardDue,
               check: check ? named(check.exercise) : null,
             },
           ];

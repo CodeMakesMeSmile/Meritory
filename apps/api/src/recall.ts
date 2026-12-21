@@ -23,6 +23,7 @@ import type { RecallStore } from "@meritory/server";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import type { ServedChapter } from "./content.ts";
 import { interviewAnswer } from "./learner-day.ts";
+import { cardChecks } from "./mistakes.ts";
 import { chapterKey, servedCards } from "./served-cards.ts";
 import type { CurrentSession } from "./session.ts";
 import { registerSettingsRoutes } from "./settings.ts";
@@ -71,6 +72,9 @@ export async function registerRecallRoutes(
       message: `Too many requests. Try again in ${context.after}.`,
     }),
   });
+
+  // What could check a card's mistake, for the answer that takes it past Recall 2
+  const checks = cardChecks(deps.chapters);
 
   const findChapter = (trackId: string, chapterId: string) =>
     deps.chapters.find(
@@ -294,6 +298,7 @@ export async function registerRecallRoutes(
         },
         now,
         await target(user.id, now),
+        checks,
       );
       if (result.kind === "not_found") {
         return refuse(reply, 404, {
@@ -338,6 +343,7 @@ export async function registerRecallRoutes(
         user.id,
         request.params.id,
         deps.now(),
+        checks,
       );
       if (result.kind === "not_found") {
         return refuse(reply, 404, {

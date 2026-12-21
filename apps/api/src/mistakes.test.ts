@@ -309,6 +309,7 @@ describe.skipIf(!url)("mistake routes against Postgres", () => {
     const first = {
       id: expect.any(String),
       ...TRIP,
+      cardId: null,
       missedOn: "2026-12-02",
       cause: "missed-edge-case",
       line: "Settle up at the end",
@@ -534,7 +535,10 @@ describe.skipIf(!url)("mistake routes against Postgres", () => {
     const checks = (await learner.list()).map(({ check }) => check?.exerciseId);
     expect(checks).toEqual([SERVER.exerciseId, TRIP.exerciseId]);
     // Starting either one checks the other
-    expect((await learner.start(TRIP)).checkFor).toEqual(SERVER);
+    expect((await learner.start(TRIP)).checkFor).toEqual({
+      ...SERVER,
+      cardId: null,
+    });
   });
 
   it("lists an exercise once when a Debrief and a mistake wait on it", async () => {
@@ -574,7 +578,7 @@ describe.skipIf(!url)("mistake routes against Postgres", () => {
     await atCheck(learner);
     on("2026-12-09");
     const finished = await miss(learner, SERVER, { cause: "froze" });
-    expect(finished.checkFor).toEqual(TRIP);
+    expect(finished.checkFor).toEqual({ ...TRIP, cardId: null });
     expect(await learner.checks()).toEqual([]);
     expect((await learner.list())[0]).toMatchObject({
       step: "check",
@@ -672,5 +676,169 @@ describe.skipIf(!url)("mistake routes against Postgres", () => {
     );
     expect(statuses.filter((status) => status === 429)).toHaveLength(1);
     expect((await other.recall(missing)).statusCode).toBe(404);
+  });
+
+  describe("a card missed on 3 days", () => {
+    const card = (cardId: string) => ({ ...CHAPTER, cardId });
+    const REMAINDERS = card("why-whole-remainders");
+    const REMAINDERS_TITLE =
+      "Why compare (total * weight) % sum instead of the decimal part of each share?";
+    // No exercise practises this card's skill
+    const DECIMALS = card("why-not-decimals");
+
+    async function answer(
+      learner: Learner,
+      which: ReturnType<typeof card>,
+      rating: "again" | "good",
+    ): Promise<string> {
+      const res = await learner.send("POST", "/v1/recall/reviews", {
+        id: randomUUID(),
+        ...which,
+        cardVersion:
+          content.chapters
+            .flatMap(({ cards }) => cards)
+            .find(({ id }) => id === which.cardId)?.version ?? 1,
+        rating,
+        answeredAt: clock.toISOString(),
+        durationMs: 3000,
+      });
+      expect(res.statusCode, res.body).toBe(200);
+      return res.json().id;
+    }
+
+    /** Starts the chapter in Recall and misses the card on December 2, 3, and 4 */
+    async function missedThrice(
+      learner: Learner,
+      which: ReturnType<typeof card>,
+    ) {
+      const started = await learner.send(
+        "POST",
+        "/v1/recall/tracks/sample/chapters/splitting-amounts/start",
+      );
+      expect(started.statusCode, started.body).toBe(200);
+      let last = "";
+      for (const day of ["2026-12-02", "2026-12-03", "2026-12-04"]) {
+        on(day);
+        last = await answer(learner, which, "again");
+      }
+      return last;
+    }
+
+    /** Then gets it right on December 5 and 7, so its check is due on the 11th */
+    async function recalled(learner: Learner, which: ReturnType<typeof card>) {
+      await missedThrice(learner, which);
+      on("2026-12-05");
+      await answer(learner, which, "good");
+      on("2026-12-07");
+      await answer(learner, which, "good");
+    }
+
+    it("is listed under its question, and Recall brings it back", async () => {
+      const { learner, other } = await learners();
+      await missedThrice(learner, REMAINDERS);
+      const [mistake] = await learner.list();
+      expect(mistake).toMatchObject({
+        ...CHAPTER,
+        exerciseId: null,
+        cardId: "why-whole-remainders",
+        title: REMAINDERS_TITLE,
+        missedOn: "2026-12-04",
+        cause: null,
+        line: null,
+        lineFor: null,
+        step: "recall-1",
+        dueOn: "2026-12-05",
+        due: false,
+        check: null,
+      });
+      expect(await other.list()).toEqual([]);
+
+      on("2026-12-05");
+      expect((await learner.list())[0]?.due).toBe(true);
+      // Recall asks it, so the Mistakes recall page doesn't
+      const refused = await learner.recall(mistake?.id as string);
+      expect(refused.statusCode).toBe(409);
+      expect(refused.json().code).toBe("mistake_not_due");
+    });
+
+    it("is gone again when its third miss is undone", async () => {
+      const { learner } = await learners();
+      const third = await missedThrice(learner, REMAINDERS);
+      expect(await learner.list()).toHaveLength(1);
+      const undone = await learner.send(
+        "POST",
+        `/v1/recall/reviews/${third}/undo`,
+      );
+      expect(undone.statusCode, undone.body).toBe(200);
+      expect(await learner.list()).toEqual([]);
+    });
+
+    it("closes after Recall 2 when no exercise is on its skill", async () => {
+      const { learner } = await learners();
+      await missedThrice(learner, DECIMALS);
+      on("2026-12-05");
+      await answer(learner, DECIMALS, "good");
+      expect(await learner.list()).toMatchObject([
+        {
+          title:
+            "Why is it risky to keep a price like 0.10 as a floating-point number?",
+          step: "recall-2",
+          recall1On: "2026-12-05",
+        },
+      ]);
+      on("2026-12-07");
+      await answer(learner, DECIMALS, "good");
+      expect(await learner.list()).toEqual([]);
+    });
+
+    it("is checked by an exercise on its skill, named by its question", async () => {
+      const { learner } = await learners({ chapters: designOnly() });
+      await recalled(learner, REMAINDERS);
+      expect((await learner.list())[0]).toMatchObject({
+        step: "check",
+        recall1On: "2026-12-05",
+        recall2On: "2026-12-07",
+        dueOn: "2026-12-11",
+        due: false,
+      });
+
+      on("2026-12-11");
+      const [check] = await learner.checks();
+      expect([TRIP.exerciseId, SERVER.exerciseId]).toContain(check.exerciseId);
+      expect(check.forTitle).toBe(REMAINDERS_TITLE);
+      expect((await learner.list())[0]?.check?.exerciseId).toBe(
+        check.exerciseId,
+      );
+      const session = await learner.start(check);
+      expect(session.checkFor).toEqual({
+        ...CHAPTER,
+        exerciseId: null,
+        cardId: "why-whole-remainders",
+        title: REMAINDERS_TITLE,
+      });
+      await learner.finish(session.id, 3);
+      expect(await learner.list()).toEqual([]);
+    });
+
+    it("goes to the Mistakes recall page with a line after a missed check", async () => {
+      const { learner } = await learners({ chapters: designOnly() });
+      await recalled(learner, REMAINDERS);
+      on("2026-12-11");
+      const [check] = await learner.checks();
+      await miss(learner, check, { lesson: "Compare whole remainders" });
+      const [mistake] = await learner.list();
+      expect(mistake).toMatchObject({
+        cardId: "why-whole-remainders",
+        title: REMAINDERS_TITLE,
+        line: "Compare whole remainders",
+        lineFor: { ...CHAPTER, exerciseId: check.exerciseId },
+        step: "recall-1",
+        dueOn: "2026-12-12",
+      });
+      on("2026-12-12");
+      expect((await learner.recall(mistake?.id as string)).statusCode).toBe(
+        200,
+      );
+    });
   });
 });

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { type Bundle, canonicalJson } from "@meritory/content";
+import { markdownText } from "@meritory/content/markdown";
 import { ContentResponse } from "@meritory/contracts";
 import type { FastifyInstance } from "fastify";
 import Type from "typebox";
@@ -38,11 +39,18 @@ export interface ServedSkill {
   exercises: string[];
 }
 
+/** A card, with its question as plain words to name its mistake */
+export interface ServedCard {
+  id: string;
+  version: number;
+  title: string;
+}
+
 /** A chapter's cards, which recall needs to start and check reviews */
 export interface ServedChapter {
   trackId: string;
   chapterId: string;
-  cards: { id: string; version: number }[];
+  cards: ServedCard[];
   coding?: ServedCoding[];
   exercises?: ServedExercise[];
   skills?: ServedSkill[];
@@ -55,6 +63,17 @@ export interface ChapterKey {
 
 export interface ExerciseKey extends ChapterKey {
   exerciseId: string;
+}
+
+export interface CardKey extends ChapterKey {
+  cardId: string;
+}
+
+export function findCard(
+  chapters: ServedChapter[],
+  key: CardKey,
+): ServedCard | undefined {
+  return findChapter(chapters, key)?.cards.find((c) => c.id === key.cardId);
 }
 
 export function findChapter(
@@ -92,6 +111,7 @@ export function indexContent(bundle: Pick<Bundle, "tracks">): ServedChapter[] {
       cards: chapter.cards.map((card) => ({
         id: card.id,
         version: card.version,
+        title: markdownText(card.prompt),
       })),
       coding: chapter.exercises.flatMap((exercise) =>
         exercise.kind === "coding"

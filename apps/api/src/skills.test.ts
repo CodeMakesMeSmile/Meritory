@@ -26,7 +26,11 @@ const CHAPTERS: ServedChapter[] = [
   {
     trackId: "dsa",
     chapterId: "arrays",
-    cards: ["pair-a", "pair-b", "cost-a"].map((id) => ({ id, version: 1 })),
+    cards: ["pair-a", "pair-b", "cost-a"].map((id) => ({
+      id,
+      version: 1,
+      title: id,
+    })),
     skills: [
       {
         id: "find-pairs",
@@ -39,7 +43,7 @@ const CHAPTERS: ServedChapter[] = [
   {
     trackId: "system-design",
     chapterId: "webhooks",
-    cards: [{ id: "queue-a", version: 1 }],
+    cards: [{ id: "queue-a", version: 1, title: "queue-a" }],
     skills: [
       { id: "fan-out", cards: ["queue-a"], exercises: ["webhook-service"] },
     ],

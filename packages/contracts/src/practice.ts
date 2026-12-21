@@ -107,6 +107,16 @@ export const ExerciseRef = Type.Object({
   title: Type.String(),
 });
 
+/** What a mistake is about: an exercise missed in a Debrief, or a card missed on 3 days */
+export const MissedRef = Type.Object({
+  trackId: Type.String(),
+  chapterId: Type.String(),
+  exerciseId: Nullable(Type.String()),
+  cardId: Nullable(Type.String()),
+  /** The exercise's title, or the card's question as plain words */
+  title: Type.String(),
+});
+
 export const CheckDate = Type.String({ format: "date" });
 
 export const PracticeSession = Type.Object(
@@ -134,7 +144,7 @@ export const PracticeSession = Type.Object(
     explained: Nullable(Type.Boolean()),
     runs: Type.Array(PracticeRun),
     /** When this session is a transfer check, the exercise whose Debrief set it */
-    checkFor: Nullable(ExerciseRef),
+    checkFor: Nullable(MissedRef),
     /** The transfer check a finish sets or set, or the one already waiting */
     nextCheck: Nullable(
       Type.Object({ ...ExerciseRef.properties, dueOn: CheckDate }),
