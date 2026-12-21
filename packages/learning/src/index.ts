@@ -1,6 +1,7 @@
 export {
   DAY_STARTS_AT_HOUR,
   DEFAULT_TIME_ZONE,
+  dayReader,
   isKnownTimeZone,
   nextRecallDayStart,
   recallDayStart,
@@ -17,9 +18,15 @@ export {
 } from "./interview.ts";
 export {
   afterRecall,
+  CARD_MISSED_DAYS,
+  type CardDay,
+  type CardMistake,
+  cardMistake,
   checkAgain,
   checkExercise,
+  firstAnswers,
   firstRecall,
+  firstUnsolved,
   isKnowledgeGap,
   MISTAKE_DAYS,
   type MissedExercise,

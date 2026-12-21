@@ -8,7 +8,12 @@ import {
 } from "@meritory/learning";
 import { and, asc, eq, inArray, isNull, lte, sql } from "drizzle-orm";
 import type { Database, Tx } from "../db/client.ts";
-import { mistakeRecalls, mistakes, practiceSessions } from "../db/schema.ts";
+import {
+  mistakeRecalls,
+  mistakes,
+  practiceSessions,
+  recallCards,
+} from "../db/schema.ts";
 
 type RecallStep = Exclude<MistakeStep, "check">;
 
@@ -17,15 +22,19 @@ export interface StoredMistake extends MistakeState {
   id: string;
   trackId: string;
   chapterId: string;
-  exerciseId: string;
+  /** The exercise missed in a Debrief, or else the card missed on 3 days */
+  exerciseId: string | null;
+  cardId: string | null;
   /** The learner's own calendar days, as YYYY-MM-DD */
   missedOn: string;
   recall1On: string | null;
   recall2On: string | null;
   cause: string | null;
   line: string | null;
-  /** The exercise the line was written for, which is another one after a missed check */
-  lineExerciseId: string;
+  /** The exercise the line was written for, none while a card's recalls happen in Recall */
+  lineExerciseId: string | null;
+  /** When Recall serves the card again, for a card's mistake */
+  cardDueAt: Date | null;
 }
 
 export interface MistakeRecallInput {
@@ -195,11 +204,21 @@ export function createMistakeStore(db: Database["db"]) {
           cause: practiceSessions.cause,
           line: practiceSessions.lesson,
           lineExerciseId: practiceSessions.exerciseId,
+          cardDueAt: recallCards.dueAt,
         })
         .from(mistakes)
-        .innerJoin(
+        .leftJoin(
           practiceSessions,
           eq(practiceSessions.id, mistakes.fromSessionId),
+        )
+        .leftJoin(
+          recallCards,
+          and(
+            eq(recallCards.userId, mistakes.userId),
+            eq(recallCards.trackId, mistakes.trackId),
+            eq(recallCards.chapterId, mistakes.chapterId),
+            eq(recallCards.cardId, mistakes.cardId),
+          ),
         )
         .where(and(eq(mistakes.userId, userId), isOpen))
         .orderBy(asc(mistakes.dueOn), asc(mistakes.createdAt));
@@ -234,6 +253,7 @@ export function createMistakeStore(db: Database["db"]) {
           trackId: mistake.trackId,
           chapterId: mistake.chapterId,
           exerciseId: mistake.exerciseId,
+          cardId: mistake.cardId,
           step: mistake.step as MistakeStep,
           dueOn: mistake.dueOn,
           missedOn: mistake.missedOn,
@@ -298,8 +318,10 @@ export function createMistakeStore(db: Database["db"]) {
             ? { kind: "saved", next: nextOf(mistake) }
             : { kind: "id_reused" };
         }
+        // A card's recalls are its answers in Recall until a missed check gives it a line
         if (
           mistake.closedAt ||
+          !mistake.fromSessionId ||
           mistake.step !== input.step ||
           mistake.dueOn > today
         ) {

@@ -27,3 +27,31 @@ export function parseMarkdown(text: string): MarkdownRoot {
     mdastExtensions: [gfmTableFromMarkdown()],
   });
 }
+
+interface TextNode {
+  type: string;
+  value?: string;
+  children?: TextNode[];
+}
+
+// Their children are blocks, so a space goes between them
+const BLOCKS = new Set([
+  "root",
+  "list",
+  "listItem",
+  "blockquote",
+  "table",
+  "tableRow",
+]);
+
+/** Markdown's words without its marks, for a title such as a card's question */
+export function markdownText(text: string): string {
+  const words = (node: TextNode): string => {
+    if (node.type === "html") return "";
+    if (node.type === "break") return " ";
+    if (node.value !== undefined) return node.value;
+    const join = BLOCKS.has(node.type) ? " " : "";
+    return (node.children ?? []).map(words).join(join);
+  };
+  return words(parseMarkdown(text)).replace(/\s+/g, " ").trim();
+}

@@ -76,7 +76,8 @@ function Mistakes({ load }: { load: Promise<Loaded | null> }) {
         <div className="flex max-w-140 flex-col gap-3">
           <h2 className="text-body font-semibold">Nothing to fix right now</h2>
           <p className="text-small text-secondary">
-            An exercise you miss waits here for its first recall the next day.
+            An exercise you miss waits here for its first recall the next day. A
+            card you miss on 3 different days comes here too.
           </p>
         </div>
       </>

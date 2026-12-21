@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { markdownProblems } from "./explanation.ts";
-import { isSafeUrl, parseMarkdown } from "./markdown.ts";
+import { isSafeUrl, markdownText, parseMarkdown } from "./markdown.ts";
 
 const TABLE = "| Operation | Cost |\n|---|---|\n| Read by index | `O(1)` |\n";
 
@@ -65,5 +65,28 @@ describe("isSafeUrl", () => {
 
   it("allows an @ after the host", () => {
     expect(isSafeUrl("https://example.com/@anna?to=a@b.c")).toBe(true);
+  });
+});
+
+describe("markdownText", () => {
+  it("keeps the words and code of a card's question, without the marks", () => {
+    expect(markdownText("Why does `plan_seats()` return `seat_rows`?")).toBe(
+      "Why does plan_seats() return seat_rows?",
+    );
+    expect(markdownText("Why is a *sorted* array's search **O(log n)**?")).toBe(
+      "Why is a sorted array's search O(log n)?",
+    );
+    expect(
+      markdownText("See [the guide](https://example.com/guide) first."),
+    ).toBe("See the guide first.");
+  });
+
+  it("puts a space between blocks and drops HTML tags", () => {
+    expect(markdownText("First line\n\n- one\n- two")).toBe(
+      "First line one two",
+    );
+    expect(markdownText("Safe <script>alert(1)</script> text")).toBe(
+      "Safe alert(1) text",
+    );
   });
 });

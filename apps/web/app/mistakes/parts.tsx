@@ -30,14 +30,24 @@ function Step({ step }: { step: StepView }) {
   );
 }
 
+const stepLinkClass = `${linkClass} flex min-h-control items-center self-start`;
+
 function StartCheck({ check }: { check: MistakeRow["check"] }) {
   return (
     check && (
-      <Link
-        href={check.href}
-        className={`${linkClass} flex min-h-control items-center self-start`}
-      >
+      <Link href={check.href} className={stepLinkClass}>
         Start {check.title}
+      </Link>
+    )
+  );
+}
+
+/** A step done somewhere else, such as a card's recall in Recall */
+function StepLink({ step }: { step: StepView }) {
+  return (
+    step.link && (
+      <Link href={step.link.href} className={stepLinkClass}>
+        {step.link.text}
       </Link>
     )
   );
@@ -87,6 +97,7 @@ export function MistakeList({ rows }: { rows: MistakeRow[] }) {
               {row.steps.map((step) => (
                 <td key={step.name} className="py-4 pr-3 leading-6">
                   <Step step={step} />
+                  <StepLink step={step} />
                   {step.name === "Transfer check" && (
                     <StartCheck check={row.check} />
                   )}
@@ -118,6 +129,9 @@ export function MistakeList({ rows }: { rows: MistakeRow[] }) {
                 </div>
               ))}
             </dl>
+            {row.steps.map((step) => (
+              <StepLink key={step.name} step={step} />
+            ))}
             <StartCheck check={row.check} />
           </li>
         ))}

@@ -315,7 +315,7 @@ describe.skipIf(!url)("recall routes against Postgres", () => {
     content.chapters.find((c) => c.chapterId === "splitting-amounts")?.cards ??
     [];
 
-  const ADDED = { id: "split-added", version: 1 };
+  const ADDED = { id: "split-added", version: 1, title: "Added card" };
 
   // The sample cards under a chapter name of their own, so a gain reaches no other test
   function ownChapter() {
@@ -792,7 +792,7 @@ describe.skipIf(!url)("recall routes against Postgres", () => {
     const second: ServedChapter = {
       trackId: "sample",
       chapterId: `copy-${randomUUID()}`,
-      cards: [{ id: "second-card", version: 1 }],
+      cards: [{ id: "second-card", version: 1, title: "Second card" }],
     };
     // Before the other chapter in the lessons, but started after it
     clock = NINE_AM;

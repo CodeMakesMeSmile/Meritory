@@ -49,9 +49,14 @@ export function openLine(mistakes: readonly Mistake[]): string {
 export const recallButton = (count: number) =>
   `Recall ${plural(count, "mistake")}`;
 
+/** Whether Recall asks it, which it does for a card until a missed check gives it a line */
+const inRecall = (mistake: Mistake) => mistake.lineFor === null;
+
 /** The mistakes a recall sitting asks about today */
 export function recallsDue(mistakes: readonly Mistake[]): Mistake[] {
-  return mistakes.filter(({ due, step }) => due && step !== "check");
+  return mistakes.filter(
+    (mistake) => mistake.due && mistake.step !== "check" && !inRecall(mistake),
+  );
 }
 
 /** Titles Home names before it counts the rest */
@@ -83,6 +88,8 @@ export interface StepView {
   text: string;
   /** The same thing in full, for a screen reader that reads one cell at a time */
   spoken: string;
+  /** Where the step is done, when it's done somewhere else */
+  link?: { text: string; href: string };
 }
 
 const same = (text: string) => ({ text, spoken: text });
@@ -93,10 +100,24 @@ function stepView(
   thisYear: string,
 ): StepView {
   const name = STEP_NAMES[step];
+  const card = inRecall(mistake) && step !== "check";
   if (step === mistake.step) {
-    return mistake.due
-      ? { name, state: "due", text: "DUE", spoken: "Due today" }
-      : { name, state: "dated", ...same(dayText(mistake.dueOn, thisYear)) };
+    if (!mistake.due) {
+      return {
+        name,
+        state: "dated",
+        ...same(dayText(mistake.dueOn, thisYear)),
+      };
+    }
+    const due = {
+      name,
+      state: "due",
+      text: "DUE",
+      spoken: "Due today",
+    } as const;
+    return card
+      ? { ...due, link: { text: "Open Recall", href: "/recall" } }
+      : due;
   }
   const doneOn =
     step === "recall-1"
@@ -107,6 +128,15 @@ function stepView(
   if (doneOn) {
     const text = `Done ${dayText(doneOn, thisYear)}`;
     return { name, state: "done", ...same(text) };
+  }
+  // A card's next recall is whenever Recall next asks it, on a later day
+  if (card) {
+    return {
+      name,
+      state: "later",
+      text: "Its next day in Recall",
+      spoken: "Its next day in Recall after Recall 1",
+    };
   }
   // Dated from the day the step before is done, so there's no date to show yet
   const days = DAYS_AFTER[step === "check" ? "check" : "recall-2"];
@@ -138,19 +168,22 @@ export function mistakeRows(
   return mistakes.flatMap((mistake) => {
     const track = tracks.find(({ id }) => id === mistake.trackId);
     if (!track) return [];
-    const { check } = mistake;
+    const { check, lineFor } = mistake;
     // A missed check brings its own cause and line, from another exercise
-    const fromCheck = mistake.lineFor.exerciseId !== mistake.exerciseId;
+    const fromCheck =
+      lineFor !== null && lineFor.exerciseId !== mistake.exerciseId;
     return [
       {
         id: mistake.id,
         title: mistake.title,
         track: trackLabel(track),
-        missed: missedLine(
-          mistake,
-          thisYear,
-          fromCheck ? "Transfer check missed" : "Missed",
-        ),
+        missed: inRecall(mistake)
+          ? "Card missed on 3 different days"
+          : missedLine(
+              mistake,
+              thisYear,
+              fromCheck ? "Transfer check missed" : "Missed",
+            ),
         steps: STEPS.map((step) => stepView(mistake, step, thisYear)),
         check: check && {
           title: check.title,
@@ -225,6 +258,7 @@ export function recallItems(
 ): RecallItem[] {
   return recallsDue(mistakes).flatMap((mistake) => {
     const { id, step, line, lineFor } = mistake;
+    if (!lineFor) return [];
     const found = findChapter(content, lineFor.trackId, lineFor.chapterId);
     const exercise =
       found &&

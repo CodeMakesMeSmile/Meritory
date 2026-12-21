@@ -16,7 +16,6 @@ import {
 } from "@meritory/contracts";
 import { addDays, isKnowledgeGap, TRANSFER_DAYS } from "@meritory/learning";
 import type {
-  DueCheck,
   MistakeStore,
   PracticeStore,
   ScheduledCheck,
@@ -31,7 +30,12 @@ import {
   type ServedChapter,
   type ServedExercise,
 } from "./content.ts";
-import { dueMistakeChecks, leftUncheckable, setByMiss } from "./mistakes.ts";
+import {
+  dueMistakeChecks,
+  leftUncheckable,
+  missedTitle,
+  setByMiss,
+} from "./mistakes.ts";
 import type { CurrentSession } from "./session.ts";
 
 export interface PracticeDependencies {
@@ -175,21 +179,17 @@ async function described(
     const exercise = findExercise(deps.chapters, check);
     return exercise ? { ...check, title: exercise.title } : null;
   };
-  if (session.checkFor) {
-    const original = findExercise(deps.chapters, {
-      ...session,
+  if (session.checkFor || session.checkForCard) {
+    const original = {
+      trackId: session.trackId,
+      chapterId: session.chapterId,
       exerciseId: session.checkFor,
-    });
+      cardId: session.checkForCard,
+    };
+    const title = missedTitle(deps.chapters, original);
     return {
       ...json,
-      checkFor: original
-        ? {
-            trackId: session.trackId,
-            chapterId: session.chapterId,
-            exerciseId: original.id,
-            title: original.title,
-          }
-        : null,
+      checkFor: title === undefined ? null : { ...original, title },
       nextCheck: null,
     };
   }
@@ -225,11 +225,17 @@ const hasMistake = (
   );
 
 /** Every transfer check due today, set by a Debrief or by a mistake */
+/** A transfer check that's due, with what it's for while the content still has it */
+interface TitledCheck extends ScheduledCheck {
+  id: string;
+  forTitle: string | undefined;
+}
+
 async function checksDue(
   { store, mistakes, chapters }: PracticeDependencies,
   userId: string,
   today: string,
-): Promise<DueCheck[]> {
+): Promise<TitledCheck[]> {
   const [set, forMistakes] = await Promise.all([
     store.dueChecks(userId, today),
     dueMistakeChecks(mistakes, chapters, userId, today),
@@ -239,17 +245,22 @@ async function checksDue(
     trackId: mistake.trackId,
     chapterId: mistake.chapterId,
     exerciseId: exercise.id,
-    forExerciseId: mistake.exerciseId,
     dueOn: mistake.dueOn,
+    forTitle: missedTitle(chapters, mistake),
   }));
   // One session does both when a Debrief and a mistake wait on the same exercise
-  const others = set.filter(
-    (check) =>
-      !checks.some(
-        ({ trackId, exerciseId }) =>
-          trackId === check.trackId && exerciseId === check.exerciseId,
-      ),
-  );
+  const others = set
+    .filter(
+      (check) =>
+        !checks.some(
+          ({ trackId, exerciseId }) =>
+            trackId === check.trackId && exerciseId === check.exerciseId,
+        ),
+    )
+    .map(({ forExerciseId, ...check }) => ({
+      ...check,
+      forTitle: missedTitle(chapters, { ...check, exerciseId: forExerciseId }),
+    }));
   return [...others, ...checks].sort((a, b) => a.dueOn.localeCompare(b.dueOn));
 }
 
@@ -515,11 +526,7 @@ export async function registerPracticeRoutes(
       // A check whose exercise left the content can't be done, so it's left out
       const checks = due.flatMap((check) => {
         const exercise = findExercise(deps.chapters, check);
-        const original = findExercise(deps.chapters, {
-          ...check,
-          exerciseId: check.forExerciseId,
-        });
-        if (!exercise || !original) return [];
+        if (!exercise || check.forTitle === undefined) return [];
         return [
           {
             id: check.id,
@@ -528,7 +535,7 @@ export async function registerPracticeRoutes(
             exerciseId: check.exerciseId,
             title: exercise.title,
             kind: exercise.kind,
-            forTitle: original.title,
+            forTitle: check.forTitle,
             dueOn: check.dueOn,
           },
         ];
