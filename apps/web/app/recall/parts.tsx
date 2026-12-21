@@ -207,32 +207,6 @@ export function hasFinePointer() {
   return window.matchMedia("(any-pointer: fine)").matches;
 }
 
-/** The hint line for single-key shortcuts, with a way to turn them off */
-export function ShortcutHint({
-  on,
-  hint,
-  onToggle,
-}: {
-  on: boolean;
-  hint: string;
-  onToggle: () => void;
-}) {
-  return (
-    <div className="hidden flex-wrap items-center gap-x-8 any-pointer-fine:flex">
-      <p className="text-small text-secondary">
-        {on ? hint : "Keyboard shortcuts are off."}
-      </p>
-      <button
-        type="button"
-        onClick={onToggle}
-        className={`${linkClass} h-control`}
-      >
-        {on ? "Turn off shortcuts" : "Turn on shortcuts"}
-      </button>
-    </div>
-  );
-}
-
 /** Whether a key press belongs to a field or control, not to a shortcut */
 export function keyIsTaken(event: KeyboardEvent) {
   if (event.ctrlKey || event.metaKey || event.altKey || event.repeat) {

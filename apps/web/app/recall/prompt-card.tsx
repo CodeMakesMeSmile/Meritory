@@ -28,7 +28,6 @@ import {
   Lesson,
   MixUp,
   Prompt,
-  ShortcutHint,
   useFocusOn,
 } from "./parts";
 import type { Checked } from "./sitting-types";
@@ -69,7 +68,6 @@ export function PromptCard({
   checked,
   focusOnOpen,
   shortcuts,
-  onToggleShortcuts,
   saving,
   onRate,
   onDontKnow,
@@ -82,7 +80,6 @@ export function PromptCard({
   checked: Checked | null;
   focusOnOpen: boolean;
   shortcuts: boolean;
-  onToggleShortcuts: () => void;
   saving: boolean;
   onRate: (rating: RecallRating) => void;
   onDontKnow: () => void;
@@ -225,11 +222,6 @@ export function PromptCard({
               </button>
             ))}
           </div>
-          <ShortcutHint
-            on={shortcuts}
-            hint="You can also press 1, 2, 3, or 4."
-            onToggle={onToggleShortcuts}
-          />
         </fieldset>
       ) : (
         <div className="flex flex-col gap-4">
@@ -242,11 +234,6 @@ export function PromptCard({
               Show key points
             </Button>
           </CardActions>
-          <ShortcutHint
-            on={shortcuts}
-            hint="You can also press Space to show key points."
-            onToggle={onToggleShortcuts}
-          />
         </div>
       )}
       {after}

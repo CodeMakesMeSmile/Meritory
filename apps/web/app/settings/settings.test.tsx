@@ -93,6 +93,20 @@ describe("Settings", () => {
     expect(html).not.toContain("Remove date");
   });
 
+  it("explains the keys with their choice, only where a mouse or trackpad runs them", async () => {
+    const html = await page();
+    const id = html.match(
+      /<fieldset[^>]*aria-describedby="([^"]+)"[^>]*><legend[^>]*>Keyboard shortcuts<\/legend>/,
+    )?.[1];
+    expect(id).toBeTruthy();
+    expect(html).toContain(
+      `<p id="${id}" class="text-small text-secondary">Space shows the answer, and the number keys rate it.</p>`,
+    );
+    expect(html).toContain(
+      '<div class="hidden any-pointer-fine:block"><fieldset',
+    );
+  });
+
   it("opens saved track limits and the cap, and offers the suggested value", async () => {
     api.settings = response({
       settings: {
