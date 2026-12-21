@@ -94,6 +94,7 @@ describe("the request log", () => {
         content: { hash: "none", text: "{}", chapters: [] },
         recall: unused,
         practice: unused,
+        mistakes: unused,
       },
       { logger: loggerOptions("info", { write: (line) => lines.push(line) }) },
     )) as unknown as typeof app;

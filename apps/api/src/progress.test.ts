@@ -109,6 +109,7 @@ async function start(
       sessions[headers.get("cookie") ?? ""] ?? null,
     accountSessions: UNREACHABLE as never,
     signInMethods: UNREACHABLE as never,
+    mistakes: UNREACHABLE as never,
     accountDeletion: UNREACHABLE as never,
     content: { chapters: CHAPTERS } as ServedContent,
     ...stores,
@@ -324,6 +325,8 @@ describe.skipIf(!url)("progress against Postgres", () => {
       id,
       { scores: {}, total: 12, max: 16, passed: true, lookedUp: false },
       at(time),
+      null,
+      { today: time.slice(0, 10), uncheckable: [] },
     );
     expect(done.kind).toBe("finished");
   }

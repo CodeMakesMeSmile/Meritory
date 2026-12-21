@@ -36,8 +36,7 @@ import type { CurrentSession } from "./session.ts";
 
 export interface PracticeDependencies {
   store: PracticeStore;
-  /** Turns misses into mistakes, unset until the app can show them */
-  mistakes?: MistakeStore;
+  mistakes: MistakeStore;
   chapters: ServedChapter[];
   /** The server's clock, which tests replace */
   now: () => Date;
@@ -158,21 +157,19 @@ async function described(
   session: StoredPracticeSession,
 ): Promise<PracticeSession> {
   const { mistakes, chapters } = deps;
-  const open =
-    mistakes && !session.finishedAt ? await mistakes.open(userId) : [];
+  const open = session.finishedAt ? [] : await mistakes.open(userId);
   const json = {
     ...sessionJson(session),
-    ifMissed:
-      mistakes && !session.finishedAt
-        ? await setByMiss(
-            mistakes,
-            chapters,
-            userId,
-            session,
-            open,
-            await deps.today(userId),
-          )
-        : null,
+    ifMissed: session.finishedAt
+      ? null
+      : await setByMiss(
+          mistakes,
+          chapters,
+          userId,
+          session,
+          open,
+          await deps.today(userId),
+        ),
   };
   const titled = (check: ScheduledCheck) => {
     const exercise = findExercise(deps.chapters, check);
@@ -235,7 +232,7 @@ async function checksDue(
 ): Promise<DueCheck[]> {
   const [set, forMistakes] = await Promise.all([
     store.dueChecks(userId, today),
-    mistakes ? dueMistakeChecks(mistakes, chapters, userId, today) : [],
+    dueMistakeChecks(mistakes, chapters, userId, today),
   ]);
   const checks = forMistakes.map(({ mistake, exercise }) => ({
     id: mistake.id,
@@ -328,9 +325,12 @@ export async function registerPracticeRoutes(
       }
       const now = deps.now();
       const today = await deps.today(user.id);
-      const checks = deps.mistakes
-        ? await dueMistakeChecks(deps.mistakes, deps.chapters, user.id, today)
-        : [];
+      const checks = await dueMistakeChecks(
+        deps.mistakes,
+        deps.chapters,
+        user.id,
+        today,
+      );
       const checking = checks.find(
         ({ mistake, exercise }) =>
           mistake.trackId === trackId && exercise.id === exerciseId,
@@ -637,7 +637,7 @@ export async function registerPracticeRoutes(
         });
       }
       // The next day's recall asks for the line, so a miss it can fix needs one
-      if (deps.mistakes && isKnowledgeGap(body.cause) && !body.lesson?.trim()) {
+      if (isKnowledgeGap(body.cause) && !body.lesson?.trim()) {
         return refuse(reply, 400, {
           code: PRACTICE_ERRORS.lineNeeded,
           message:
@@ -647,7 +647,7 @@ export async function registerPracticeRoutes(
       const next = siblingOf(deps.chapters, session)
         ? await nextCheckFor(deps, user.id, session)
         : null;
-      const turn = deps.mistakes && {
+      const turn = {
         today: await deps.today(user.id),
         uncheckable: result.passed
           ? await leftUncheckable(

@@ -85,6 +85,7 @@ async function start(
       sessions[headers.get("cookie") ?? ""] ?? null,
     accountSessions: UNREACHABLE as never,
     signInMethods: UNREACHABLE as never,
+    mistakes: UNREACHABLE as never,
     accountDeletion: UNREACHABLE as never,
     content: { chapters: CHAPTERS } as ServedContent,
     ...stores,
@@ -250,6 +251,7 @@ describe.skipIf(!url)("skills against Postgres", () => {
             dueOn: addDays(day, 3),
           }
         : null,
+      { today: day, uncheckable: [] },
     );
     expect(done.kind).toBe("finished");
   }

@@ -40,7 +40,7 @@ export type MistakeRecallResult =
   | { kind: "saved"; next: MistakeState | null }
   | { kind: "not_found" | "not_due" | "id_reused" };
 
-/** What a finish needs once misses become mistakes */
+/** What a finish needs to move the learner's mistakes on */
 export interface MistakeTurn {
   /** The learner's own calendar day, as YYYY-MM-DD */
   today: string;

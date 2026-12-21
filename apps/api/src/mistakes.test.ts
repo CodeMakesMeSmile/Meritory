@@ -65,7 +65,7 @@ const signedIn = (id: string): CurrentSession => ({
 });
 
 async function start(options: {
-  mistakes?: MistakeStore;
+  mistakes: MistakeStore;
   practice?: PracticeStore;
   recall?: RecallStore;
   chapters?: ServedContent["chapters"];
@@ -164,19 +164,6 @@ describe("mistake routes refuse bad requests before the database", () => {
       expect(res.statusCode, JSON.stringify(payload)).toBe(400);
     }
   });
-
-  it("isn't there until mistakes are turned on", async () => {
-    const api = await start({});
-    const list = await api.inject({ url: "/v1/mistakes", headers });
-    expect(list.statusCode).toBe(404);
-    const save = await api.inject({
-      method: "POST",
-      url: recalls,
-      headers,
-      payload: recallBody(),
-    });
-    expect(save.statusCode).toBe(404);
-  });
 });
 
 /** A design Debrief with the same level for each criterion */
@@ -213,7 +200,7 @@ describe.skipIf(!url)("mistake routes against Postgres", () => {
   };
 
   async function learners(
-    options: { chapters?: ServedContent["chapters"]; off?: boolean } = {},
+    options: { chapters?: ServedContent["chapters"] } = {},
   ) {
     const ids = [await users.create(), await users.create()] as const;
     on("2026-12-02");
@@ -223,7 +210,7 @@ describe.skipIf(!url)("mistake routes against Postgres", () => {
     const api = await start({
       practice,
       recall,
-      mistakes: options.off ? undefined : mistakes,
+      mistakes,
       chapters: options.chapters,
       sessions: {
         "session=0": signedIn(ids[0]),
@@ -449,15 +436,6 @@ describe.skipIf(!url)("mistake routes against Postgres", () => {
     expect((await learner.start(TRIP)).ifMissed?.check).toBe(false);
   });
 
-  it("changes nothing about a miss while mistakes are off", async () => {
-    const { learner } = await learners({ off: true });
-    const finished = await miss(learner, TRIP, { lesson: undefined });
-    expect(finished.nextCheck).toEqual({ ...SERVER, dueOn: "2026-12-05" });
-    expect(await mistakes.open(learner.id)).toEqual([]);
-    on("2026-12-05");
-    expect(await learner.checks()).toMatchObject([SERVER]);
-  });
-
   it("sets the day 3 check for a pass, and none while a mistake is open", async () => {
     const { learner } = await learners();
     const passed = await pass(learner, SERVER);
@@ -562,16 +540,10 @@ describe.skipIf(!url)("mistake routes against Postgres", () => {
   it("lists an exercise once when a Debrief and a mistake wait on it", async () => {
     // Without the coding pair, each design exercise only has the other
     const { learner } = await learners({ chapters: designOnly() });
+    // Passed and then missed on the same day, so each one waits on the sibling
+    await pass(learner, TRIP);
     await atCheck(learner);
     on("2026-12-09");
-    // A Debrief saved while mistakes were still off, so it set its own check
-    await practice.finish(
-      learner.id,
-      (await learner.start(TRIP)).id,
-      { scores: {}, total: 0, max: 0, passed: true },
-      clock,
-      { ...CHAPTER, exerciseId: SERVER.exerciseId, dueOn: "2026-12-09" },
-    );
     expect(await learner.checks()).toMatchObject([
       { ...SERVER, forTitle: TRIP.title },
     ]);

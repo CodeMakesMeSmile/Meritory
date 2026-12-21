@@ -711,16 +711,16 @@ export function createPracticeStore(
     /**
      * Saves the scores and debrief, after which the session can't change.
      * Finishing a transfer check completes it, and any other session sets the
-     * next one unless that exercise already has one open. Once misses become
-     * mistakes, a session one of them has in hand sets no check.
+     * next one unless that exercise already has one open. A session that a
+     * mistake has in hand sets no check.
      */
     async finish(
       userId: string,
       id: string,
       input: FinishInput,
       now: Date,
-      next?: ScheduledCheck | null,
-      turn?: MistakeTurn,
+      next: ScheduledCheck | null,
+      turn: MistakeTurn,
     ): Promise<FinishResult> {
       return db.transaction(async (tx) => {
         const session = await ownSessionForUpdate(tx, userId, id);
@@ -791,10 +791,13 @@ export function createPracticeStore(
             ),
           )
           .returning({ id: transferChecks.id });
-        const inHand =
-          turn !== undefined &&
-          (await settleMistake(tx, row as SessionRow, turn.today, now));
-        if (turn) await closeUncheckable(tx, userId, turn.uncheckable, now);
+        const inHand = await settleMistake(
+          tx,
+          row as SessionRow,
+          turn.today,
+          now,
+        );
+        await closeUncheckable(tx, userId, turn.uncheckable, now);
         if (!checking && !inHand && next) {
           await tx
             .insert(transferChecks)

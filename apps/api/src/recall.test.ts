@@ -65,6 +65,7 @@ async function start(options: {
     content: options.content ?? (await builtContent()),
     recall: options.recall,
     practice: UNREACHABLE as never,
+    mistakes: UNREACHABLE as never,
     now: options.now,
   });
   return app;

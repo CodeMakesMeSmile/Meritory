@@ -117,6 +117,7 @@ async function start(
     accountDeletion: UNREACHABLE as never,
     content: await builtContent(),
     recall: UNREACHABLE,
+    mistakes: UNREACHABLE as never,
     practice,
     codeRunner,
   });
