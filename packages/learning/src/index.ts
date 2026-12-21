@@ -16,6 +16,18 @@ export {
   type TargetSettings,
 } from "./interview.ts";
 export {
+  afterRecall,
+  checkAgain,
+  checkExercise,
+  firstRecall,
+  isKnowledgeGap,
+  MISTAKE_DAYS,
+  type MissedExercise,
+  type MistakeState,
+  type MistakeStep,
+  TRANSFER_DAYS,
+} from "./mistakes.ts";
+export {
   firstTryPasses,
   PROGRESS_DAYS,
   type PracticeResult,
