@@ -139,6 +139,17 @@ export const PracticeSession = Type.Object(
     nextCheck: Nullable(
       Type.Object({ ...ExerciseRef.properties, dueOn: CheckDate }),
     ),
+    /** What missing this session would set, empty once it's finished */
+    ifMissed: Nullable(
+      Type.Object({
+        /** The day of Recall 1, for a cause that recall can fix */
+        recallOn: CheckDate,
+        /** Whether an unsolved exercise is left for a transfer check after both recalls */
+        check: Type.Boolean(),
+        /** When this transfer check comes back for any other cause, set only when it's for a mistake */
+        checkAgainOn: Nullable(CheckDate),
+      }),
+    ),
   },
   { $id: "PracticeSession" },
 );
@@ -259,4 +270,5 @@ export const PRACTICE_ERRORS = {
   scoresDontMatch: "practice_scores_dont_match",
   noRun: "practice_no_run",
   causeDoesntFit: "practice_cause_doesnt_fit",
+  lineNeeded: "practice_line_needed",
 } as const;

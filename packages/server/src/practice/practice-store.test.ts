@@ -7,8 +7,10 @@ import { practiceRuns, practiceSessions, practiceTime } from "../db/schema.ts";
 import { testUsers } from "../testing.ts";
 import {
   createPracticeStore,
+  type FinishInput,
   type NewPracticeSession,
   type NewRun,
+  type ScheduledCheck,
 } from "./practice-store.ts";
 
 const url = process.env.TEST_DATABASE_URL;
@@ -22,7 +24,22 @@ const LIMITS = { maxRuns: 3, deadlineGraceMs: 30_000, listed: 20 };
 describe.skipIf(!url)("practice store against Postgres", () => {
   const database = createDatabase(url ?? "");
   const { db } = database;
-  const store = createPracticeStore(db, LIMITS);
+  const made = createPracticeStore(db, LIMITS);
+  /** Finishes with no mistakes to move on, which have their own tests */
+  const store = {
+    ...made,
+    finish: (
+      userId: string,
+      id: string,
+      input: FinishInput,
+      now: Date,
+      next: ScheduledCheck | null = null,
+    ) =>
+      made.finish(userId, id, input, now, next, {
+        today: "2026-12-02",
+        uncheckable: [],
+      }),
+  };
   const users = testUsers(db);
 
   afterAll(async () => {

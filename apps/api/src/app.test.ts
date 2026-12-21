@@ -148,6 +148,7 @@ async function start(
     content: content ?? (await builtContent()),
     recall: NO_RECALL,
     practice: NO_RECALL as never,
+    mistakes: NO_RECALL as never,
   });
   return app;
 }

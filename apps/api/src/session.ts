@@ -87,8 +87,7 @@ export interface SessionDependencies {
   content: ServedContent;
   recall: RecallStore;
   practice: PracticeStore;
-  /** Turns misses into mistakes, unset until the app can show them */
-  mistakes?: MistakeStore;
+  mistakes: MistakeStore;
   /** Checks coding answers, unset until the runner is set up */
   codeRunner?: CodeRunner;
   /** The server's clock, which tests replace */
@@ -180,17 +179,14 @@ export async function registerSignedInRoutes(
       }),
     );
 
-    const { mistakes } = deps;
-    if (mistakes) {
-      await scope.register((scoped) =>
-        registerMistakeRoutes(scoped, {
-          store: mistakes,
-          chapters: deps.content.chapters,
-          now,
-          today,
-        }),
-      );
-    }
+    await scope.register((mistakes) =>
+      registerMistakeRoutes(mistakes, {
+        store: deps.mistakes,
+        chapters: deps.content.chapters,
+        now,
+        today,
+      }),
+    );
 
     await scope.register((hours) =>
       registerHoursRoutes(hours, {

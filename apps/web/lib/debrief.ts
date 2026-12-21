@@ -28,6 +28,14 @@ export const CAUSES: readonly { value: PracticeCause; label: string }[] = [
 
 const CAUSE_VALUES: readonly string[] = CAUSES.map((c) => c.value);
 
+/** Causes recall can't fix, the same ones the API keeps out of mistakes */
+const HOW_IT_WENT: readonly PracticeCause[] = ["out-of-time", "froze"];
+
+/** Whether this miss becomes a mistake, whose recalls ask for the line */
+export function becomesMistake(miss: boolean, cause: PracticeCause | null) {
+  return miss && cause !== null && !HOW_IT_WENT.includes(cause);
+}
+
 export interface DebriefAnswers {
   lookedUp: boolean | null;
   explained: boolean | null;
@@ -69,10 +77,26 @@ export function checkAnswers(
   if (miss && answers.cause === null) {
     errors.cause = "Pick the main cause to save your Debrief.";
   }
-  if (answers.lesson.trim().length > MAX_LESSON) {
+  const lesson = answers.lesson.trim();
+  if (lesson.length > MAX_LESSON) {
     errors.lesson = `One line to remember must be ${MAX_LESSON} characters or less.`;
+  } else if (lesson === "" && becomesMistake(miss, answers.cause)) {
+    errors.lesson =
+      "Write one line to save your Debrief. Tomorrow's recall asks for it.";
   }
   return errors;
+}
+
+/** The errors on screen after an answer changes, without adding any before the next save */
+export function errorsLeft(
+  shown: DebriefErrors,
+  found: DebriefErrors,
+): DebriefErrors {
+  const left: DebriefErrors = {};
+  for (const field of FIELD_ORDER) {
+    if (shown[field] && found[field]) left[field] = found[field];
+  }
+  return left;
 }
 
 /** The finish request for these answers, once checkAnswers finds nothing */
@@ -211,8 +235,11 @@ export function writeOpenDebrief(
   );
 }
 
-/** What a session means for transfer checks, as the API says */
-export type DebriefTransfer = Pick<PracticeSession, "checkFor" | "nextCheck">;
+/** What a session means for transfer checks and mistakes, as the API says */
+export type DebriefTransfer = Pick<
+  PracticeSession,
+  "checkFor" | "nextCheck" | "ifMissed"
+>;
 
 /** "Friday, December 4" for a YYYY-MM-DD day, which is the same anywhere */
 export function checkDay(day: string) {
@@ -225,14 +252,14 @@ export function checkDay(day: string) {
   }).format(new Date(Date.UTC(year, month - 1, date)));
 }
 
-/** Reads the session for its transfer check, and nothing when it can't */
+/** Reads the session for what comes after it, and nothing when it can't */
 export async function readTransfer(
   sessionId: string,
 ): Promise<DebriefTransfer | null> {
   const session = await getPractice(sessionId);
   if (!session.ok) return null;
-  const { checkFor, nextCheck } = session.value;
-  return { checkFor, nextCheck };
+  const { checkFor, nextCheck, ifMissed } = session.value;
+  return { checkFor, nextCheck, ifMissed };
 }
 
 /** "41 minutes", rounded up so a short session isn't 0 */

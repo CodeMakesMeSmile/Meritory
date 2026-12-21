@@ -6,8 +6,9 @@ import {
   MistakeRecallBody,
   MistakeRecallResponse,
   MistakesResponse,
+  type PracticeSession,
 } from "@meritory/contracts";
-import { checkExercise } from "@meritory/learning";
+import { checkAgain, checkExercise, firstRecall } from "@meritory/learning";
 import type { MistakeStore, StoredMistake } from "@meritory/server";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import {
@@ -127,6 +128,26 @@ export async function leftUncheckable(
   return waiting
     .filter((mistake) => isUncheckable(chapters, mistake, now))
     .map(({ id }) => id);
+}
+
+/** What missing a session would set, worked out before it's saved so the Debrief can say it */
+export async function setByMiss(
+  store: MistakeStore,
+  chapters: ServedChapter[],
+  userId: string,
+  session: ExerciseKey & { mistakeId: string | null },
+  open: StoredMistake[],
+  today: string,
+): Promise<NonNullable<PracticeSession["ifMissed"]>> {
+  const checking = open.find(
+    ({ id, step }) => id === session.mistakeId && step === "check",
+  );
+  const solved = await store.solved(userId);
+  return {
+    recallOn: firstRecall(today).dueOn,
+    check: checkOf(chapters, checking ?? session, solved) !== undefined,
+    checkAgainOn: checking ? checkAgain(today).dueOn : null,
+  };
 }
 
 function refuse(reply: FastifyReply, status: number, body: ErrorResponse) {

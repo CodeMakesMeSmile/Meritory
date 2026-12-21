@@ -57,6 +57,7 @@ async function start(options: {
       options.sessions?.[headers.get("cookie") ?? ""] ?? null,
     accountSessions: UNREACHABLE as never,
     signInMethods: UNREACHABLE as never,
+    mistakes: UNREACHABLE as never,
     accountDeletion: UNREACHABLE as never,
     content: { chapters: [] } as unknown as ServedContent,
     recall: options.recall,

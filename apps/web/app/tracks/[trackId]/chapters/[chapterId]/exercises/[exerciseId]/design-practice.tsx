@@ -11,6 +11,7 @@ import {
 import { Alert } from "@/components/alert";
 import { Button } from "@/components/button";
 import { Markdown } from "@/components/markdown";
+import type { ChapterLink } from "@/components/read-chapter";
 import { useActiveTime } from "@/lib/active-time";
 import {
   type DebriefAnswers,
@@ -47,7 +48,7 @@ export function DesignPractice({
   rubric,
   requires,
   answer,
-  chapterHref,
+  chapter,
   intro,
 }: {
   trackId: string;
@@ -57,7 +58,7 @@ export function DesignPractice({
   rubric: Rubric;
   requires: string[];
   answer: string;
-  chapterHref: string;
+  chapter: ChapterLink;
   /** The statement and mode tabs, which the Debrief replaces */
   intro: ReactNode;
 }) {
@@ -202,7 +203,7 @@ export function DesignPractice({
         }}
         extra={{ answer: draft.answer, activeSeconds: used }}
         activeNow={() => active.now()}
-        chapterHref={chapterHref}
+        chapter={chapter}
         onBack={() => {
           setDebriefing(false);
           writeOpenDebrief(trackId, exerciseId, "practice", null);

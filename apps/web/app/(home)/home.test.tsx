@@ -10,6 +10,7 @@ const api = vi.hoisted(() => ({
   interview: null as unknown,
   hours: null as unknown,
   checks: null as unknown,
+  mistakes: null as unknown,
 }));
 
 vi.mock("next/navigation", () => ({
@@ -31,6 +32,10 @@ vi.mock("@/lib/server-api", () => ({
   getTransferChecks: async () => {
     if (api.checks === "down") throw new Error("GET failed");
     return api.checks;
+  },
+  getMistakes: async () => {
+    if (api.mistakes === "down") throw new Error("GET failed");
+    return api.mistakes;
   },
   getWeekHours: async () => {
     if (api.hours === "down") throw new Error("GET /v1/hours/week failed");
@@ -117,6 +122,7 @@ beforeEach(() => {
   api.interview = null;
   api.hours = hours(0, 0);
   api.checks = { checks: [] };
+  api.mistakes = { mistakes: [] };
 });
 
 describe("Home", () => {
@@ -387,7 +393,7 @@ describe("Reviews cap", () => {
       );
     });
 
-    it("shows a due check above Start here and Nothing due", async () => {
+    it("shows a due check above Start here and an empty queue", async () => {
       api.checks = { checks: [{ ...check, kind: "design" }] };
       api.due = due();
       let html = await home();
@@ -398,8 +404,9 @@ describe("Reviews cap", () => {
       api.due = due({ chapters: [counts("arrays", 0, 0)] });
       html = await home();
       expect(html.indexOf("Seats on the student council")).toBeLessThan(
-        html.indexOf("Nothing due right now"),
+        html.indexOf("No cards due right now"),
       );
+      expect(html).not.toContain("Nothing due");
     });
 
     it("leaves the checks out when they don't load", async () => {
@@ -408,6 +415,87 @@ describe("Reviews cap", () => {
       const html = await home();
       expect(html).not.toContain("Transfer check");
       expect(html).toContain("Start recall");
+    });
+  });
+
+  describe("mistakes to recall", () => {
+    const mistake = (title: string, over: object = {}) => ({
+      id: title,
+      title,
+      step: "recall-1",
+      due: true,
+      ...over,
+    });
+    const words = (html: string) =>
+      html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+
+    it("puts them in one row that opens the recall, after checks and before cards", async () => {
+      api.due = due({ chapters: [counts("arrays", 3, 7, 2)] });
+      api.checks = {
+        checks: [
+          {
+            id: "c1",
+            trackId: "dsa",
+            chapterId: "arrays",
+            exerciseId: "council-seats",
+            title: "Seats on the student council",
+            kind: "coding",
+            forTitle: "Share the bill",
+            dueOn: "2026-12-04",
+          },
+        ],
+      };
+      api.mistakes = {
+        mistakes: [
+          mistake("Share the bill"),
+          mistake("A split trip", { step: "recall-2" }),
+          // Not due yet, and a check that has its own row
+          mistake("Shared servers", { due: false }),
+          mistake("Council seats", { step: "check" }),
+        ],
+      };
+      const html = await home();
+      expect(html).toMatch(/<a [^>]*href="\/mistakes\/recall"/);
+      const text = words(html);
+      expect(text).toContain(
+        "Mistakes to recall Share the bill and A split trip DUE 2 mistakes",
+      );
+      expect(text).not.toContain("Shared servers");
+      const at = (part: string) => text.indexOf(part);
+      expect(at("Seats on the student council")).toBeLessThan(
+        at("Mistakes to recall"),
+      );
+      expect(at("Mistakes to recall")).toBeLessThan(at("Array basics"));
+    });
+
+    it("says only the cards are done while a mistake is due", async () => {
+      api.due = due({ chapters: [counts("arrays", 0, 0)] });
+      api.mistakes = { mistakes: [mistake("Share the bill")] };
+      const text = words(await home());
+      expect(text).toContain("Share the bill DUE 1 mistake");
+      expect(text).toContain("No cards due right now");
+      expect(text).not.toContain("Nothing due");
+    });
+
+    it("leaves the row out when nothing's due or it didn't load", async () => {
+      api.due = due({ chapters: [counts("arrays", 0, 0)] });
+      for (const answer of [
+        { mistakes: [mistake("Share the bill", { due: false })] },
+        "down",
+      ]) {
+        api.mistakes = answer;
+        const text = words(await home());
+        expect(text).not.toContain("Mistakes to recall");
+        expect(text).toContain("Nothing due right now");
+      }
+    });
+
+    it.each(ATTACKS)("shows a title of %j as text", async (attack) => {
+      api.due = due();
+      api.mistakes = { mistakes: [mistake(attack)] };
+      const html = await home();
+      expect(html).toContain(escapeHtml(attack));
+      if (/[<>"']/.test(attack)) expect(html).not.toContain(attack);
     });
   });
 });

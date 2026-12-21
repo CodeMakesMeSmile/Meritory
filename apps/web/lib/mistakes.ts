@@ -4,8 +4,10 @@ import type {
   MistakeRecallBody,
   MistakeRecallResponse,
   MistakeStep,
+  PracticeCause,
 } from "@meritory/contracts";
 import { plural } from "@meritory/recall-client";
+import type { ChapterLink } from "@/components/read-chapter";
 import {
   type Chapter,
   chapterPath,
@@ -14,7 +16,13 @@ import {
   trackLabel,
 } from "./content";
 import { dayText } from "./days";
-import { CAUSES, checkDay } from "./debrief";
+import {
+  becomesMistake,
+  CAUSES,
+  checkDay,
+  type DebriefTransfer,
+} from "./debrief";
+import { listed } from "./listed";
 import { type Exercise, exercisePath, findExercise } from "./practice";
 
 /** Days from finishing the step before, the same numbers the API schedules with */
@@ -44,6 +52,18 @@ export const recallButton = (count: number) =>
 /** The mistakes a recall sitting asks about today */
 export function recallsDue(mistakes: readonly Mistake[]): Mistake[] {
   return mistakes.filter(({ due, step }) => due && step !== "check");
+}
+
+/** Titles Home names before it counts the rest */
+const NAMED = 3;
+
+/** "Share the bill and A split trip", or 3 titles and how many more */
+export function mistakeNames(mistakes: readonly Mistake[]): string {
+  const titles = mistakes.map(({ title }) => title);
+  const more = titles.length - NAMED;
+  return listed(
+    more > 0 ? [...titles.slice(0, NAMED), `${more} more`] : titles,
+  );
 }
 
 /** "Missed December 1. Main cause: Bug in the code" */
@@ -141,6 +161,31 @@ export function mistakeRows(
   });
 }
 
+/**
+ * What saving the Debrief sets, or nothing until the answers decide it. A miss
+ * needs its cause first, since only some causes become mistakes.
+ */
+export function whatHappensNext(
+  { checkFor, nextCheck, ifMissed }: DebriefTransfer,
+  passed: boolean,
+  cause: PracticeCause | null,
+): string | null {
+  if (!passed && cause === null) return null;
+  if (becomesMistake(!passed, cause)) {
+    if (!ifMissed) return null;
+    const second = `Recall 2 comes ${DAYS_AFTER["recall-2"]} days later`;
+    const check = `, then a transfer check ${DAYS_AFTER.check} days after that`;
+    return `Recall 1 is tomorrow, ${checkDay(ifMissed.recallOn)}. ${second}${ifMissed.check ? check : ""}. Each one shows on Home when it's due.`;
+  }
+  if (ifMissed?.checkAgainOn) {
+    return passed
+      ? "That was the last step, so this mistake is done."
+      : `This transfer check comes back on ${checkDay(ifMissed.checkAgainOn)}. It shows on Home that day.`;
+  }
+  if (!nextCheck || checkFor) return null;
+  return `Transfer check on ${checkDay(nextCheck.dueOn)}: ${nextCheck.title}, the sibling of this problem. It shows on Home that day.`;
+}
+
 type Lesson = Chapter["cards"][number]["lesson"];
 
 /** The lesson behind a miss: why the exercise's main skill works, or another of its cards */
@@ -169,7 +214,7 @@ export interface RecallItem {
   problem: string;
   line: string | null;
   lesson: Pick<Lesson, "title" | "explanation"> | null;
-  chapter: { title: string; href: string };
+  chapter: ChapterLink;
 }
 
 /** Today's recalls, leaving out any whose exercise the bundle no longer has */

@@ -7,14 +7,16 @@ import { Alert } from "@/components/alert";
 import { Button, buttonClass } from "@/components/button";
 import { CountSquares } from "@/components/count-squares";
 import { Markdown } from "@/components/markdown";
+import { type ChapterLink, ReadChapter } from "@/components/read-chapter";
 import {
+  becomesMistake,
   CAUSES,
   checkAnswers,
-  checkDay,
   type DebriefAnswers,
   type DebriefErrors,
   type DebriefField,
   type DebriefTransfer,
+  errorsLeft,
   FIELD_ORDER,
   finishBody,
   MAX_LESSON,
@@ -22,6 +24,8 @@ import {
   saveDebrief,
   saveProblem,
 } from "@/lib/debrief";
+import { listed } from "@/lib/listed";
+import { whatHappensNext } from "@/lib/mistakes";
 import {
   type Rubric,
   type Scores,
@@ -58,12 +62,6 @@ function clockTime(date: Date) {
       part.type === "dayPeriod" ? part.value.toLowerCase() : part.value,
     )
     .join("");
-}
-
-/** "A", "A and B", or "A, B, and C" */
-function listed(names: string[]) {
-  if (names.length < 3) return names.join(" and ");
-  return `${names.slice(0, -1).join(", ")}, and ${names.at(-1)}`;
 }
 
 /** The pass rule in words, naming the criteria the exercise requires */
@@ -251,7 +249,7 @@ export interface DebriefProps {
   >;
   /** Time in use when the save is pressed, which is later than when this rendered */
   activeNow?: () => number;
-  chapterHref: string;
+  chapter: ChapterLink;
   onBack: () => void;
   onSaved: () => void;
   /** The session was finished somewhere else, so it can't take this Debrief */
@@ -272,7 +270,7 @@ export function Debrief(props: DebriefProps) {
   const [status, setStatus] = useState<DebriefStatus>(
     props.initial?.status ?? "open",
   );
-  const [errors, setErrors] = useState<DebriefErrors>(
+  const [flagged, setFlagged] = useState<DebriefErrors>(
     props.initial?.errors ?? {},
   );
   const [problem, setProblem] = useState<string | null>(
@@ -295,6 +293,15 @@ export function Debrief(props: DebriefProps) {
     kind === "coding" ? { ...scores, ...testScores(rubric, run) } : scores;
   const result = allScored ? scoreResult(rubric, requires, levels) : null;
   const miss = result !== null && !result.passed;
+  // Read again on each render, since a changed score can clear one too
+  const errors = errorsLeft(flagged, checkAnswers(answers, miss));
+  const lineNeeded = becomesMistake(miss, answers.cause);
+  // Not said on a miss until its cause is picked, since that decides it
+  const lineOptional = !miss || (answers.cause !== null && !lineNeeded);
+  const comingUp =
+    result && transfer
+      ? whatHappensNext(transfer, result.passed, answers.cause)
+      : null;
   const tested = rubric.criteria.filter((c) => c.scoredBy === "tests");
 
   useEffect(() => {
@@ -323,14 +330,7 @@ export function Debrief(props: DebriefProps) {
   function answer(next: Partial<DebriefAnswers>) {
     const merged = { ...answers, ...next };
     props.onAnswers(merged);
-    // An answer clears its own error, and the rest wait for the next save
-    setErrors((now) => {
-      const left = { ...now };
-      for (const key of Object.keys(next) as DebriefField[]) {
-        if (!checkAnswers(merged, miss)[key]) delete left[key];
-      }
-      return left;
-    });
+    setFlagged((shown) => errorsLeft(shown, checkAnswers(merged, miss)));
   }
 
   async function save() {
@@ -341,7 +341,7 @@ export function Debrief(props: DebriefProps) {
       return;
     }
     const found = checkAnswers(answers, miss);
-    setErrors(found);
+    setFlagged(found);
     const first = FIELD_ORDER.find((field) => found[field]);
     if (first) {
       const el = fields.current[first];
@@ -390,7 +390,7 @@ export function Debrief(props: DebriefProps) {
         )}
         <div className="flex flex-wrap justify-end gap-3">
           <Link
-            href={props.chapterHref}
+            href={props.chapter.href}
             className={`${buttonClass("secondary")} w-full sm:w-60`}
           >
             Back to the chapter
@@ -581,7 +581,7 @@ export function Debrief(props: DebriefProps) {
 
       <div className="flex flex-col gap-2">
         <label htmlFor={`${id}-lesson`} className="text-small font-semibold">
-          One line to remember (optional)
+          One line to remember{lineOptional && " (optional)"}
         </label>
         <FieldError id={`${id}-lesson-error`} text={errors.lesson} />
         <input
@@ -592,6 +592,7 @@ export function Debrief(props: DebriefProps) {
           type="text"
           value={answers.lesson}
           aria-describedby={`${id}-lesson-hint${errors.lesson ? ` ${id}-lesson-error` : ""}`}
+          aria-required={lineNeeded || undefined}
           aria-invalid={errors.lesson ? true : undefined}
           onChange={(event) => answer({ lesson: event.target.value })}
           className={`focus-ring h-control border bg-card px-3 text-body ${
@@ -599,17 +600,16 @@ export function Debrief(props: DebriefProps) {
           }`}
         />
         <p id={`${id}-lesson-hint`} className="text-small text-secondary">
-          In your own words, up to {MAX_LESSON} characters.
+          {lineNeeded
+            ? `You'll recall it tomorrow, so say what you'd do next time. Up to ${MAX_LESSON} characters.`
+            : `In your own words, up to ${MAX_LESSON} characters.`}
         </p>
+        {lineNeeded && <ReadChapter chapter={props.chapter} />}
       </div>
 
-      {transfer?.nextCheck && !transfer.checkFor && (
+      {comingUp && (
         <Section id={`${id}-next`} heading="What happens next">
-          <p className="text-body">
-            Transfer check on {checkDay(transfer.nextCheck.dueOn)}:{" "}
-            {transfer.nextCheck.title}, the sibling of this problem. It shows on
-            Home that day.
-          </p>
+          <p className="text-body">{comingUp}</p>
         </Section>
       )}
 

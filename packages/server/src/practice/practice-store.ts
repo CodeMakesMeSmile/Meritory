@@ -73,10 +73,7 @@ export interface ScheduledCheck {
 }
 
 export interface StoredPracticeSession
-  extends Omit<
-    SessionRow,
-    "userId" | "updatedAt" | "kind" | "mode" | "mistakeId"
-  > {
+  extends Omit<SessionRow, "userId" | "updatedAt" | "kind" | "mode"> {
   kind: PracticeKind;
   mode: PracticeMode;
   scores: Record<string, number>;
@@ -262,7 +259,7 @@ async function withDetails(
       .from(mistakes)
       .where(inArray(mistakes.id, mistakeIds)),
   ]);
-  return rows.map(({ userId: _user, updatedAt: _at, mistakeId, ...row }) => ({
+  return rows.map(({ userId: _user, updatedAt: _at, ...row }) => ({
     ...row,
     kind: row.kind as PracticeKind,
     mode: row.mode as PracticeMode,
@@ -279,7 +276,7 @@ async function withDetails(
         status: run.status as RunStatus,
       })),
     checkFor:
-      missed.find((mistake) => mistake.id === mistakeId)?.exerciseId ??
+      missed.find((mistake) => mistake.id === row.mistakeId)?.exerciseId ??
       checking.find((check) => check.sessionId === row.id)?.exerciseId ??
       null,
     setCheck: scheduled(set.find((check) => check.fromSessionId === row.id)),
@@ -714,16 +711,16 @@ export function createPracticeStore(
     /**
      * Saves the scores and debrief, after which the session can't change.
      * Finishing a transfer check completes it, and any other session sets the
-     * next one unless that exercise already has one open. Once misses become
-     * mistakes, a session one of them has in hand sets no check.
+     * next one unless that exercise already has one open. A session that a
+     * mistake has in hand sets no check.
      */
     async finish(
       userId: string,
       id: string,
       input: FinishInput,
       now: Date,
-      next?: ScheduledCheck | null,
-      turn?: MistakeTurn,
+      next: ScheduledCheck | null,
+      turn: MistakeTurn,
     ): Promise<FinishResult> {
       return db.transaction(async (tx) => {
         const session = await ownSessionForUpdate(tx, userId, id);
@@ -794,10 +791,13 @@ export function createPracticeStore(
             ),
           )
           .returning({ id: transferChecks.id });
-        const inHand =
-          turn !== undefined &&
-          (await settleMistake(tx, row as SessionRow, turn.today, now));
-        if (turn) await closeUncheckable(tx, userId, turn.uncheckable, now);
+        const inHand = await settleMistake(
+          tx,
+          row as SessionRow,
+          turn.today,
+          now,
+        );
+        await closeUncheckable(tx, userId, turn.uncheckable, now);
         if (!checking && !inHand && next) {
           await tx
             .insert(transferChecks)

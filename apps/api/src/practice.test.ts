@@ -7,8 +7,10 @@ import {
 import { HTML_ATTACKS, SQL_ATTACKS } from "@meritory/security-testing";
 import {
   createDatabase,
+  createMistakeStore,
   createPracticeStore,
   createRecallStore,
+  type MistakeStore,
   type PracticeStore,
   type RecallStore,
 } from "@meritory/server";
@@ -65,6 +67,7 @@ const signedIn = (id: string): CurrentSession => ({
 
 async function start(options: {
   practice: PracticeStore;
+  mistakes?: MistakeStore;
   recall?: RecallStore;
   chapters?: ServedContent["chapters"];
   sessions?: Record<string, CurrentSession>;
@@ -88,6 +91,7 @@ async function start(options: {
       : content,
     recall: options.recall ?? (UNREACHABLE as unknown as RecallStore),
     practice: options.practice,
+    mistakes: options.mistakes ?? (UNREACHABLE as unknown as MistakeStore),
     now: options.now,
   });
   return app;
@@ -280,6 +284,7 @@ describe.skipIf(!url)("practice routes against Postgres", () => {
     clock = NOW;
     const api = await start({
       practice: store,
+      mistakes: createMistakeStore(database.db),
       recall,
       chapters,
       sessions: {
@@ -694,7 +699,12 @@ describe.skipIf(!url)("practice routes against Postgres", () => {
     expect(
       (await anna("POST", base, { scores: self, ...DEBRIEF })).json().code,
     ).toBe("practice_cause_doesnt_fit");
-    const miss = { scores: self, cause: "code-bug", ...DEBRIEF };
+    const miss = {
+      scores: self,
+      cause: "code-bug",
+      lesson: "Round down first",
+      ...DEBRIEF,
+    };
     expect(
       (
         await anna("POST", base, {

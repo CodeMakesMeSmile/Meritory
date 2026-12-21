@@ -74,6 +74,23 @@ beforeEach(() => {
 });
 
 describe("Mistakes", () => {
+  it("comes second in the main menu", async () => {
+    const html = await page();
+    expect(html).toMatch(
+      /<a aria-current="page"[^>]*href="\/mistakes">Mistakes<\/a>/,
+    );
+    const nav = html.slice(html.indexOf("<nav"), html.indexOf("</nav>"));
+    const links = [...nav.matchAll(/href="([^"]+)"/g)].map(([, href]) => href);
+    expect(links).toEqual([
+      "/",
+      "/mistakes",
+      "/skill-map",
+      "/progress",
+      "/settings",
+      "/account",
+    ]);
+  });
+
   it("counts what's open and due, and starts only the recalls", async () => {
     const html = await page();
     expect(html).toContain("2 open, 2 due today");

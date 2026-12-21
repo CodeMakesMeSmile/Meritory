@@ -1,5 +1,6 @@
 import type {
   InterviewDateResponse,
+  MistakesResponse,
   RecallDueResponse,
   TransferChecksResponse,
   WeekHoursResponse,
@@ -16,7 +17,7 @@ import {
 import type { Metadata } from "next";
 import Link from "next/link";
 import { unstable_rethrow } from "next/navigation";
-import { Suspense, use } from "react";
+import { type ReactNode, Suspense, use } from "react";
 import { AppShell } from "@/components/app-shell";
 import { buttonClass, linkClass } from "@/components/button";
 import { CountSquares } from "@/components/count-squares";
@@ -32,11 +33,13 @@ import {
 } from "@/lib/content";
 import { hoursText, weekMinutes } from "@/lib/hours";
 import { dayName } from "@/lib/interview";
+import { mistakeNames, recallsDue } from "@/lib/mistakes";
 import { exercisePath } from "@/lib/practice";
 import {
   getContent,
   getDue,
   getInterviewDate,
+  getMistakes,
   getTransferChecks,
   getWeekHours,
   requireMe,
@@ -57,6 +60,39 @@ type DueLoad = Promise<RecallDueResponse | null>;
 type InterviewLoad = Promise<InterviewDateResponse | null>;
 type HoursLoad = Promise<WeekHoursResponse | null>;
 type ChecksLoad = Promise<TransferChecksResponse | null>;
+type MistakesLoad = Promise<MistakesResponse | null>;
+
+/** Something due that opens on its own, unlike the cards that Start recall covers */
+function DueLink({
+  href,
+  title,
+  note,
+  children,
+}: {
+  href: string;
+  title: string;
+  /** What it is or how many, after the DUE tag */
+  note: string;
+  children: ReactNode;
+}) {
+  return (
+    <Link
+      href={href}
+      className="focus-ring group flex flex-wrap items-center justify-between gap-4 border border-border bg-card px-5 py-4 sm:flex-nowrap"
+    >
+      <span className="flex min-w-0 flex-col gap-1">
+        <span className="text-body font-semibold group-hover:underline">
+          {title}
+        </span>
+        <span className="flex flex-wrap gap-x-3 text-small">{children}</span>
+      </span>
+      <span className="flex shrink-0 items-center gap-4">
+        <DueTag />
+        <span className="font-mono text-small text-secondary">{note}</span>
+      </span>
+    </Link>
+  );
+}
 
 /** Siblings due a few days after a Debrief, first in the queue, each opening its exercise */
 function TransferChecks({
@@ -74,40 +110,43 @@ function TransferChecks({
         const track = chapters.find((c) => c.track.id === check.trackId)?.track;
         return (
           <li key={check.id}>
-            <Link
+            <DueLink
               href={exercisePath(
                 check.trackId,
                 check.chapterId,
                 check.exerciseId,
               )}
-              className="focus-ring group flex flex-wrap items-center justify-between gap-4 border border-border bg-card px-5 py-4"
+              title={check.title}
+              note={check.kind === "coding" ? "Coding" : "Design"}
             >
-              <span className="flex flex-col gap-1">
-                <span className="text-body font-semibold group-hover:underline">
-                  {check.title}
+              {track && (
+                <span className="whitespace-nowrap text-gold">
+                  {trackLabel(track)}
                 </span>
-                <span className="flex flex-wrap gap-x-3 text-small">
-                  {track && (
-                    <span className="whitespace-nowrap text-gold">
-                      {trackLabel(track)}
-                    </span>
-                  )}
-                  <span className="text-secondary">
-                    Transfer check for {check.forTitle}
-                  </span>
-                </span>
+              )}
+              <span className="text-secondary">
+                Transfer check for {check.forTitle}
               </span>
-              <span className="flex items-center gap-4">
-                <DueTag />
-                <span className="font-mono text-small text-secondary">
-                  {check.kind === "coding" ? "Coding" : "Design"}
-                </span>
-              </span>
-            </Link>
+            </DueLink>
           </li>
         );
       })}
     </ul>
+  );
+}
+
+/** One row for every mistake to recall today. Their transfer checks have rows of their own. */
+function MistakesToRecall({ load }: { load: MistakesLoad }) {
+  const due = recallsDue(use(load)?.mistakes ?? []);
+  if (due.length === 0) return null;
+  return (
+    <DueLink
+      href="/mistakes/recall"
+      title="Mistakes to recall"
+      note={plural(due.length, "mistake")}
+    >
+      <span className="text-secondary">{mistakeNames(due)}</span>
+    </DueLink>
   );
 }
 
@@ -405,7 +444,32 @@ function ThisWeek({ load }: { load: HoursLoad }) {
   );
 }
 
-function HomeBody({ load, chapters }: { load: DueLoad; chapters: Chapters }) {
+interface OtherLoads {
+  checks: ChecksLoad;
+  mistakes: MistakesLoad;
+}
+
+/** The heading over an empty queue, which can sit under a check or a mistake that's due */
+function NothingDue({ checks, mistakes }: OtherLoads) {
+  const others =
+    (use(checks)?.checks.length ?? 0) +
+    recallsDue(use(mistakes)?.mistakes ?? []).length;
+  return (
+    <h2 className={`text-body font-semibold ${others > 0 ? "pt-3" : ""}`}>
+      {others > 0 ? "No cards due right now" : "Nothing due right now"}
+    </h2>
+  );
+}
+
+function HomeBody({
+  load,
+  others,
+  chapters,
+}: {
+  load: DueLoad;
+  others: OtherLoads;
+  chapters: Chapters;
+}) {
   const due = use(load);
   const { rows, started, first, next } = homeState(due, chapters);
   if (!due) {
@@ -433,14 +497,22 @@ function HomeBody({ load, chapters }: { load: DueLoad; chapters: Chapters }) {
   }
   return (
     <div className="flex flex-col gap-3">
-      <Queue due={due} rows={rows} />
+      <Queue due={due} rows={rows} others={others} />
       {next && <NextUp track={next.track} chapter={next.chapter} />}
     </div>
   );
 }
 
 /** Today's queue, or why it's empty */
-function Queue({ due, rows }: { due: RecallDueResponse; rows: QueueRow[] }) {
+function Queue({
+  due,
+  rows,
+  others,
+}: {
+  due: RecallDueResponse;
+  rows: QueueRow[];
+  others: OtherLoads;
+}) {
   const capped = cappedLine(due);
   if (rows.length === 0 && capped) {
     return (
@@ -453,7 +525,7 @@ function Queue({ due, rows }: { due: RecallDueResponse; rows: QueueRow[] }) {
   if (rows.length === 0) {
     return (
       <div className="flex flex-col gap-1">
-        <h2 className="text-body font-semibold">Nothing due right now</h2>
+        <NothingDue {...others} />
         <p className="text-small text-secondary">{nothingDueLine(due)}</p>
       </div>
     );
@@ -516,6 +588,11 @@ export default async function Home({
     unstable_rethrow(error);
     return null;
   });
+  // Left out the same way, since the Mistakes page says when they didn't load
+  const mistakes: MistakesLoad = getMistakes("/").catch((error: unknown) => {
+    unstable_rethrow(error);
+    return null;
+  });
   // Its own section says when it didn't load
   const hours: HoursLoad = getWeekHours("/").catch((error: unknown) => {
     unstable_rethrow(error);
@@ -547,8 +624,15 @@ export default async function Home({
             <Suspense fallback={null}>
               <TransferChecks load={checks} chapters={chapters} />
             </Suspense>
+            <Suspense fallback={null}>
+              <MistakesToRecall load={mistakes} />
+            </Suspense>
             <Suspense fallback={<StepsLoader label="Loading your cards" />}>
-              <HomeBody load={load} chapters={chapters} />
+              <HomeBody
+                load={load}
+                others={{ checks, mistakes }}
+                chapters={chapters}
+              />
             </Suspense>
             <Suspense fallback={null}>
               <ThisWeek load={hours} />
