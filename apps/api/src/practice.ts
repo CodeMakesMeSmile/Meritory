@@ -14,12 +14,13 @@ import {
   StartPracticeBody,
   TransferChecksResponse,
 } from "@meritory/contracts";
-import { addDays, TRANSFER_DAYS } from "@meritory/learning";
+import { addDays, isKnowledgeGap, TRANSFER_DAYS } from "@meritory/learning";
 import type {
   DueCheck,
   MistakeStore,
   PracticeStore,
   ScheduledCheck,
+  StoredMistake,
   StoredPracticeSession,
   StoredRun,
 } from "@meritory/server";
@@ -30,7 +31,7 @@ import {
   type ServedChapter,
   type ServedExercise,
 } from "./content.ts";
-import { dueMistakeChecks, leftUncheckable } from "./mistakes.ts";
+import { dueMistakeChecks, leftUncheckable, setByMiss } from "./mistakes.ts";
 import type { CurrentSession } from "./session.ts";
 
 export interface PracticeDependencies {
@@ -80,7 +81,7 @@ export function runJson(run: StoredRun) {
 
 function sessionJson(
   session: StoredPracticeSession,
-): Omit<PracticeSession, "checkFor" | "nextCheck"> {
+): Omit<PracticeSession, "checkFor" | "nextCheck" | "ifMissed"> {
   return {
     id: session.id,
     trackId: session.trackId,
@@ -150,13 +151,29 @@ function resultOf(
   };
 }
 
-/** The session with what it means for transfer checks */
+/** The session with what it means for transfer checks and mistakes */
 async function described(
   deps: PracticeDependencies,
   userId: string,
   session: StoredPracticeSession,
 ): Promise<PracticeSession> {
-  const json = sessionJson(session);
+  const { mistakes, chapters } = deps;
+  const open =
+    mistakes && !session.finishedAt ? await mistakes.open(userId) : [];
+  const json = {
+    ...sessionJson(session),
+    ifMissed:
+      mistakes && !session.finishedAt
+        ? await setByMiss(
+            mistakes,
+            chapters,
+            userId,
+            session,
+            open,
+            await deps.today(userId),
+          )
+        : null,
+  };
   const titled = (check: ScheduledCheck) => {
     const exercise = findExercise(deps.chapters, check);
     return exercise ? { ...check, title: exercise.title } : null;
@@ -191,7 +208,7 @@ async function described(
   );
   if (waiting) return { ...json, checkFor: null, nextCheck: titled(waiting) };
   // A finish sets no check while the exercise has an open mistake
-  if (session.finishedAt || (await hasMistake(deps, userId, session))) {
+  if (session.finishedAt || hasMistake(open, session)) {
     return { ...json, checkFor: null, nextCheck: null };
   }
   return {
@@ -201,17 +218,14 @@ async function described(
   };
 }
 
-async function hasMistake(
-  { mistakes }: PracticeDependencies,
-  userId: string,
+const hasMistake = (
+  open: StoredMistake[],
   { trackId, exerciseId }: ExerciseKey,
-): Promise<boolean> {
-  const open = (await mistakes?.open(userId)) ?? [];
-  return open.some(
+) =>
+  open.some(
     (mistake) =>
       mistake.trackId === trackId && mistake.exerciseId === exerciseId,
   );
-}
 
 /** Every transfer check due today, set by a Debrief or by a mistake */
 async function checksDue(
@@ -620,6 +634,14 @@ export async function registerPracticeRoutes(
             result.passed === false
               ? "Pick the main cause of the miss."
               : "Only a miss has a cause.",
+        });
+      }
+      // The next day's recall asks for the line, so a miss it can fix needs one
+      if (deps.mistakes && isKnowledgeGap(body.cause) && !body.lesson?.trim()) {
+        return refuse(reply, 400, {
+          code: PRACTICE_ERRORS.lineNeeded,
+          message:
+            "Write one line to remember. The recall tomorrow asks for it.",
         });
       }
       const next = siblingOf(deps.chapters, session)

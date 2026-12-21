@@ -73,10 +73,7 @@ export interface ScheduledCheck {
 }
 
 export interface StoredPracticeSession
-  extends Omit<
-    SessionRow,
-    "userId" | "updatedAt" | "kind" | "mode" | "mistakeId"
-  > {
+  extends Omit<SessionRow, "userId" | "updatedAt" | "kind" | "mode"> {
   kind: PracticeKind;
   mode: PracticeMode;
   scores: Record<string, number>;
@@ -262,7 +259,7 @@ async function withDetails(
       .from(mistakes)
       .where(inArray(mistakes.id, mistakeIds)),
   ]);
-  return rows.map(({ userId: _user, updatedAt: _at, mistakeId, ...row }) => ({
+  return rows.map(({ userId: _user, updatedAt: _at, ...row }) => ({
     ...row,
     kind: row.kind as PracticeKind,
     mode: row.mode as PracticeMode,
@@ -279,7 +276,7 @@ async function withDetails(
         status: run.status as RunStatus,
       })),
     checkFor:
-      missed.find((mistake) => mistake.id === mistakeId)?.exerciseId ??
+      missed.find((mistake) => mistake.id === row.mistakeId)?.exerciseId ??
       checking.find((check) => check.sessionId === row.id)?.exerciseId ??
       null,
     setCheck: scheduled(set.find((check) => check.fromSessionId === row.id)),

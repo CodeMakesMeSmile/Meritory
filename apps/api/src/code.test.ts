@@ -66,6 +66,7 @@ const OPEN: StoredPracticeSession = {
   max: null,
   passed: null,
   cause: null,
+  mistakeId: null,
   lesson: null,
   lookedUp: null,
   explained: null,

@@ -4,6 +4,7 @@ import {
   LISTED_SESSIONS,
   MAX_RUNS,
   type Mistake,
+  PRACTICE_CAUSES,
 } from "@meritory/contracts";
 import { HTML_ATTACKS, SQL_ATTACKS } from "@meritory/security-testing";
 import {
@@ -178,6 +179,17 @@ describe("mistake routes refuse bad requests before the database", () => {
   });
 });
 
+/** A design Debrief with the same level for each criterion */
+const debrief = (level: number) => ({
+  scores: Object.fromEntries(
+    (findExercise(content.chapters, TRIP)?.rubric.criteria ?? [])
+      .filter((c) => c.scoredBy === "self")
+      .map((c) => [c.id, level]),
+  ),
+  lookedUp: false,
+  explained: true,
+});
+
 describe.skipIf(!url)("mistake routes against Postgres", () => {
   const database = createDatabase(url ?? "");
   const practice = createPracticeStore(database.db, {
@@ -243,16 +255,7 @@ describe.skipIf(!url)("mistake routes against Postgres", () => {
           const finished = await send(
             "POST",
             `/v1/practice/sessions/${sessionId}/finish`,
-            {
-              scores: Object.fromEntries(
-                (findExercise(content.chapters, TRIP)?.rubric.criteria ?? [])
-                  .filter((c) => c.scoredBy === "self")
-                  .map((c) => [c.id, level]),
-              ),
-              lookedUp: false,
-              explained: true,
-              ...over,
-            },
+            { ...debrief(level), ...over },
           );
           expect(finished.statusCode, finished.body).toBe(200);
           return finished.json();
@@ -283,6 +286,7 @@ describe.skipIf(!url)("mistake routes against Postgres", () => {
   ) =>
     learner.finish((await learner.start(exercise)).id, 1, {
       cause: "unknown-approach",
+      lesson: "Add up the shares first",
       ...over,
     });
 
@@ -374,9 +378,80 @@ describe.skipIf(!url)("mistake routes against Postgres", () => {
     expect(await learner.checks()).toEqual([]);
   });
 
+  it("needs a line on a miss that recall can fix, and saves nothing without one", async () => {
+    const { learner } = await learners();
+    const { id } = await learner.start(TRIP);
+    const save = (over: object) =>
+      learner.send("POST", `/v1/practice/sessions/${id}/finish`, {
+        ...debrief(1),
+        ...over,
+      });
+    const gaps = PRACTICE_CAUSES.filter(
+      (cause) => cause !== "out-of-time" && cause !== "froze",
+    );
+    expect(gaps).toHaveLength(6);
+    for (const cause of gaps) {
+      for (const line of [{}, { lesson: "" }, { lesson: "   " }]) {
+        const res = await save({ cause, ...line });
+        expect(res.statusCode, cause).toBe(400);
+        expect(res.json()).toEqual({
+          code: "practice_line_needed",
+          message:
+            "Write one line to remember. The recall tomorrow asks for it.",
+        });
+      }
+    }
+    const open = await learner.send("GET", `/v1/practice/sessions/${id}`);
+    expect(open.json()).toMatchObject({ finishedAt: null, scores: {} });
+    expect(await learner.list()).toEqual([]);
+  });
+
+  it("asks for no line on a pass, or when time or nerves caused the miss", async () => {
+    const { learner } = await learners();
+    for (const cause of ["out-of-time", "froze"]) {
+      const saved = await miss(learner, TRIP, { cause, lesson: undefined });
+      expect(saved).toMatchObject({ cause, lesson: null });
+    }
+    expect((await pass(learner, TRIP)).lesson).toBeNull();
+    expect(await learner.list()).toEqual([]);
+  });
+
+  it("says what a miss would set, before it's saved", async () => {
+    const { learner } = await learners();
+    const first = await learner.start(TRIP);
+    expect(first.ifMissed).toEqual({
+      recallOn: "2026-12-03",
+      check: true,
+      checkAgainOn: null,
+    });
+    const missed = await learner.finish(first.id, 1, {
+      cause: "code-bug",
+      lesson: "Settle up at the end",
+    });
+    expect(missed.ifMissed).toBeNull();
+    expect((await learner.list())[0]?.dueOn).toBe("2026-12-03");
+
+    await atCheck(learner);
+    on("2026-12-09");
+    expect((await learner.start(SERVER)).ifMissed).toEqual({
+      recallOn: "2026-12-10",
+      check: true,
+      checkAgainOn: "2026-12-12",
+    });
+  });
+
+  it("promises no transfer check once everything on the skill is solved", async () => {
+    const { learner } = await learners({ chapters: designOnly() });
+    await pass(learner, TRIP);
+    // The other one is still unsolved, so it can check a miss
+    expect((await learner.start(TRIP)).ifMissed?.check).toBe(true);
+    await pass(learner, SERVER);
+    expect((await learner.start(TRIP)).ifMissed?.check).toBe(false);
+  });
+
   it("changes nothing about a miss while mistakes are off", async () => {
     const { learner } = await learners({ off: true });
-    const finished = await miss(learner, TRIP);
+    const finished = await miss(learner, TRIP, { lesson: undefined });
     expect(finished.nextCheck).toEqual({ ...SERVER, dueOn: "2026-12-05" });
     expect(await mistakes.open(learner.id)).toEqual([]);
     on("2026-12-05");
