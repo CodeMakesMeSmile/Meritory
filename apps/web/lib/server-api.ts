@@ -3,6 +3,7 @@ import type {
   ContentResponse,
   InterviewDateResponse,
   MeResponse,
+  MistakesResponse,
   ProgressResponse,
   RecallDueResponse,
   RecallSessionResponse,
@@ -12,10 +13,18 @@ import type {
   WeekHoursResponse,
 } from "@meritory/contracts";
 import { headers } from "next/headers";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 
 const API_ORIGIN = process.env.API_ORIGIN ?? "http://localhost:4000";
+
+class ApiError extends Error {
+  readonly status: number;
+  constructor(route: string, status: number) {
+    super(`GET ${route} failed with ${status}`);
+    this.status = status;
+  }
+}
 
 async function send(
   route: string,
@@ -29,9 +38,7 @@ async function send(
     cache: "no-store",
   });
   if (res.status === 401) redirect(`/sign-in?next=${encodeURIComponent(path)}`);
-  if (!res.ok && res.status !== 304) {
-    throw new Error(`GET ${route} failed with ${res.status}`);
-  }
+  if (!res.ok && res.status !== 304) throw new ApiError(route, res.status);
   return res;
 }
 
@@ -85,6 +92,16 @@ export function getTransferChecks(
     "/v1/practice/transfer-checks",
     path,
   );
+}
+
+/** Open mistakes, or Page not found while the API has mistakes turned off */
+export async function getMistakes(path: string): Promise<MistakesResponse> {
+  try {
+    return await serverGet<MistakesResponse>("/v1/mistakes", path);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) notFound();
+    throw error;
+  }
 }
 
 export function getWeekHours(path: string): Promise<WeekHoursResponse> {

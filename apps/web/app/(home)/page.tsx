@@ -20,6 +20,7 @@ import { Suspense, use } from "react";
 import { AppShell } from "@/components/app-shell";
 import { buttonClass, linkClass } from "@/components/button";
 import { CountSquares } from "@/components/count-squares";
+import { DueTag } from "@/components/due-tag";
 import { LinkedNotice } from "@/components/linked-notice";
 import { StepsLoader } from "@/components/steps-loader";
 import {
@@ -56,15 +57,6 @@ type DueLoad = Promise<RecallDueResponse | null>;
 type InterviewLoad = Promise<InterviewDateResponse | null>;
 type HoursLoad = Promise<WeekHoursResponse | null>;
 type ChecksLoad = Promise<TransferChecksResponse | null>;
-
-function DueTag() {
-  return (
-    <span className="flex items-center gap-1 border border-border px-1 font-mono text-tag">
-      <span aria-hidden="true" className="hatch size-3" />
-      DUE
-    </span>
-  );
-}
 
 /** Siblings due a few days after a Debrief, first in the queue, each opening its exercise */
 function TransferChecks({
