@@ -31,3 +31,5 @@ export function createDatabase(url: string) {
 }
 
 export type Database = ReturnType<typeof createDatabase>;
+
+export type Tx = Parameters<Parameters<Database["db"]["transaction"]>[0]>[0];

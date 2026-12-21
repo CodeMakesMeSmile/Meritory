@@ -2,7 +2,8 @@ import { ID_PATTERN } from "@meritory/content";
 import Type, { type Static } from "typebox";
 import { CODE_LANGUAGES, type CodeLanguage, CodeRunResponse } from "./code.ts";
 
-const UUID = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$";
+export const UUID =
+  "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$";
 
 const ContentId = Type.String({ pattern: ID_PATTERN, maxLength: 80 });
 const Time = Type.String({ format: "date-time" });
@@ -94,19 +95,19 @@ export const PracticeRun = Type.Object({
 });
 export type PracticeRun = Static<typeof PracticeRun>;
 
-const Nullable = <T extends Parameters<typeof Type.Union>[0][number]>(
+export const Nullable = <T extends Parameters<typeof Type.Union>[0][number]>(
   schema: T,
 ) => Type.Union([schema, Type.Null()]);
 
 /** An exercise named by its title, which is empty once it leaves the content */
-const ExerciseRef = Type.Object({
+export const ExerciseRef = Type.Object({
   trackId: Type.String(),
   chapterId: Type.String(),
   exerciseId: Type.String(),
   title: Type.String(),
 });
 
-const CheckDate = Type.String({ format: "date" });
+export const CheckDate = Type.String({ format: "date" });
 
 export const PracticeSession = Type.Object(
   {

@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   bigint,
   boolean,
   check,
@@ -321,9 +322,14 @@ export const practiceSessions = pgTable(
     lesson: text("lesson"),
     lookedUp: boolean("looked_up"),
     explained: boolean("explained"),
+    // The mistake this session is the transfer check for
+    mistakeId: uuid("mistake_id").references((): AnyPgColumn => mistakes.id, {
+      onDelete: "set null",
+    }),
     updatedAt: updatedAt(),
   },
   (table) => [
+    index("practice_sessions_mistake_idx").on(table.mistakeId),
     index("practice_sessions_exercise_idx").on(
       table.userId,
       table.trackId,
@@ -438,6 +444,71 @@ export const practiceTime = pgTable(
     index("practice_time_user_idx").on(table.userId, table.savedAt),
     index("practice_time_session_idx").on(table.sessionId),
     check("practice_time_seconds", sql`${table.seconds} between 1 and 86400`),
+  ],
+);
+
+// A missed exercise on its way through two recalls and a transfer check
+export const mistakes = pgTable(
+  "mistakes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    trackId: text("track_id").notNull(),
+    chapterId: text("chapter_id").notNull(),
+    exerciseId: text("exercise_id").notNull(),
+    // The latest miss, whose Debrief has the cause and the line to remember.
+    // After a missed check it's a session with another exercise.
+    fromSessionId: uuid("from_session_id")
+      .notNull()
+      .unique()
+      .references(() => practiceSessions.id, { onDelete: "cascade" }),
+    // Goes up each time a miss starts it over, so earlier recalls stay apart
+    round: smallint("round").notNull().default(1),
+    step: text("step").notNull(),
+    // Both are the learner's own calendar days, so a later time zone change keeps them
+    missedOn: date("missed_on", { mode: "string" }).notNull(),
+    dueOn: date("due_on", { mode: "string" }).notNull(),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    // One open mistake for each exercise
+    uniqueIndex("mistakes_open_idx")
+      .on(table.userId, table.trackId, table.exerciseId)
+      .where(sql`${table.closedAt} is null`),
+    index("mistakes_user_idx").on(table.userId),
+    check(
+      "mistakes_step",
+      sql`${table.step} in ('recall-1', 'recall-2', 'check')`,
+    ),
+    check("mistakes_round", sql`${table.round} >= 1`),
+  ],
+);
+
+// Every rating given in a mistake's recalls. The typed answer is never saved.
+export const mistakeRecalls = pgTable(
+  "mistake_recalls",
+  {
+    // Made by the app, so a retried save counts once
+    id: uuid("id").primaryKey(),
+    mistakeId: uuid("mistake_id")
+      .notNull()
+      .references(() => mistakes.id, { onDelete: "cascade" }),
+    round: smallint("round").notNull(),
+    step: text("step").notNull(),
+    recalled: boolean("recalled").notNull(),
+    answeredOn: date("answered_on", { mode: "string" }).notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    index("mistake_recalls_mistake_idx").on(table.mistakeId, table.round),
+    check(
+      "mistake_recalls_step",
+      sql`${table.step} in ('recall-1', 'recall-2')`,
+    ),
   ],
 );
 

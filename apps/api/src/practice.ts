@@ -14,28 +14,35 @@ import {
   StartPracticeBody,
   TransferChecksResponse,
 } from "@meritory/contracts";
-import { addDays } from "@meritory/learning";
+import { addDays, TRANSFER_DAYS } from "@meritory/learning";
 import type {
+  DueCheck,
+  MistakeStore,
   PracticeStore,
   ScheduledCheck,
   StoredPracticeSession,
   StoredRun,
 } from "@meritory/server";
 import type { FastifyInstance, FastifyReply } from "fastify";
-import type { ServedChapter, ServedExercise } from "./content.ts";
+import {
+  type ExerciseKey,
+  findExercise,
+  type ServedChapter,
+  type ServedExercise,
+} from "./content.ts";
+import { dueMistakeChecks, leftUncheckable } from "./mistakes.ts";
 import type { CurrentSession } from "./session.ts";
 
 export interface PracticeDependencies {
   store: PracticeStore;
+  /** Turns misses into mistakes, unset until the app can show them */
+  mistakes?: MistakeStore;
   chapters: ServedChapter[];
   /** The server's clock, which tests replace */
   now: () => Date;
   /** The learner's own calendar day, as YYYY-MM-DD */
   today: (userId: string) => Promise<string>;
 }
-
-/** Days from a Debrief to its transfer check, so it tests transfer and not short-term memory */
-export const TRANSFER_DAYS = 3;
 
 /** Requests each user may make in a minute */
 export const PRACTICE_LIMITS = {
@@ -100,22 +107,10 @@ function sessionJson(
 }
 
 /** The sibling to check, or nothing when it isn't in the content */
-function siblingOf(
-  chapters: ServedChapter[],
-  key: { trackId: string; chapterId: string; exerciseId: string },
-) {
+function siblingOf(chapters: ServedChapter[], key: ExerciseKey) {
   const exercise = findExercise(chapters, key);
   if (!exercise) return undefined;
   return findExercise(chapters, { ...key, exerciseId: exercise.sibling });
-}
-
-export function findExercise(
-  chapters: ServedChapter[],
-  key: { trackId: string; chapterId: string; exerciseId: string },
-): ServedExercise | undefined {
-  return chapters
-    .find((c) => c.trackId === key.trackId && c.chapterId === key.chapterId)
-    ?.exercises?.find((e) => e.id === key.exerciseId);
 }
 
 /**
@@ -195,12 +190,56 @@ async function described(
     sibling.id,
   );
   if (waiting) return { ...json, checkFor: null, nextCheck: titled(waiting) };
-  if (session.finishedAt) return { ...json, checkFor: null, nextCheck: null };
+  // A finish sets no check while the exercise has an open mistake
+  if (session.finishedAt || (await hasMistake(deps, userId, session))) {
+    return { ...json, checkFor: null, nextCheck: null };
+  }
   return {
     ...json,
     checkFor: null,
     nextCheck: titled(await nextCheckFor(deps, userId, session)),
   };
+}
+
+async function hasMistake(
+  { mistakes }: PracticeDependencies,
+  userId: string,
+  { trackId, exerciseId }: ExerciseKey,
+): Promise<boolean> {
+  const open = (await mistakes?.open(userId)) ?? [];
+  return open.some(
+    (mistake) =>
+      mistake.trackId === trackId && mistake.exerciseId === exerciseId,
+  );
+}
+
+/** Every transfer check due today, set by a Debrief or by a mistake */
+async function checksDue(
+  { store, mistakes, chapters }: PracticeDependencies,
+  userId: string,
+  today: string,
+): Promise<DueCheck[]> {
+  const [set, forMistakes] = await Promise.all([
+    store.dueChecks(userId, today),
+    mistakes ? dueMistakeChecks(mistakes, chapters, userId, today) : [],
+  ]);
+  const checks = forMistakes.map(({ mistake, exercise }) => ({
+    id: mistake.id,
+    trackId: mistake.trackId,
+    chapterId: mistake.chapterId,
+    exerciseId: exercise.id,
+    forExerciseId: mistake.exerciseId,
+    dueOn: mistake.dueOn,
+  }));
+  // One session does both when a Debrief and a mistake wait on the same exercise
+  const others = set.filter(
+    (check) =>
+      !checks.some(
+        ({ trackId, exerciseId }) =>
+          trackId === check.trackId && exerciseId === check.exerciseId,
+      ),
+  );
+  return [...others, ...checks].sort((a, b) => a.dueOn.localeCompare(b.dueOn));
 }
 
 /** The check a finish today would set */
@@ -275,6 +314,13 @@ export async function registerPracticeRoutes(
       }
       const now = deps.now();
       const today = await deps.today(user.id);
+      const checks = deps.mistakes
+        ? await dueMistakeChecks(deps.mistakes, deps.chapters, user.id, today)
+        : [];
+      const checking = checks.find(
+        ({ mistake, exercise }) =>
+          mistake.trackId === trackId && exercise.id === exerciseId,
+      );
       const result = await deps.store.start(
         {
           id,
@@ -293,6 +339,7 @@ export async function registerPracticeRoutes(
             : null,
         },
         today,
+        checking?.mistake.id,
       );
       if (result.kind === "id_reused") {
         return refuse(reply, 409, {
@@ -450,10 +497,7 @@ export async function registerPracticeRoutes(
     },
     async (request) => {
       const { user } = request.current as CurrentSession;
-      const due = await deps.store.dueChecks(
-        user.id,
-        await deps.today(user.id),
-      );
+      const due = await checksDue(deps, user.id, await deps.today(user.id));
       // A check whose exercise left the content can't be done, so it's left out
       const checks = due.flatMap((check) => {
         const exercise = findExercise(deps.chapters, check);
@@ -581,12 +625,24 @@ export async function registerPracticeRoutes(
       const next = siblingOf(deps.chapters, session)
         ? await nextCheckFor(deps, user.id, session)
         : null;
+      const turn = deps.mistakes && {
+        today: await deps.today(user.id),
+        uncheckable: result.passed
+          ? await leftUncheckable(
+              deps.mistakes,
+              deps.chapters,
+              user.id,
+              session,
+            )
+          : [],
+      };
       const finished = await deps.store.finish(
         user.id,
         session.id,
         { ...body, ...result, runs: session.runs.length },
         deps.now(),
         next,
+        turn,
       );
       switch (finished.kind) {
         case "run_added":

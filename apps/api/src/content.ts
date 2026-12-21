@@ -48,6 +48,33 @@ export interface ServedChapter {
   skills?: ServedSkill[];
 }
 
+export interface ChapterKey {
+  trackId: string;
+  chapterId: string;
+}
+
+export interface ExerciseKey extends ChapterKey {
+  exerciseId: string;
+}
+
+export function findChapter(
+  chapters: ServedChapter[],
+  key: ChapterKey,
+): ServedChapter | undefined {
+  return chapters.find(
+    (c) => c.trackId === key.trackId && c.chapterId === key.chapterId,
+  );
+}
+
+export function findExercise(
+  chapters: ServedChapter[],
+  key: ExerciseKey,
+): ServedExercise | undefined {
+  return findChapter(chapters, key)?.exercises?.find(
+    (e) => e.id === key.exerciseId,
+  );
+}
+
 /** The built bundle, kept as the exact text that's sent */
 export interface ServedContent {
   /** The hash over every track, which is also the ETag */

@@ -15,8 +15,7 @@ import {
 import { testUsers } from "@meritory/server/testing";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "./app.ts";
-import type { ServedContent } from "./content.ts";
-import { findExercise } from "./practice.ts";
+import { findExercise, type ServedContent } from "./content.ts";
 import type { CurrentSession } from "./session.ts";
 import { builtContent } from "./test-content.ts";
 
