@@ -12,6 +12,7 @@ import {
   DAYS_AFTER,
   doneHeading,
   matchingLesson,
+  mistakeNames,
   mistakeRows,
   nextLine,
   openLine,
@@ -105,6 +106,21 @@ describe("the days between steps", () => {
   it("are the ones the API schedules with", () => {
     expect(DAYS_AFTER["recall-2"]).toBe(MISTAKE_DAYS["recall-2"]);
     expect(DAYS_AFTER.check).toBe(MISTAKE_DAYS.check);
+  });
+});
+
+describe("mistakeNames", () => {
+  it("names up to 3, then says how many more", () => {
+    const named = (count: number) =>
+      mistakeNames(
+        ["A", "B", "C", "D", "E"]
+          .slice(0, count)
+          .map((title) => mistake({ title })),
+      );
+    expect(named(1)).toBe("A");
+    expect(named(2)).toBe("A and B");
+    expect(named(3)).toBe("A, B, and C");
+    expect(named(5)).toBe("A, B, C, and 2 more");
   });
 });
 

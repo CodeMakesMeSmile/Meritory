@@ -28,6 +28,7 @@ vi.mock("@/lib/server-api", () => ({
   getInterviewDate: async () => null,
   getWeekHours: async () => null,
   getTransferChecks: async () => null,
+  getMistakes: async () => null,
 }));
 vi.mock("@/lib/sign-up-email", () => ({ useSignUpEmail: () => me.name }));
 

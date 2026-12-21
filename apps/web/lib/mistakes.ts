@@ -22,6 +22,7 @@ import {
   checkDay,
   type DebriefTransfer,
 } from "./debrief";
+import { listed } from "./listed";
 import { type Exercise, exercisePath, findExercise } from "./practice";
 
 /** Days from finishing the step before, the same numbers the API schedules with */
@@ -51,6 +52,18 @@ export const recallButton = (count: number) =>
 /** The mistakes a recall sitting asks about today */
 export function recallsDue(mistakes: readonly Mistake[]): Mistake[] {
   return mistakes.filter(({ due, step }) => due && step !== "check");
+}
+
+/** Titles Home names before it counts the rest */
+const NAMED = 3;
+
+/** "Share the bill and A split trip", or 3 titles and how many more */
+export function mistakeNames(mistakes: readonly Mistake[]): string {
+  const titles = mistakes.map(({ title }) => title);
+  const more = titles.length - NAMED;
+  return listed(
+    more > 0 ? [...titles.slice(0, NAMED), `${more} more`] : titles,
+  );
 }
 
 /** "Missed December 1. Main cause: Bug in the code" */

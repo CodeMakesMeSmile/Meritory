@@ -24,6 +24,7 @@ import {
   saveDebrief,
   saveProblem,
 } from "@/lib/debrief";
+import { listed } from "@/lib/listed";
 import { whatHappensNext } from "@/lib/mistakes";
 import {
   type Rubric,
@@ -61,12 +62,6 @@ function clockTime(date: Date) {
       part.type === "dayPeriod" ? part.value.toLowerCase() : part.value,
     )
     .join("");
-}
-
-/** "A", "A and B", or "A, B, and C" */
-function listed(names: string[]) {
-  if (names.length < 3) return names.join(" and ");
-  return `${names.slice(0, -1).join(", ")}, and ${names.at(-1)}`;
 }
 
 /** The pass rule in words, naming the criteria the exercise requires */
