@@ -71,6 +71,7 @@ export {
   type TimePart,
   type TimeResult,
 } from "./practice/practice-store.ts";
+export type { CardChecks } from "./recall/card-mistakes.ts";
 export {
   type CardKey,
   type ChapterCards,

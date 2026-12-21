@@ -96,8 +96,8 @@ export interface CardDay {
 }
 
 /** The first answer on each day, from answers oldest first */
-export function firstAnswers(answers: readonly CardDay[]): CardDay[] {
-  const first: CardDay[] = [];
+export function firstAnswers<T extends CardDay>(answers: readonly T[]): T[] {
+  const first: T[] = [];
   for (const answer of answers) {
     if (first.at(-1)?.day !== answer.day) first.push(answer);
   }

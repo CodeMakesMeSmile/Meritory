@@ -36,6 +36,7 @@ import {
   recallReviews,
   users,
 } from "../db/schema.ts";
+import { type CardChecks, syncCardMistake } from "./card-mistakes.ts";
 
 /** How long after a review Undo still works, past WCAG's 20-hour time limit exception */
 export const UNDO_WINDOW_MS = 24 * 60 * 60 * 1000;
@@ -119,6 +120,9 @@ const REVIEW_STATE = 2;
 
 type CardRow = typeof recallCards.$inferSelect;
 type ReviewRow = typeof recallReviews.$inferSelect;
+
+/** No exercise checks a card's mistake, so it closes after Recall 2 */
+const noChecks: CardChecks = () => [];
 
 const keyOf = (key: CardKey) => `${key.trackId}/${key.chapterId}/${key.cardId}`;
 
@@ -308,6 +312,7 @@ export function createRecallStore(db: Database["db"]) {
             newRecallCard(keyOf({ ...chapter, cardId: card.id }), now),
           ),
           addedAt: now,
+          missesFrom: now,
         })),
       )
       .onConflictDoNothing()
@@ -320,6 +325,7 @@ export function createRecallStore(db: Database["db"]) {
     input: ReviewInput,
     now: Date,
     target: number,
+    checks: CardChecks,
   ): Promise<ReviewResult> {
     return db.transaction(async (tx) => {
       // Locks the card first, so two reviews of it take turns
@@ -388,6 +394,14 @@ export function createRecallStore(db: Database["db"]) {
           lastReviewId: input.id,
         })
         .where(cardWhere(userId, input));
+      await syncCardMistake(
+        tx,
+        userId,
+        input,
+        { missesFrom: row.missesFrom, dueAt: card.dueAt },
+        now,
+        checks,
+      );
       return { kind: "saved", review: savedReview(stored as ReviewRow) };
     });
   }
@@ -702,11 +716,13 @@ export function createRecallStore(db: Database["db"]) {
       }));
     },
 
+    /** Saves an answer, and moves the card's mistake on when it makes or changes one */
     async review(
       userId: string,
       input: ReviewInput,
       now: Date,
       target = DEFAULT_RECALL_TARGET,
+      checks: CardChecks = noChecks,
     ): Promise<ReviewResult> {
       const capped = {
         ...input,
@@ -716,19 +732,21 @@ export function createRecallStore(db: Database["db"]) {
             : Math.min(input.durationMs, MAX_DURATION_MS),
       };
       try {
-        return await recordOnce(userId, capped, now, target);
+        return await recordOnce(userId, capped, now, target, checks);
       } catch (error) {
         // Another request with this id got in first, so look again
         if (isUniqueViolation(error))
-          return recordOnce(userId, capped, now, target);
+          return recordOnce(userId, capped, now, target, checks);
         throw error;
       }
     },
 
+    /** Takes back the card's latest answer, and what it did to the card's mistake */
     async undo(
       userId: string,
       reviewId: string,
       now: Date,
+      checks: CardChecks = noChecks,
     ): Promise<UndoResult> {
       return db.transaction(async (tx) => {
         const [review] = await tx
@@ -809,6 +827,15 @@ export function createRecallStore(db: Database["db"]) {
           .update(recallCards)
           .set({ ...scheduleColumns(card), lastReviewId: counted?.id ?? null })
           .where(cardWhere(userId, key));
+        await syncCardMistake(
+          tx,
+          userId,
+          key,
+          { missesFrom: row.missesFrom, dueAt: card.dueAt },
+          now,
+          checks,
+          reviewId,
+        );
         return { kind: "undone", card: { ...key, dueAt: card.dueAt } };
       });
     },

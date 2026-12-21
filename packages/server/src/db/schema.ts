@@ -154,6 +154,10 @@ export const recallCards = pgTable(
     // Only this review can be undone
     lastReviewId: uuid("last_review_id"),
     schedulerVersion: text("scheduler_version").notNull(),
+    // Missed days count from here, so answers from before card mistakes existed don't
+    missesFrom: timestamp("misses_from", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
     addedAt: timestamp("added_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -457,11 +461,13 @@ export const mistakes = pgTable(
       .references(() => users.id, { onDelete: "cascade" }),
     trackId: text("track_id").notNull(),
     chapterId: text("chapter_id").notNull(),
-    exerciseId: text("exercise_id").notNull(),
+    // An exercise missed in a Debrief, or a card missed on 3 days
+    exerciseId: text("exercise_id"),
+    cardId: text("card_id"),
     // The latest miss, whose Debrief has the cause and the line to remember.
-    // After a missed check it's a session with another exercise.
+    // After a missed check it's a session with another exercise. A card's
+    // mistake has none until then, and its recalls are the card's own.
     fromSessionId: uuid("from_session_id")
-      .notNull()
       .unique()
       .references(() => practiceSessions.id, { onDelete: "cascade" }),
     // Goes up each time a miss starts it over, so earlier recalls stay apart
@@ -479,6 +485,18 @@ export const mistakes = pgTable(
     uniqueIndex("mistakes_open_idx")
       .on(table.userId, table.trackId, table.exerciseId)
       .where(sql`${table.closedAt} is null`),
+    // And one for each card
+    uniqueIndex("mistakes_open_card_idx")
+      .on(table.userId, table.trackId, table.chapterId, table.cardId)
+      .where(sql`${table.closedAt} is null and ${table.cardId} is not null`),
+    check(
+      "mistakes_exercise_or_card",
+      sql`(${table.exerciseId} is null) <> (${table.cardId} is null)`,
+    ),
+    check(
+      "mistakes_exercise_session",
+      sql`${table.exerciseId} is null or ${table.fromSessionId} is not null`,
+    ),
     index("mistakes_user_idx").on(table.userId),
     check(
       "mistakes_step",

@@ -80,6 +80,8 @@ export interface StoredPracticeSession
   runs: StoredRun[];
   /** When this session is a transfer check, the exercise it's for */
   checkFor: string | null;
+  /** Or the card, for a card's mistake */
+  checkForCard: string | null;
   /** The transfer check this session's Debrief set */
   setCheck: ScheduledCheck | null;
 }
@@ -255,7 +257,11 @@ async function withDetails(
       .from(transferChecks)
       .where(inArray(transferChecks.fromSessionId, ids)),
     db
-      .select({ id: mistakes.id, exerciseId: mistakes.exerciseId })
+      .select({
+        id: mistakes.id,
+        exerciseId: mistakes.exerciseId,
+        cardId: mistakes.cardId,
+      })
       .from(mistakes)
       .where(inArray(mistakes.id, mistakeIds)),
   ]);
@@ -279,6 +285,8 @@ async function withDetails(
       missed.find((mistake) => mistake.id === row.mistakeId)?.exerciseId ??
       checking.find((check) => check.sessionId === row.id)?.exerciseId ??
       null,
+    checkForCard:
+      missed.find((mistake) => mistake.id === row.mistakeId)?.cardId ?? null,
     setCheck: scheduled(set.find((check) => check.fromSessionId === row.id)),
   }));
 }

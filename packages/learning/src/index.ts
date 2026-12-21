@@ -1,6 +1,7 @@
 export {
   DAY_STARTS_AT_HOUR,
   DEFAULT_TIME_ZONE,
+  dayReader,
   isKnownTimeZone,
   nextRecallDayStart,
   recallDayStart,

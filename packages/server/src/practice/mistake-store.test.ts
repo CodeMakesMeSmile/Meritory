@@ -130,6 +130,7 @@ describe.skipIf(!url)("mistake store against Postgres", () => {
       id: expect.any(String),
       ...key,
       exerciseId: MISSED,
+      cardId: null,
       step: "recall-1",
       dueOn: "2026-12-03",
       missedOn: "2026-12-02",
@@ -138,6 +139,7 @@ describe.skipIf(!url)("mistake store against Postgres", () => {
       cause: "missed-edge-case",
       line: "Test the empty list first",
       lineExerciseId: MISSED,
+      cardDueAt: null,
     });
   });
 
