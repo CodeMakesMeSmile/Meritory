@@ -25,18 +25,22 @@ export function DeviceCard({
       title="On this device"
       description="These save as soon as you pick, and only for this browser."
     >
-      <Segmented<Shortcuts>
-        label="Keyboard shortcuts"
-        value={shortcuts}
-        onChange={(next) => {
-          setShortcuts(next);
-          setShortcutsOn(next === "on");
-        }}
-        segments={[
-          { value: "on", label: "On", suggested: true },
-          { value: "off", label: "Off" },
-        ]}
-      />
+      {/* Shortcuts only run with a mouse or trackpad, so the choice is hidden without one */}
+      <div className="hidden any-pointer-fine:block">
+        <Segmented<Shortcuts>
+          label="Keyboard shortcuts"
+          hint="Space shows the answer, and the number keys rate it."
+          value={shortcuts}
+          onChange={(next) => {
+            setShortcuts(next);
+            setShortcutsOn(next === "on");
+          }}
+          segments={[
+            { value: "on", label: "On", suggested: true },
+            { value: "off", label: "Off" },
+          ]}
+        />
+      </div>
       <Segmented<Theme>
         label="Theme"
         value={theme}

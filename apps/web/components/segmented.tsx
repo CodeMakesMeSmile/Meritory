@@ -18,15 +18,22 @@ export function Segmented<T extends string>({
   segments,
   value,
   onChange,
+  hint,
 }: {
   label: string;
+  /** What the choice does, read out with it */
+  hint?: string;
   segments: readonly Segment<T>[];
   value: T;
   onChange: (value: T) => void;
 }) {
   const name = useId();
+  const hintId = useId();
   return (
-    <fieldset className="flex flex-col gap-2">
+    <fieldset
+      className="flex flex-col gap-2"
+      aria-describedby={hint ? hintId : undefined}
+    >
       <legend className="mb-2 text-small font-semibold">{label}</legend>
       <div className="flex w-full gap-1 bg-sunken p-1 sm:w-fit">
         {segments.map((segment) => {
@@ -56,6 +63,11 @@ export function Segmented<T extends string>({
           );
         })}
       </div>
+      {hint && (
+        <p id={hintId} className="text-small text-secondary">
+          {hint}
+        </p>
+      )}
     </fieldset>
   );
 }
