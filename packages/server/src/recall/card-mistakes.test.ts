@@ -128,8 +128,10 @@ describe.skipIf(!url)("card mistakes against Postgres", () => {
     await answer(me, 5, "again", { hour: 16 });
     expect(await open(me)).toEqual([]);
 
-    await missOn(me, 9);
+    const third = await answer(me, 9, "again");
     const mistake = await only(me);
+    // Its own id, not the answer's
+    expect(mistake.id).not.toBe(third);
     expect(mistake).toMatchObject({
       trackId: "dsa",
       chapterId: "splitting-amounts",

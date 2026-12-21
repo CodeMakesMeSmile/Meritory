@@ -183,7 +183,14 @@ export async function syncCardMistake(
         .returning()
     : await tx
         .insert(mistakes)
-        .values({ userId, ...key, ...values, createdAt: now })
+        .values({
+          userId,
+          trackId: key.trackId,
+          chapterId: key.chapterId,
+          cardId: key.cardId,
+          ...values,
+          createdAt: now,
+        })
         .returning();
   if (!saved) return;
 
