@@ -1,4 +1,4 @@
-import { RECALL_ERRORS } from "@meritory/contracts";
+import { MISTAKE_ERRORS, RECALL_ERRORS } from "@meritory/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createRecallApi,
@@ -7,8 +7,13 @@ import {
 } from "./api.ts";
 import { UNDO_ERRORS } from "./sitting.ts";
 
-const { resetSettings, saveSettings, saveReview, undoReview } =
-  createRecallApi();
+const {
+  resetSettings,
+  saveMistakeRecall,
+  saveSettings,
+  saveReview,
+  undoReview,
+} = createRecallApi();
 
 const ID = "0b6f3c1e-8a3d-4f7a-9c2e-5d1b7e9f0a12";
 
@@ -206,6 +211,58 @@ describe("recall api", () => {
     await undoReview("../me");
     expect(fetch).toHaveBeenCalledWith(
       "/api/v1/recall/reviews/..%2Fme/undo",
+      expect.anything(),
+    );
+  });
+});
+
+describe("saving a mistake's recall", () => {
+  const body = { id: ID, step: "recall-1", rating: "got-it" } as const;
+
+  it("sends the step and the rating, and answers with what's next", async () => {
+    const next = { step: "recall-2", dueOn: "2026-12-06" };
+    const fetch = reply(200, { next });
+    vi.stubGlobal("fetch", fetch);
+    expect(await saveMistakeRecall("m1", body)).toEqual({
+      ok: true,
+      data: { next },
+    });
+    const [path, init] = fetch.mock.calls[0] as unknown as [
+      string,
+      RequestInit,
+    ];
+    expect(path).toBe("/api/v1/mistakes/m1/recalls");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(init.body as string)).toEqual(body);
+  });
+
+  it("tells a recall that can't be saved from one worth another try", async () => {
+    vi.stubGlobal(
+      "fetch",
+      reply(409, { code: MISTAKE_ERRORS.notDue, message: "x" }),
+    );
+    expect(await saveMistakeRecall("m1", body)).toEqual({
+      ok: false,
+      reason: "failed",
+      code: MISTAKE_ERRORS.notDue,
+      refused: true,
+    });
+    for (const status of [408, 429, 500, 503]) {
+      vi.stubGlobal("fetch", reply(status));
+      const result = await saveMistakeRecall("m1", body);
+      expect(result, `status ${status}`).toEqual({
+        ok: false,
+        reason: "failed",
+      });
+    }
+  });
+
+  it("keeps an id with path characters inside the path", async () => {
+    const fetch = reply(404, { code: "not_found" });
+    vi.stubGlobal("fetch", fetch);
+    await saveMistakeRecall("../me", body);
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/v1/mistakes/..%2Fme/recalls",
       expect.anything(),
     );
   });

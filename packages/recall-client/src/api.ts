@@ -1,6 +1,8 @@
 import type {
   InterviewDateResponse,
   LearnerSettingsValues,
+  MistakeRecallBody,
+  MistakeRecallResponse,
   RecallDueResponse,
   RecallRating,
   RecallSessionResponse,
@@ -174,6 +176,14 @@ export function createRecallApi(options: RecallApiOptions = {}) {
       return call<UndoReviewResponse>(
         `/recall/reviews/${encodeURIComponent(id)}/undo`,
         { method: "POST" },
+      );
+    },
+
+    /** A retry sends the same body, so it counts once */
+    saveMistakeRecall(mistakeId: string, body: MistakeRecallBody) {
+      return call<MistakeRecallResponse>(
+        `/mistakes/${encodeURIComponent(mistakeId)}/recalls`,
+        { method: "POST", ...json(body) },
       );
     },
 

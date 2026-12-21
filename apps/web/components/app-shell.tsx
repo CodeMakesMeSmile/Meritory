@@ -5,7 +5,13 @@ import { KeepSession } from "./keep-session";
 import { LogoLockup } from "./logo";
 import { TimeZoneSync } from "./time-zone-sync";
 
-type Page = "home" | "chapter" | "skill-map" | "progress" | "settings";
+type Page =
+  | "home"
+  | "chapter"
+  | "mistakes"
+  | "skill-map"
+  | "progress"
+  | "settings";
 
 function NavItem({
   href,

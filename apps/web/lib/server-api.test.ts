@@ -8,9 +8,12 @@ vi.mock("next/navigation", () => ({
   redirect: (to: string) => {
     throw new Error(`redirect ${to}`);
   },
+  notFound: () => {
+    throw new Error("not found");
+  },
 }));
 
-const { getContent } = await import("./server-api.ts");
+const { getContent, getMistakes } = await import("./server-api.ts");
 
 const BUNDLE = { hash: "h1", tracks: [] };
 
@@ -44,6 +47,27 @@ describe("getContent", () => {
     );
     await expect(getContent("/recall")).rejects.toThrow(
       "redirect /sign-in?next=%2Frecall",
+    );
+  });
+});
+
+describe("getMistakes", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const answer = (status: number) =>
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(null, { status })),
+    );
+
+  it("shows Page not found while mistakes are off", async () => {
+    answer(404);
+    await expect(getMistakes("/mistakes")).rejects.toThrow("not found");
+  });
+
+  it("fails like any other read, so the page can offer another try", async () => {
+    answer(500);
+    await expect(getMistakes("/mistakes")).rejects.toThrow(
+      "GET /v1/mistakes failed with 500",
     );
   });
 });

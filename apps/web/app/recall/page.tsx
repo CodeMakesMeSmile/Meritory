@@ -4,8 +4,7 @@ import Link from "next/link";
 import { unstable_rethrow } from "next/navigation";
 import type { ReactNode } from "react";
 import { buttonClass } from "@/components/button";
-import { KeepSession } from "@/components/keep-session";
-import { TimeZoneSync } from "@/components/time-zone-sync";
+import { SittingMessage, SittingShell } from "@/components/sitting-shell";
 import { getContent, getDue, getSession, requireMe } from "@/lib/server-api";
 import { Sitting } from "./sitting";
 
@@ -13,27 +12,6 @@ export const metadata: Metadata = { title: "Recall · Meritory" };
 
 const PATH = "/recall";
 
-function Message({
-  title,
-  text,
-  action,
-}: {
-  title: string;
-  text: string;
-  action: ReactNode;
-}) {
-  return (
-    <>
-      <div className="flex flex-col gap-2 border border-accent bg-card p-5 md:p-8">
-        <h1 className="text-h2">{title}</h1>
-        <p className="text-secondary">{text}</p>
-      </div>
-      <div className="flex justify-end">{action}</div>
-    </>
-  );
-}
-
-/** A recall sitting, without the rail so the card has the page */
 export default async function RecallPage() {
   const [me, content, session] = await Promise.all([
     requireMe(PATH),
@@ -53,7 +31,7 @@ export default async function RecallPage() {
   let body: ReactNode;
   if (!session) {
     body = (
-      <Message
+      <SittingMessage
         title="Your cards didn't load"
         text="Check your connection, then try again. Nothing you've done is lost."
         action={
@@ -71,7 +49,7 @@ export default async function RecallPage() {
     });
     body =
       due && due.chapters.length === 0 ? (
-        <Message
+        <SittingMessage
           title="Nothing to recall yet"
           text={
             due.newCardsPerDay > 0
@@ -81,7 +59,7 @@ export default async function RecallPage() {
           action={home}
         />
       ) : (
-        <Message
+        <SittingMessage
           title="Nothing due right now"
           text="You've done today's cards. Your next ones show up on Home."
           action={home}
@@ -91,11 +69,5 @@ export default async function RecallPage() {
     body = <Sitting items={items} now={new Date().toISOString()} />;
   }
 
-  return (
-    <main className="graph-paper min-h-screen px-4 py-8 md:py-10">
-      <KeepSession />
-      <TimeZoneSync timeZone={me.timeZone} />
-      <div className="mx-auto flex max-w-180 flex-col gap-5">{body}</div>
-    </main>
-  );
+  return <SittingShell timeZone={me.timeZone}>{body}</SittingShell>;
 }

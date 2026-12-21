@@ -5,6 +5,7 @@ import type {
 } from "@meritory/contracts";
 import { plural } from "@meritory/recall-client";
 import { type Chapter, chapterPath, type Track, trackLabel } from "./content";
+import { dayText } from "./days";
 import { exercisePath } from "./practice";
 
 /** Days a card must be recalled on, the same rule the API uses */
@@ -59,20 +60,6 @@ export interface ChapterView {
   solid: number;
   total: number;
   skills: SkillView[];
-}
-
-/** A day in words, with the year only when it isn't this one */
-export function dayText(day: string, thisYear: string): string {
-  const [year = "", month = "1", date = "1"] = day.split("-");
-  const time = new Date(
-    Date.UTC(Number(year), Number(month) - 1, Number(date)),
-  );
-  return new Intl.DateTimeFormat("en-US", {
-    month: "long",
-    day: "numeric",
-    ...(year === thisYear ? {} : { year: "numeric" }),
-    timeZone: "UTC",
-  }).format(time);
 }
 
 /** Every card of a skill, worded for how many there are */

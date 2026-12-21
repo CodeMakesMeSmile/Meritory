@@ -395,6 +395,9 @@ importers:
         specifier: 0.0.1
         version: 0.0.1
     devDependencies:
+      '@meritory/learning':
+        specifier: workspace:*
+        version: link:../../packages/learning
       '@meritory/security-testing':
         specifier: workspace:*
         version: link:../../packages/security-testing

@@ -30,6 +30,7 @@
     "server-only": "0.0.1"
   },
   "devDependencies": {
+    "@meritory/learning": "workspace:*",
     "@meritory/security-testing": "workspace:*",
     "@tailwindcss/postcss": "^4.3.5",
     "@types/react": "^19.3.0",
