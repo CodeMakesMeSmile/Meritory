@@ -47,6 +47,14 @@ export {
   type SmtpConfig,
 } from "./mail/mailer.ts";
 export {
+  createMistakeStore,
+  type MistakeRecallInput,
+  type MistakeRecallResult,
+  type MistakeStore,
+  type MistakeTurn,
+  type StoredMistake,
+} from "./practice/mistake-store.ts";
+export {
   createPracticeStore,
   type DueCheck,
   type FinishedPractice,

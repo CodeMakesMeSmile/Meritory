@@ -14,14 +14,21 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
-import type { Database } from "../db/client.ts";
+import type { Database, Tx } from "../db/client.ts";
 import {
+  mistakes,
   practiceRuns,
   practiceScores,
   practiceSessions,
   practiceTime,
   transferChecks,
 } from "../db/schema.ts";
+import {
+  closeUncheckable,
+  dueForCheck,
+  type MistakeTurn,
+  settleMistake,
+} from "./mistake-store.ts";
 
 type SessionRow = typeof practiceSessions.$inferSelect;
 
@@ -66,12 +73,15 @@ export interface ScheduledCheck {
 }
 
 export interface StoredPracticeSession
-  extends Omit<SessionRow, "userId" | "updatedAt" | "kind" | "mode"> {
+  extends Omit<
+    SessionRow,
+    "userId" | "updatedAt" | "kind" | "mode" | "mistakeId"
+  > {
   kind: PracticeKind;
   mode: PracticeMode;
   scores: Record<string, number>;
   runs: StoredRun[];
-  /** When this session is a transfer check, the exercise whose Debrief set it */
+  /** When this session is a transfer check, the exercise it's for */
   checkFor: string | null;
   /** The transfer check this session's Debrief set */
   setCheck: ScheduledCheck | null;
@@ -178,7 +188,6 @@ export interface PracticeLimits {
   listed: number;
 }
 
-type Tx = Parameters<Parameters<Database["db"]["transaction"]>[0]>[0];
 type Reader = Database["db"] | Tx;
 
 const RUN_COLUMNS = {
@@ -222,7 +231,8 @@ async function withDetails(
 ): Promise<StoredPracticeSession[]> {
   if (rows.length === 0) return [];
   const ids = rows.map((row) => row.id);
-  const [scores, runs, checking, set] = await Promise.all([
+  const mistakeIds = rows.flatMap((row) => row.mistakeId ?? []);
+  const [scores, runs, checking, set, missed] = await Promise.all([
     db
       .select()
       .from(practiceScores)
@@ -247,8 +257,12 @@ async function withDetails(
       .select(CHECK_COLUMNS)
       .from(transferChecks)
       .where(inArray(transferChecks.fromSessionId, ids)),
+    db
+      .select({ id: mistakes.id, exerciseId: mistakes.exerciseId })
+      .from(mistakes)
+      .where(inArray(mistakes.id, mistakeIds)),
   ]);
-  return rows.map(({ userId: _user, updatedAt: _updated, ...row }) => ({
+  return rows.map(({ userId: _user, updatedAt: _at, mistakeId, ...row }) => ({
     ...row,
     kind: row.kind as PracticeKind,
     mode: row.mode as PracticeMode,
@@ -265,7 +279,9 @@ async function withDetails(
         status: run.status as RunStatus,
       })),
     checkFor:
-      checking.find((check) => check.sessionId === row.id)?.exerciseId ?? null,
+      missed.find((mistake) => mistake.id === mistakeId)?.exerciseId ??
+      checking.find((check) => check.sessionId === row.id)?.exerciseId ??
+      null,
     setCheck: scheduled(set.find((check) => check.fromSessionId === row.id)),
   }));
 }
@@ -327,12 +343,21 @@ export function createPracticeStore(
   async function attachCheck(
     writer: Reader,
     input: Pick<NewPracticeSession, "userId" | "trackId" | "exerciseId">,
-    sessionId: string,
+    session: SessionRow,
     today: string,
-  ) {
+    mistakeId?: string,
+  ): Promise<SessionRow> {
+    const checked =
+      mistakeId && (await dueForCheck(writer, input.userId, mistakeId, today));
+    if (checked) {
+      await writer
+        .update(practiceSessions)
+        .set({ mistakeId: checked })
+        .where(eq(practiceSessions.id, session.id));
+    }
     await writer
       .update(transferChecks)
-      .set({ checkSessionId: sessionId })
+      .set({ checkSessionId: session.id })
       .where(
         and(
           eq(transferChecks.userId, input.userId),
@@ -343,6 +368,7 @@ export function createPracticeStore(
           lte(transferChecks.dueOn, today),
         ),
       );
+    return checked ? { ...session, mistakeId: checked } : session;
   }
 
   /** The learner's finished sessions with their last run, newest first */
@@ -370,6 +396,7 @@ export function createPracticeStore(
         lookedUp: practiceSessions.lookedUp,
         lastRun: lastRun.status,
         checkId: transferChecks.id,
+        mistakeId: practiceSessions.mistakeId,
       })
       .from(practiceSessions)
       .leftJoinLateral(lastRun, sql`true`)
@@ -385,30 +412,34 @@ export function createPracticeStore(
         ),
       )
       .orderBy(desc(practiceSessions.finishedAt));
-    return rows.map(({ lastRun, checkId, ...row }) => ({
+    return rows.map(({ lastRun, checkId, mistakeId, ...row }) => ({
       ...row,
       kind: row.kind as PracticeKind,
       mode: row.mode as PracticeMode,
       finishedAt: row.finishedAt as Date,
       testsPassed: lastRun === "pass",
-      transferCheck: checkId !== null,
+      transferCheck: checkId !== null || mistakeId !== null,
     }));
   }
 
   return {
     /**
      * Starts a session, or hands back the open one for this exercise and mode.
-     * A session started or picked up again on or after a transfer check's day is that check.
+     * A session started or picked up again on or after a transfer check's day is that check,
+     * and the check for the mistake given when that one is due.
      */
     async start(
       input: NewPracticeSession,
       today?: string,
+      mistakeId?: string,
     ): Promise<StartResult> {
       const open = await openSession(db, input);
       if (open) {
         // Opened before the check's day and picked up on it, so it's the check
-        if (today) await attachCheck(db, input, open.id, today);
-        return { kind: "resumed", session: await detailsOf(db, open) };
+        const row = today
+          ? await attachCheck(db, input, open, today, mistakeId)
+          : open;
+        return { kind: "resumed", session: await detailsOf(db, row) };
       }
       // Together, so a session can't be left without the check it should be
       const made = await db.transaction(async (tx) => {
@@ -417,8 +448,9 @@ export function createPracticeStore(
           .values(input)
           .onConflictDoNothing()
           .returning();
-        if (row && today) await attachCheck(tx, input, row.id, today);
-        return row;
+        return row && today
+          ? attachCheck(tx, input, row, today, mistakeId)
+          : row;
       });
       if (made) return { kind: "started", session: await detailsOf(db, made) };
       // Another request opened one first, or the id is already taken
@@ -682,7 +714,8 @@ export function createPracticeStore(
     /**
      * Saves the scores and debrief, after which the session can't change.
      * Finishing a transfer check completes it, and any other session sets the
-     * next one unless that exercise already has one open.
+     * next one unless that exercise already has one open. Once misses become
+     * mistakes, a session one of them has in hand sets no check.
      */
     async finish(
       userId: string,
@@ -690,6 +723,7 @@ export function createPracticeStore(
       input: FinishInput,
       now: Date,
       next?: ScheduledCheck | null,
+      turn?: MistakeTurn,
     ): Promise<FinishResult> {
       return db.transaction(async (tx) => {
         const session = await ownSessionForUpdate(tx, userId, id);
@@ -760,7 +794,11 @@ export function createPracticeStore(
             ),
           )
           .returning({ id: transferChecks.id });
-        if (!checking && next) {
+        const inHand =
+          turn !== undefined &&
+          (await settleMistake(tx, row as SessionRow, turn.today, now));
+        if (turn) await closeUncheckable(tx, userId, turn.uncheckable, now);
+        if (!checking && !inHand && next) {
           await tx
             .insert(transferChecks)
             .values({ ...next, userId, fromSessionId: id })
