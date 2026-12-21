@@ -277,6 +277,58 @@ describe("content bundle", () => {
     expect(second).toBe(first);
   });
 
+  it("carries each chapter's look-alikes into the bundle", async () => {
+    const hashingDir = path.join(track, "chapters", "hashing");
+    await write(
+      path.join(chapterDir, "chapter.yaml"),
+      stringify({
+        id: "arrays",
+        title: "Arrays",
+        order: 1,
+        skills: [{ id: "indexing", name: "Reading by index" }],
+        confusedWith: ["hashing"],
+      }),
+    );
+    await write(
+      path.join(hashingDir, "chapter.yaml"),
+      stringify({
+        id: "hashing",
+        title: "Hashing",
+        order: 2,
+        skills: [{ id: "lookup", name: "Looking up by key" }],
+        confusedWith: ["arrays"],
+      }),
+    );
+    await write(
+      path.join(hashingDir, "explanation.md"),
+      "# Hashing\n\nText.\n",
+    );
+    await write(
+      path.join(hashingDir, "cards.yaml"),
+      stringify([
+        {
+          id: "key-slot",
+          skill: "lookup",
+          asks: "why",
+          type: "prompt",
+          prompt: "Why is looking up by key fast?",
+          reworded: "What makes a lookup by key quick?",
+          points: ["The key picks the slot."],
+          lesson: {
+            title: "Looking up by key",
+            explanation: "Hash, then index.",
+          },
+        },
+      ]),
+    );
+    await lockTrack(track);
+    const chapters = (await built()).tracks[0]?.chapters ?? [];
+    expect(chapters.map((c) => [c.id, c.confusedWith])).toEqual([
+      ["arrays", ["hashing"]],
+      ["hashing", ["arrays"]],
+    ]);
+  });
+
   it("changes only the edited exercise's version, after a lock", async () => {
     await lockTrack(track);
     const before = versionsOf(await built());

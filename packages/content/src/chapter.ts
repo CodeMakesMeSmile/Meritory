@@ -35,6 +35,8 @@ export const ChapterFile = Type.Object(
     skills: Type.Array(Skill, { minItems: 1 }),
     /** Chapters in the same track to finish first */
     prerequisites: Type.Optional(Type.Array(Id)),
+    /** Chapters in the same track whose problems look alike, listed both ways */
+    confusedWith: Type.Optional(Type.Array(Id)),
   },
   { additionalProperties: false },
 );

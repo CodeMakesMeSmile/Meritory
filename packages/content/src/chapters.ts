@@ -213,6 +213,40 @@ function checkAcrossChapters(
   }
 
   for (const chapter of chapters) {
+    const seen = new Set<string>();
+    (chapter.confusedWith ?? []).forEach((id, index) => {
+      const line = at(chapter, `/confusedWith/${index}`);
+      const other = byId.get(id);
+      if (seen.has(id)) {
+        problems.push({
+          file: chapter.file,
+          line,
+          message: `${id} is listed twice in confusedWith`,
+        });
+      } else if (id === chapter.id) {
+        problems.push({
+          file: chapter.file,
+          line,
+          message: "a chapter can't be confused with itself",
+        });
+      } else if (!other) {
+        problems.push({
+          file: chapter.file,
+          line,
+          message: `confusedWith ${id} is not a chapter in this track`,
+        });
+      } else if (!(other.confusedWith ?? []).includes(chapter.id)) {
+        problems.push({
+          file: chapter.file,
+          line,
+          message: `${id} doesn't list ${chapter.id} back, so add it to the confusedWith in ${id}`,
+        });
+      }
+      seen.add(id);
+    });
+  }
+
+  for (const chapter of chapters) {
     const loop = findLoop(chapter.id, byId);
     // Reported once, by the chapter that sorts first in the loop
     if (loop && loop[0] === [...loop].sort()[0]) {

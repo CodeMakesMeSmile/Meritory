@@ -227,6 +227,64 @@ describe("loadTrackChapters", () => {
     ]);
   });
 
+  it("accepts look-alike chapters listed both ways", async () => {
+    await write("track.yaml", TRACK);
+    await writeChapter("arrays", 1, "confusedWith:\n  - hashing\n");
+    await writeChapter("hashing", 2, "confusedWith:\n  - arrays\n");
+    const { chapters, problems } = await loadTrackChapters(track);
+    expect(problems).toEqual([]);
+    expect(chapters.map((c) => c.confusedWith)).toEqual([
+      ["hashing"],
+      ["arrays"],
+    ]);
+  });
+
+  it("reports a look-alike listed only one way", async () => {
+    await write("track.yaml", TRACK);
+    await writeChapter("arrays", 1, "confusedWith:\n  - hashing\n");
+    await writeChapter("hashing", 2);
+    expect(await problemLines()).toEqual([
+      "chapters/arrays/chapter.yaml:8 hashing doesn't list arrays back, so add it to the confusedWith in hashing",
+    ]);
+  });
+
+  it("reports a look-alike that isn't a chapter", async () => {
+    await write("track.yaml", TRACK);
+    await writeChapter("arrays", 1, "confusedWith:\n  - sorting\n");
+    expect(await problemLines()).toEqual([
+      "chapters/arrays/chapter.yaml:8 confusedWith sorting is not a chapter in this track",
+    ]);
+  });
+
+  it("reports a chapter confused with itself", async () => {
+    await write("track.yaml", TRACK);
+    await writeChapter("arrays", 1, "confusedWith:\n  - arrays\n");
+    expect(await problemLines()).toEqual([
+      "chapters/arrays/chapter.yaml:8 a chapter can't be confused with itself",
+    ]);
+  });
+
+  it("reports a look-alike listed twice once", async () => {
+    await write("track.yaml", TRACK);
+    await writeChapter(
+      "arrays",
+      1,
+      "confusedWith:\n  - hashing\n  - hashing\n",
+    );
+    await writeChapter("hashing", 2, "confusedWith:\n  - arrays\n");
+    expect(await problemLines()).toEqual([
+      "chapters/arrays/chapter.yaml:9 hashing is listed twice in confusedWith",
+    ]);
+  });
+
+  it("refuses a look-alike id that isn't a plain id", async () => {
+    await write("track.yaml", TRACK);
+    await writeChapter("arrays", 1, 'confusedWith:\n  - "<b>x</b>"\n');
+    const lines = await problemLines();
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatch(/^chapters\/arrays\/chapter\.yaml:8 /);
+  });
+
   it("checks a long chain of prerequisites quickly", async () => {
     await write("track.yaml", TRACK);
     const id = (n: number) => `chapter-${String(n).padStart(2, "0")}`;
