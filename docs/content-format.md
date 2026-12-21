@@ -125,6 +125,7 @@ skills:
 | `order` | Where the chapter sits in the track, from 1 to 999, and unique in the track |
 | `skills` | At least one, each with an `id` and a `name` of up to 120 characters |
 | `prerequisites` | Optional. Ids of chapters in the same track to finish first. A chapter can't list itself, and prerequisites can't go in a circle. |
+| `confusedWith` | Optional. Ids of chapters in the same track whose problems look alike, so mixed practice can put them side by side. Each pair is listed in both chapters, and a chapter can't list itself or the same id twice. |
 
 ## Explanation
 
