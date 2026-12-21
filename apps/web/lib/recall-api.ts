@@ -17,6 +17,7 @@ export const {
   startChapter,
   saveReview,
   undoReview,
+  saveMistakeRecall,
   saveTimeZone,
   loadSettings,
   saveSettings,

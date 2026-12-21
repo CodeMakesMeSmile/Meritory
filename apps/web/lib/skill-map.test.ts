@@ -4,7 +4,6 @@ import type { Chapter, Track } from "./content";
 import {
   chapterCountWords,
   chapterViews,
-  dayText,
   levelWords,
   mapLine,
   skillDetails,
@@ -82,13 +81,6 @@ const details = (change: Parameters<typeof progress>[0]) =>
 /** The rows as label and text pairs, which reads like the frame */
 const rowsOf = (change: Parameters<typeof progress>[0]) =>
   details(change).rows.map(({ label, lines }) => [label, lines.join(" | ")]);
-
-describe("dayText", () => {
-  it("leaves this year out and shows any other", () => {
-    expect(dayText("2026-12-01", THIS_YEAR)).toBe("December 1");
-    expect(dayText("2025-12-01", THIS_YEAR)).toBe("December 1, 2025");
-  });
-});
 
 describe("levelWords", () => {
   it("says what a missed card lowered the level from", () => {

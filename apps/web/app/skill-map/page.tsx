@@ -6,6 +6,7 @@ import { AppShell } from "@/components/app-shell";
 import { buttonClass } from "@/components/button";
 import { StepsLoader } from "@/components/steps-loader";
 import type { Track } from "@/lib/content";
+import { yearIn } from "@/lib/days";
 import { getContent, getSkills, requireMe } from "@/lib/server-api";
 import {
   type ChapterView,
@@ -64,10 +65,7 @@ export default async function SkillMapPage({
   const track = tracks.find((t) => t.id === asked) ?? tracks[0];
   if (!track) notFound();
   const path = skillMapPath(track, tracks[0]);
-  const thisYear = new Intl.DateTimeFormat("en-US", {
-    year: "numeric",
-    timeZone: me.timeZone,
-  }).format(new Date());
+  const thisYear = yearIn(me.timeZone);
   // Not awaited, so the tracks and the key show while the levels load
   const load: MapLoad = getSkills(track.id, path).then(
     (skills) => chapterViews(track, skills, thisYear),
