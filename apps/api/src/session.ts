@@ -11,12 +11,17 @@ import {
   type SignInMethods,
 } from "@meritory/contracts";
 import { recallDate } from "@meritory/learning";
-import type { PracticeStore, RecallStore } from "@meritory/server";
+import type {
+  MistakeStore,
+  PracticeStore,
+  RecallStore,
+} from "@meritory/server";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { toFetchHeaders } from "./auth-routes.ts";
 import { type CodeRunner, registerCodeRoutes } from "./code.ts";
 import { registerContentRoutes, type ServedContent } from "./content.ts";
 import { registerHoursRoutes } from "./hours.ts";
+import { registerMistakeRoutes } from "./mistakes.ts";
 import { registerPracticeRoutes } from "./practice.ts";
 import { registerProgressRoutes } from "./progress.ts";
 import { registerRecallRoutes } from "./recall.ts";
@@ -82,6 +87,8 @@ export interface SessionDependencies {
   content: ServedContent;
   recall: RecallStore;
   practice: PracticeStore;
+  /** Turns misses into mistakes, unset until the app can show them */
+  mistakes?: MistakeStore;
   /** Checks coding answers, unset until the runner is set up */
   codeRunner?: CodeRunner;
   /** The server's clock, which tests replace */
@@ -140,13 +147,19 @@ export async function registerSignedInRoutes(
       request.user = current.user;
     });
 
+    const now = deps.now ?? (() => new Date());
+    const today = async (userId: string) => {
+      const { learner, timeZone } = await deps.recall.settings(userId);
+      return recallDate(now(), timeZone, learner.dayStartsAt);
+    };
+
     registerContentRoutes(scope, deps.content);
     // Its own scope, so its rate limits stay on recall routes
     await scope.register((recall) =>
       registerRecallRoutes(recall, {
         store: deps.recall,
         chapters: deps.content.chapters,
-        now: deps.now ?? (() => new Date()),
+        now,
       }),
     );
     await scope.register((code) =>
@@ -154,27 +167,36 @@ export async function registerSignedInRoutes(
         runner: deps.codeRunner,
         chapters: deps.content.chapters,
         practice: deps.practice,
-        now: deps.now ?? (() => new Date()),
+        now,
       }),
     );
     await scope.register((practice) =>
       registerPracticeRoutes(practice, {
         store: deps.practice,
+        mistakes: deps.mistakes,
         chapters: deps.content.chapters,
-        now: deps.now ?? (() => new Date()),
-        today: async (userId) => {
-          const { learner, timeZone } = await deps.recall.settings(userId);
-          const now = deps.now ?? (() => new Date());
-          return recallDate(now(), timeZone, learner.dayStartsAt);
-        },
+        now,
+        today,
       }),
     );
+
+    const { mistakes } = deps;
+    if (mistakes) {
+      await scope.register((scoped) =>
+        registerMistakeRoutes(scoped, {
+          store: mistakes,
+          chapters: deps.content.chapters,
+          now,
+          today,
+        }),
+      );
+    }
 
     await scope.register((hours) =>
       registerHoursRoutes(hours, {
         practice: deps.practice,
         recall: deps.recall,
-        now: deps.now ?? (() => new Date()),
+        now,
       }),
     );
 
@@ -183,7 +205,7 @@ export async function registerSignedInRoutes(
         practice: deps.practice,
         recall: deps.recall,
         chapters: deps.content.chapters,
-        now: deps.now ?? (() => new Date()),
+        now,
       }),
     );
 
@@ -192,7 +214,7 @@ export async function registerSignedInRoutes(
         practice: deps.practice,
         recall: deps.recall,
         chapters: deps.content.chapters,
-        now: deps.now ?? (() => new Date()),
+        now,
       }),
     );
 

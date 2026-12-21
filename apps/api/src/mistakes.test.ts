@@ -1,0 +1,629 @@
+import { randomUUID } from "node:crypto";
+import {
+  DEADLINE_GRACE_MS,
+  LISTED_SESSIONS,
+  MAX_RUNS,
+  type Mistake,
+} from "@meritory/contracts";
+import { HTML_ATTACKS, SQL_ATTACKS } from "@meritory/security-testing";
+import {
+  createDatabase,
+  createMistakeStore,
+  createPracticeStore,
+  createRecallStore,
+  type MistakeStore,
+  type PracticeStore,
+  type RecallStore,
+} from "@meritory/server";
+import { testUsers } from "@meritory/server/testing";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { buildApp } from "./app.ts";
+import { findExercise, type ServedContent } from "./content.ts";
+import { MISTAKE_LIMITS } from "./mistakes.ts";
+import type { CurrentSession } from "./session.ts";
+import { builtContent } from "./test-content.ts";
+
+const url = process.env.TEST_DATABASE_URL;
+
+const ORIGIN = "https://meritory.test";
+const CHAPTER = { trackId: "sample", chapterId: "splitting-amounts" };
+const TRIP = {
+  ...CHAPTER,
+  exerciseId: "group-trip-costs",
+  title: "An app that splits a trip's costs",
+};
+const SERVER = {
+  ...CHAPTER,
+  exerciseId: "shared-server-bill",
+  title: "Billing teams for the servers they share",
+};
+
+let app: Awaited<ReturnType<typeof buildApp>> | undefined;
+let content: ServedContent;
+
+beforeAll(async () => {
+  content = await builtContent();
+});
+
+afterEach(async () => {
+  await app?.close();
+  app = undefined;
+});
+
+// Fails the test if a refused request ever reaches the database
+const UNREACHABLE = new Proxy({} as MistakeStore, {
+  get: () => () => {
+    throw new Error("A refused request reached the store");
+  },
+});
+
+const signedIn = (id: string): CurrentSession => ({
+  user: { id, name: "Test learner", email: "learner@example.com" },
+  sessionId: randomUUID(),
+  fresh: true,
+});
+
+async function start(options: {
+  mistakes?: MistakeStore;
+  practice?: PracticeStore;
+  recall?: RecallStore;
+  chapters?: ServedContent["chapters"];
+  sessions?: Record<string, CurrentSession>;
+  now?: () => Date;
+}) {
+  const sessions = options.sessions ?? {
+    "session=good": signedIn(randomUUID()),
+  };
+  app = await buildApp({
+    pingDatabase: async () => true,
+    handleAuth: async () => new Response(null),
+    publicApiUrl: `${ORIGIN}/api`,
+    webOrigin: ORIGIN,
+    currentSession: async (headers) =>
+      sessions[headers.get("cookie") ?? ""] ?? null,
+    accountSessions: UNREACHABLE as never,
+    signInMethods: UNREACHABLE as never,
+    accountDeletion: UNREACHABLE as never,
+    content: { ...content, chapters: options.chapters ?? content.chapters },
+    recall: options.recall ?? (UNREACHABLE as never),
+    practice: options.practice ?? (UNREACHABLE as never),
+    mistakes: options.mistakes,
+    now: options.now,
+  });
+  return app;
+}
+
+const recallBody = (over: Record<string, unknown> = {}) => ({
+  id: randomUUID(),
+  step: "recall-1",
+  rating: "got-it",
+  ...over,
+});
+
+describe("mistake routes refuse bad requests before the database", () => {
+  const recalls = `/v1/mistakes/${randomUUID()}/recalls`;
+  const headers = { cookie: "session=good", origin: ORIGIN };
+
+  it("answers 401 without a session", async () => {
+    const api = await start({ mistakes: UNREACHABLE });
+    for (const route of [
+      { method: "GET" as const, url: "/v1/mistakes" },
+      { method: "POST" as const, url: recalls, payload: recallBody() },
+    ]) {
+      const res = await api.inject({ ...route, headers: { origin: ORIGIN } });
+      expect(res.statusCode, route.url).toBe(401);
+    }
+  });
+
+  it("refuses changes from another site", async () => {
+    const api = await start({ mistakes: UNREACHABLE });
+    for (const from of [
+      { origin: "https://evil.example" },
+      { "sec-fetch-site": "cross-site" },
+    ]) {
+      const res = await api.inject({
+        method: "POST",
+        url: recalls,
+        headers: { cookie: "session=good", ...from },
+        payload: recallBody(),
+      });
+      expect(res.statusCode).toBe(403);
+    }
+  });
+
+  it("refuses attack strings in every id and field", async () => {
+    const api = await start({ mistakes: UNREACHABLE });
+    for (const attack of [...SQL_ATTACKS, ...HTML_ATTACKS]) {
+      for (const [url, payload] of [
+        [`/v1/mistakes/${encodeURIComponent(attack)}/recalls`, recallBody()],
+        [recalls, recallBody({ id: attack })],
+        [recalls, recallBody({ step: attack })],
+        [recalls, recallBody({ rating: attack })],
+      ] as const) {
+        const res = await api.inject({ method: "POST", url, headers, payload });
+        expect(res.statusCode, `${url} ${attack}`).toBe(400);
+        expect(res.headers["content-type"]).toContain("application/json");
+      }
+    }
+  });
+
+  it("refuses a rating for the check, and never takes the typed answer", async () => {
+    const api = await start({ mistakes: UNREACHABLE });
+    for (const payload of [
+      recallBody({ step: "check" }),
+      recallBody({ answer: "What I typed" }),
+      { step: "recall-1", rating: "got-it" },
+    ]) {
+      const res = await api.inject({
+        method: "POST",
+        url: recalls,
+        headers,
+        payload,
+      });
+      expect(res.statusCode, JSON.stringify(payload)).toBe(400);
+    }
+  });
+
+  it("isn't there until mistakes are turned on", async () => {
+    const api = await start({});
+    const list = await api.inject({ url: "/v1/mistakes", headers });
+    expect(list.statusCode).toBe(404);
+    const save = await api.inject({
+      method: "POST",
+      url: recalls,
+      headers,
+      payload: recallBody(),
+    });
+    expect(save.statusCode).toBe(404);
+  });
+});
+
+describe.skipIf(!url)("mistake routes against Postgres", () => {
+  const database = createDatabase(url ?? "");
+  const practice = createPracticeStore(database.db, {
+    maxRuns: MAX_RUNS,
+    deadlineGraceMs: DEADLINE_GRACE_MS,
+    listed: LISTED_SESSIONS,
+  });
+  const recall = createRecallStore(database.db);
+  const mistakes = createMistakeStore(database.db);
+  const users = testUsers(database.db);
+
+  afterAll(async () => {
+    await users.removeAll();
+    await database.close();
+  });
+
+  let clock: Date;
+  /** 3 p.m. in Toronto on this day */
+  const on = (day: string) => {
+    clock = new Date(`${day}T20:00:00Z`);
+  };
+
+  async function learners(
+    options: { chapters?: ServedContent["chapters"]; off?: boolean } = {},
+  ) {
+    const ids = [await users.create(), await users.create()] as const;
+    on("2026-12-02");
+    for (const id of ids) {
+      await recall.saveSettings(id, { timeZone: "America/Toronto" });
+    }
+    const api = await start({
+      practice,
+      recall,
+      mistakes: options.off ? undefined : mistakes,
+      chapters: options.chapters,
+      sessions: {
+        "session=0": signedIn(ids[0]),
+        "session=1": signedIn(ids[1]),
+      },
+      now: () => clock,
+    });
+    const as = (learner: 0 | 1) => {
+      const send = (method: "GET" | "POST", url: string, payload?: object) =>
+        api.inject({
+          method,
+          url,
+          headers: { cookie: `session=${learner}`, origin: ORIGIN },
+          payload,
+        });
+      return {
+        id: ids[learner],
+        send,
+        start: async (exercise: { exerciseId: string }) =>
+          (
+            await send("POST", "/v1/practice/sessions", {
+              id: randomUUID(),
+              ...CHAPTER,
+              exerciseId: exercise.exerciseId,
+              mode: "practice",
+            })
+          ).json(),
+        async finish(sessionId: string, level: number, over: object = {}) {
+          const finished = await send(
+            "POST",
+            `/v1/practice/sessions/${sessionId}/finish`,
+            {
+              scores: Object.fromEntries(
+                (findExercise(content.chapters, TRIP)?.rubric.criteria ?? [])
+                  .filter((c) => c.scoredBy === "self")
+                  .map((c) => [c.id, level]),
+              ),
+              lookedUp: false,
+              explained: true,
+              ...over,
+            },
+          );
+          expect(finished.statusCode, finished.body).toBe(200);
+          return finished.json();
+        },
+        list: async (): Promise<Mistake[]> =>
+          (await send("GET", "/v1/mistakes")).json().mistakes,
+        checks: async () =>
+          (await send("GET", "/v1/practice/transfer-checks")).json().checks,
+        recall: (mistakeId: string, over: Record<string, unknown> = {}) =>
+          send("POST", `/v1/mistakes/${mistakeId}/recalls`, recallBody(over)),
+      };
+    };
+    return { learner: as(0), other: as(1) };
+  }
+
+  type Learner = Awaited<ReturnType<typeof learners>>["learner"];
+
+  const pass = async (
+    learner: Learner,
+    exercise: { exerciseId: string },
+    over: object = {},
+  ) => learner.finish((await learner.start(exercise)).id, 3, over);
+
+  const miss = async (
+    learner: Learner,
+    exercise: { exerciseId: string },
+    over: object = {},
+  ) =>
+    learner.finish((await learner.start(exercise)).id, 1, {
+      cause: "unknown-approach",
+      ...over,
+    });
+
+  /** Misses the trip exercise on December 2 and recalls it twice, so its check is due on the 9th */
+  async function atCheck(learner: Learner) {
+    on("2026-12-02");
+    await miss(learner, TRIP, { lesson: "Settle up at the end" });
+    const id = (await learner.list())[0]?.id as string;
+    on("2026-12-03");
+    await learner.recall(id);
+    on("2026-12-05");
+    await learner.recall(id, { step: "recall-2" });
+    return id;
+  }
+
+  /** The sample track with only the two design exercises */
+  const designOnly = () => only(TRIP.exerciseId, SERVER.exerciseId);
+  const only = (...ids: string[]) =>
+    content.chapters.map((chapter) => ({
+      ...chapter,
+      exercises: chapter.exercises?.filter(({ id }) => ids.includes(id)),
+    }));
+
+  it("takes a miss through both recalls and a transfer check", async () => {
+    const { learner } = await learners();
+    await miss(learner, TRIP, {
+      cause: "missed-edge-case",
+      lesson: "Settle up at the end",
+    });
+    const listed = await learner.send("GET", "/v1/mistakes");
+    expect(listed.statusCode).toBe(200);
+    expect(listed.headers["cache-control"]).toBe("no-store");
+    const first = {
+      id: expect.any(String),
+      ...TRIP,
+      missedOn: "2026-12-02",
+      cause: "missed-edge-case",
+      line: "Settle up at the end",
+      lineFor: TRIP,
+      recall1On: null,
+      recall2On: null,
+      step: "recall-1",
+      dueOn: "2026-12-03",
+      due: false,
+      check: null,
+    };
+    expect(listed.json()).toEqual({ mistakes: [first] });
+    const id = listed.json().mistakes[0].id;
+
+    on("2026-12-03");
+    expect(await learner.list()).toEqual([{ ...first, due: true }]);
+    const one = await learner.recall(id);
+    expect(one.statusCode).toBe(200);
+    expect(one.json()).toEqual({
+      next: { step: "recall-2", dueOn: "2026-12-05" },
+    });
+
+    on("2026-12-05");
+    expect((await learner.recall(id, { step: "recall-2" })).json()).toEqual({
+      next: { step: "check", dueOn: "2026-12-09" },
+    });
+    on("2026-12-08");
+    expect(await learner.checks()).toEqual([]);
+    expect((await learner.list())[0]).toMatchObject({
+      due: false,
+      check: null,
+    });
+
+    on("2026-12-09");
+    expect((await learner.list())[0]).toMatchObject({
+      recall1On: "2026-12-03",
+      recall2On: "2026-12-05",
+      due: true,
+      check: SERVER,
+    });
+    expect(await learner.checks()).toEqual([
+      {
+        id,
+        ...SERVER,
+        kind: "design",
+        forTitle: TRIP.title,
+        dueOn: "2026-12-09",
+      },
+    ]);
+    const checking = await learner.start(SERVER);
+    expect(checking).toMatchObject({ checkFor: TRIP, nextCheck: null });
+    await learner.finish(checking.id, 3);
+    expect(await learner.list()).toEqual([]);
+    expect(await learner.checks()).toEqual([]);
+  });
+
+  it("changes nothing about a miss while mistakes are off", async () => {
+    const { learner } = await learners({ off: true });
+    const finished = await miss(learner, TRIP);
+    expect(finished.nextCheck).toEqual({ ...SERVER, dueOn: "2026-12-05" });
+    expect(await mistakes.open(learner.id)).toEqual([]);
+    on("2026-12-05");
+    expect(await learner.checks()).toMatchObject([SERVER]);
+  });
+
+  it("sets the day 3 check for a pass, and none while a mistake is open", async () => {
+    const { learner } = await learners();
+    const passed = await pass(learner, SERVER);
+    expect(passed.nextCheck).toEqual({ ...TRIP, dueOn: "2026-12-05" });
+
+    const { other } = await learners();
+    const missed = await miss(other, TRIP);
+    expect(missed.nextCheck).toBeNull();
+    // Trying it again doesn't promise one either
+    expect((await other.start(TRIP)).nextCheck).toBeNull();
+  });
+
+  it("uses each learner's own day", async () => {
+    const { learner, other } = await learners();
+    await recall.saveSettings(other.id, { timeZone: "Asia/Tokyo" });
+    // 3 p.m. on December 2 in Toronto is already December 3 in Tokyo
+    await miss(learner, TRIP);
+    await miss(other, TRIP);
+    expect((await learner.list())[0]?.dueOn).toBe("2026-12-03");
+    expect((await other.list())[0]?.dueOn).toBe("2026-12-04");
+    // 3 a.m. on December 3 is still December 2's day in Toronto
+    clock = new Date("2026-12-03T08:00:00Z");
+    expect((await learner.list())[0]?.due).toBe(false);
+    clock = new Date("2026-12-03T09:00:00Z");
+    expect((await learner.list())[0]?.due).toBe(true);
+  });
+
+  it("keeps a missed recall due, and says when one isn't", async () => {
+    const { learner } = await learners();
+    await miss(learner, TRIP);
+    const id = (await learner.list())[0]?.id as string;
+    const early = await learner.recall(id);
+    expect(early.statusCode).toBe(409);
+    expect(early.json().code).toBe("mistake_not_due");
+    on("2026-12-03");
+    const missed = await learner.recall(id, { rating: "missed" });
+    expect(missed.json()).toEqual({
+      next: { step: "recall-1", dueOn: "2026-12-03" },
+    });
+    expect((await learner.list())[0]).toMatchObject({
+      step: "recall-1",
+      due: true,
+    });
+  });
+
+  it("counts a retry once, and refuses its id for another answer", async () => {
+    const { learner } = await learners();
+    await miss(learner, TRIP);
+    const mistakeId = (await learner.list())[0]?.id as string;
+    on("2026-12-03");
+    const id = randomUUID();
+    const saved = await learner.recall(mistakeId, { id });
+    const again = await learner.recall(mistakeId, { id });
+    expect([again.statusCode, again.json()]).toEqual([200, saved.json()]);
+    const changed = await learner.recall(mistakeId, { id, rating: "missed" });
+    expect(changed.statusCode).toBe(422);
+    expect(changed.json().code).toBe("mistake_recall_id_reused");
+  });
+
+  it("answers 404 to anyone but the owner", async () => {
+    const { learner, other } = await learners();
+    await miss(learner, TRIP);
+    const id = (await learner.list())[0]?.id as string;
+    on("2026-12-03");
+    expect(await other.list()).toEqual([]);
+    const theirs = await other.recall(id);
+    const gone = await other.recall(randomUUID());
+    expect(theirs.statusCode).toBe(404);
+    // The answer doesn't tell them that it exists
+    expect(theirs.json()).toEqual(gone.json());
+    expect((await learner.list())[0]?.step).toBe("recall-1");
+  });
+
+  it("never checks with an exercise solved in between", async () => {
+    const { learner } = await learners();
+    await atCheck(learner);
+    on("2026-12-07");
+    // Solved with a look at the answer still counts
+    await pass(learner, SERVER, { lookedUp: true });
+    on("2026-12-09");
+    const check = (await learner.list())[0]?.check;
+    expect(["share-the-bill", "council-seats"]).toContain(check?.exerciseId);
+    expect(await learner.checks()).toMatchObject([check]);
+  });
+
+  it("gives two mistakes two different checks", async () => {
+    const { learner } = await learners();
+    await miss(learner, TRIP);
+    await miss(learner, SERVER);
+    const ids = (await learner.list()).map(({ id }) => id);
+    on("2026-12-03");
+    for (const id of ids) await learner.recall(id);
+    on("2026-12-05");
+    for (const id of ids) await learner.recall(id, { step: "recall-2" });
+    on("2026-12-09");
+    const checks = (await learner.list()).map(({ check }) => check?.exerciseId);
+    expect(checks).toEqual([SERVER.exerciseId, TRIP.exerciseId]);
+    // Starting either one checks the other
+    expect((await learner.start(TRIP)).checkFor).toEqual(SERVER);
+  });
+
+  it("lists an exercise once when a Debrief and a mistake wait on it", async () => {
+    // Without the coding pair, each design exercise only has the other
+    const { learner } = await learners({ chapters: designOnly() });
+    await atCheck(learner);
+    on("2026-12-09");
+    // A Debrief saved while mistakes were still off, so it set its own check
+    await practice.finish(
+      learner.id,
+      (await learner.start(TRIP)).id,
+      { scores: {}, total: 0, max: 0, passed: true },
+      clock,
+      { ...CHAPTER, exerciseId: SERVER.exerciseId, dueOn: "2026-12-09" },
+    );
+    expect(await learner.checks()).toMatchObject([
+      { ...SERVER, forTitle: TRIP.title },
+    ]);
+    await pass(learner, SERVER);
+    expect(await learner.checks()).toEqual([]);
+    expect(await learner.list()).toEqual([]);
+  });
+
+  it("goes back to Recall 1 with the check's own line when it's missed", async () => {
+    const { learner } = await learners();
+    await atCheck(learner);
+    on("2026-12-09");
+    await miss(learner, SERVER, { lesson: "Count hours, not servers" });
+    expect(await learner.list()).toMatchObject([
+      {
+        ...TRIP,
+        step: "recall-1",
+        missedOn: "2026-12-09",
+        dueOn: "2026-12-10",
+        line: "Count hours, not servers",
+        lineFor: SERVER,
+      },
+    ]);
+  });
+
+  it("asks the check again 3 days later after freezing", async () => {
+    const { learner } = await learners();
+    await atCheck(learner);
+    on("2026-12-09");
+    const finished = await miss(learner, SERVER, { cause: "froze" });
+    expect(finished.checkFor).toEqual(TRIP);
+    expect(await learner.checks()).toEqual([]);
+    expect((await learner.list())[0]).toMatchObject({
+      step: "check",
+      dueOn: "2026-12-12",
+      line: "Settle up at the end",
+    });
+    on("2026-12-12");
+    expect(await learner.checks()).toMatchObject([SERVER]);
+  });
+
+  it("closes after Recall 2 when everything on the skill is solved", async () => {
+    const { learner } = await learners({ chapters: designOnly() });
+    await miss(learner, TRIP);
+    const id = (await learner.list())[0]?.id as string;
+    await pass(learner, SERVER);
+    on("2026-12-03");
+    await learner.recall(id);
+    await pass(learner, TRIP);
+    on("2026-12-05");
+    const second = await learner.recall(id, { step: "recall-2" });
+    expect(second.json()).toEqual({ next: null });
+    expect(await learner.list()).toEqual([]);
+  });
+
+  it("closes one waiting on its check when the last exercise is solved", async () => {
+    const { learner } = await learners({ chapters: designOnly() });
+    await atCheck(learner);
+    on("2026-12-06");
+    await pass(learner, SERVER);
+    // The missed one is still unsolved, so it can still be the check
+    expect((await learner.list())[0]?.step).toBe("check");
+    await pass(learner, TRIP);
+    expect(await mistakes.open(learner.id)).toEqual([]);
+  });
+
+  it("leaves out a mistake while its exercise isn't in the content", async () => {
+    const { learner } = await learners({ chapters: only(SERVER.exerciseId) });
+    const session = {
+      id: randomUUID(),
+      userId: learner.id,
+      ...CHAPTER,
+      exerciseId: TRIP.exerciseId,
+      exerciseVersion: 1,
+      kind: "design" as const,
+      rubricId: "design-review",
+      rubricVersion: 1,
+      mode: "practice" as const,
+      startedAt: clock,
+      endsAt: null,
+    };
+    await practice.start(session);
+    await practice.finish(
+      learner.id,
+      session.id,
+      { scores: {}, total: 0, max: 0, passed: false, cause: "code-bug" },
+      clock,
+      null,
+      { today: "2026-12-02", uncheckable: [] },
+    );
+    expect(await learner.list()).toEqual([]);
+    // It's kept, in case the exercise comes back
+    await pass(learner, SERVER);
+    expect(await mistakes.open(learner.id)).toHaveLength(1);
+  });
+
+  it("reads the list without changing anything", async () => {
+    const { learner } = await learners();
+    await atCheck(learner);
+    on("2026-12-20");
+    const before = await mistakes.open(learner.id);
+    await learner.list();
+    await learner.checks();
+    expect(await mistakes.open(learner.id)).toEqual(before);
+  });
+
+  it("sends attack strings in a line back as JSON text", async () => {
+    const { learner } = await learners();
+    for (const attack of [...SQL_ATTACKS, ...HTML_ATTACKS]) {
+      const lesson = attack.replace(/\s+/g, " ").trim().slice(0, 140).trim();
+      await miss(learner, TRIP, { lesson });
+      const res = await learner.send("GET", "/v1/mistakes");
+      expect(res.headers["content-type"]).toContain("application/json");
+      expect(res.json().mistakes).toMatchObject([{ line: lesson }]);
+    }
+  });
+
+  it("limits how often recalls are saved, for each learner", async () => {
+    const { learner, other } = await learners();
+    const missing = randomUUID();
+    const statuses = await Promise.all(
+      Array.from(
+        { length: MISTAKE_LIMITS.recalls + 1 },
+        async () => (await learner.recall(missing)).statusCode,
+      ),
+    );
+    expect(statuses.filter((status) => status === 429)).toHaveLength(1);
+    expect((await other.recall(missing)).statusCode).toBe(404);
+  });
+});

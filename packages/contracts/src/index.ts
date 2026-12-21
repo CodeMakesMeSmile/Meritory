@@ -22,6 +22,15 @@ export {
 } from "./code.ts";
 export { WeekHoursResponse } from "./hours.ts";
 export {
+  MISTAKE_ERRORS,
+  Mistake,
+  MistakeParams,
+  MistakeRecallBody,
+  MistakeRecallResponse,
+  MistakeStep,
+  MistakesResponse,
+} from "./mistakes.ts";
+export {
   CodeRunResult,
   DEADLINE_GRACE_MS,
   FinishPracticeBody,

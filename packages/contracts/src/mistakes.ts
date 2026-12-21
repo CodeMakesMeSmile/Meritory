@@ -1,0 +1,68 @@
+import Type, { type Static } from "typebox";
+import { CheckDate, ExerciseRef, Nullable, UUID } from "./practice.ts";
+
+const RecallStep = Type.Union([
+  Type.Literal("recall-1"),
+  Type.Literal("recall-2"),
+]);
+
+export const MistakeStep = Type.Union([RecallStep, Type.Literal("check")]);
+export type MistakeStep = Static<typeof MistakeStep>;
+
+export const Mistake = Type.Object({
+  id: Type.String(),
+  ...ExerciseRef.properties,
+  /** The day of the latest miss, on the learner's own calendar like every date here */
+  missedOn: CheckDate,
+  cause: Nullable(Type.String()),
+  /** The learner's own line to remember */
+  line: Nullable(Type.String()),
+  /** The exercise the line was written for, which is another one after a missed check */
+  lineFor: ExerciseRef,
+  recall1On: Nullable(CheckDate),
+  recall2On: Nullable(CheckDate),
+  step: MistakeStep,
+  dueOn: CheckDate,
+  due: Type.Boolean(),
+  /** The exercise to start, once the transfer check is due */
+  check: Nullable(ExerciseRef),
+});
+export type Mistake = Static<typeof Mistake>;
+
+/** Open mistakes, the longest due first */
+export const MistakesResponse = Type.Object(
+  { mistakes: Type.Array(Mistake) },
+  { $id: "MistakesResponse" },
+);
+export type MistakesResponse = Static<typeof MistakesResponse>;
+
+export const MistakeParams = Type.Object({
+  id: Type.String({ pattern: UUID }),
+});
+export type MistakeParams = Static<typeof MistakeParams>;
+
+export const MistakeRecallBody = Type.Object(
+  {
+    /** Made by the app, so a retried save counts once */
+    id: Type.String({ pattern: UUID }),
+    step: RecallStep,
+    rating: Type.Union([Type.Literal("missed"), Type.Literal("got-it")]),
+  },
+  { additionalProperties: false },
+);
+export type MistakeRecallBody = Static<typeof MistakeRecallBody>;
+
+export const MistakeRecallResponse = Type.Object(
+  {
+    /** The step to do next, or null when the mistake just closed */
+    next: Nullable(Type.Object({ step: MistakeStep, dueOn: CheckDate })),
+  },
+  { $id: "MistakeRecallResponse" },
+);
+export type MistakeRecallResponse = Static<typeof MistakeRecallResponse>;
+
+/** Error codes the mistake routes answer with */
+export const MISTAKE_ERRORS = {
+  notDue: "mistake_not_due",
+  idReused: "mistake_recall_id_reused",
+} as const;
