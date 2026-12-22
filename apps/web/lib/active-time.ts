@@ -92,7 +92,7 @@ export function partDone(
 /** Answers that mean the session takes no more time, so the part isn't resent */
 const GONE = new Set(["practice_finished", "not_found"]);
 
-type Mode = "practice" | "rehearsal";
+type Mode = "practice" | "rehearsal" | "mixed";
 
 function timeKey(trackId: string, exerciseId: string, mode: Mode) {
   return `meritory.active.${trackId}.${exerciseId}.${mode}`;

@@ -159,6 +159,12 @@ describe("whatHappensNext", () => {
     expect(whatHappensNext(first, true, "code-bug")).toBe(text);
   });
 
+  it("says a mixed practice exercise stays in mixed practice", () => {
+    expect(whatHappensNext(first, true, null, true)).toBe(
+      "Transfer check on Saturday, December 12: Seats on the student council, the sibling of this problem. It shows on Home that day, and this exercise stays in mixed practice.",
+    );
+  });
+
   it("says how a mistake's transfer check ends", () => {
     expect(whatHappensNext(checking, true, null)).toBe(
       "That was the last step, so this mistake is done.",

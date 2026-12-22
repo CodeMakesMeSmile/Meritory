@@ -4,6 +4,7 @@ import type {
   InterviewDateResponse,
   MeResponse,
   MistakesResponse,
+  MixedPracticeResponse,
   ProgressResponse,
   RecallDueResponse,
   RecallSessionResponse,
@@ -86,6 +87,10 @@ export function getTransferChecks(
     "/v1/practice/transfer-checks",
     path,
   );
+}
+
+export function getMixedPractice(path: string): Promise<MixedPracticeResponse> {
+  return serverGet<MixedPracticeResponse>("/v1/practice/mixed", path);
 }
 
 export function getMistakes(path: string): Promise<MistakesResponse> {

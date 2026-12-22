@@ -35,6 +35,15 @@ import {
 } from "@/lib/practice";
 import { ScoreCriteria } from "./score-criteria";
 
+/** What mixed practice kept hidden, said once the answer is in */
+export interface MixedReveal {
+  pattern: ChapterLink;
+  /** The title of the joined chapter it's easy to mix up with */
+  lookAlike: string;
+  /** Why the pattern fits, when the exercise says */
+  why?: string;
+}
+
 export interface DebriefRun {
   status: "pass" | "fail" | "error";
   passed: number;
@@ -255,6 +264,8 @@ export interface DebriefProps {
   /** The session was finished somewhere else, so it can't take this Debrief */
   onEnded?: (problem: string) => void;
   onPracticeAgain: () => void;
+  /** Set for mixed practice, which names the pattern here */
+  mixed?: MixedReveal;
   /** The state to start in, so tests can show each one */
   initial?: {
     status?: DebriefStatus;
@@ -300,7 +311,12 @@ export function Debrief(props: DebriefProps) {
   const lineOptional = !miss || (answers.cause !== null && !lineNeeded);
   const comingUp =
     result && transfer
-      ? whatHappensNext(transfer, result.passed, answers.cause)
+      ? whatHappensNext(
+          transfer,
+          result.passed,
+          answers.cause,
+          props.mixed !== undefined,
+        )
       : null;
   const tested = rubric.criteria.filter((c) => c.scoredBy === "tests");
 
@@ -390,17 +406,17 @@ export function Debrief(props: DebriefProps) {
         )}
         <div className="flex flex-wrap justify-end gap-3">
           <Link
-            href={props.chapter.href}
+            href={props.mixed ? "/" : props.chapter.href}
             className={`${buttonClass("secondary")} w-full sm:w-60`}
           >
-            Back to the chapter
+            {props.mixed ? "Back to Home" : "Back to the chapter"}
           </Link>
           <Button
             type="button"
             onClick={props.onPracticeAgain}
             className="w-full sm:w-60"
           >
-            Practice again
+            {props.mixed ? "Next exercise" : "Practice again"}
           </Button>
         </div>
       </section>
@@ -427,6 +443,19 @@ export function Debrief(props: DebriefProps) {
       )}
 
       {kind === "coding" && run && <RunResults run={run} />}
+
+      {props.mixed && (
+        <Section
+          id={`${id}-pattern`}
+          heading={`The pattern was ${props.mixed.pattern.title}`}
+        >
+          <p className="text-body">
+            It's easy to mix up with {props.mixed.lookAlike}.
+            {props.mixed.why ? ` ${props.mixed.why}` : ""}
+          </p>
+          <ReadChapter chapter={props.mixed.pattern} />
+        </Section>
+      )}
 
       {kind === "coding" ? (
         <section

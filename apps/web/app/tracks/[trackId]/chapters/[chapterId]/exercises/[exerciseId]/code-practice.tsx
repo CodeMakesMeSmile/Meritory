@@ -1,6 +1,7 @@
 "use client";
 
 import type { CodeLanguage, CodeRunResponse } from "@meritory/contracts";
+import { useRouter } from "next/navigation";
 import {
   type ComponentProps,
   type ComponentType,
@@ -43,7 +44,7 @@ import {
 import type { Rubric, Scores } from "@/lib/practice";
 import { listPractice, startPractice } from "@/lib/practice-api";
 import { saveSettings } from "@/lib/recall-api";
-import { Debrief, type DebriefRun } from "./debrief";
+import { Debrief, type DebriefRun, type MixedReveal } from "./debrief";
 
 const LANGUAGES = Object.keys(LANGUAGE_NAMES) as CodeLanguage[];
 
@@ -75,6 +76,7 @@ export function CodePractice({
   requires,
   chapter,
   intro,
+  mixed,
 }: {
   trackId: string;
   chapterId: string;
@@ -91,7 +93,13 @@ export function CodePractice({
   chapter: ChapterLink;
   /** The statement, which the Debrief replaces */
   intro: ReactNode;
+  /** Set for mixed practice, which keeps its sessions and drafts apart */
+  mixed?: MixedReveal;
 }) {
+  const router = useRouter();
+  const local = mixed ? "mixed" : "practice";
+  // Kept apart from the chapter page's, so a draft there doesn't give the pattern away
+  const draftTrack = mixed ? `mixed.${trackId}` : trackId;
   const offered = useMemo(() => offeredLanguages(languages), [languages]);
   const [language, setLanguage] = useState<CodeLanguage>("typescript");
   const [code, setCode] = useState(() => starterCode(signature, "typescript"));
@@ -112,7 +120,7 @@ export function CodePractice({
   const [answers, setAnswers] = useState<DebriefAnswers>(NO_ANSWERS);
   const [scores, setScores] = useState<Scores>({});
   const [needsRun, setNeedsRun] = useState(false);
-  const active = useActiveTime(trackId, exerciseId, "practice");
+  const active = useActiveTime(trackId, exerciseId, local);
   const editor = useEditor();
   const editorRef = useRef<CodeEditorHandle>(null);
   const plainRef = useRef<HTMLTextAreaElement>(null);
@@ -134,23 +142,25 @@ export function CodePractice({
       : (offered[0] ?? "typescript");
     setLanguage(saved);
     setCode(
-      readCode(trackId, exerciseId, saved) ?? starterCode(signature, saved),
+      readCode(draftTrack, exerciseId, saved) ?? starterCode(signature, saved),
     );
     setLoaded(true);
-  }, [runs, trackId, exerciseId, signature, offered, preferred]);
+  }, [runs, trackId, draftTrack, exerciseId, signature, offered, preferred]);
 
   useEffect(() => {
     let live = true;
     setLastRun(null);
     setDebriefing(false);
-    const open = readOpenDebrief(trackId, exerciseId, "practice");
+    const open = readOpenDebrief(trackId, exerciseId, local);
     // The open session's last run, so Finish and debrief works after a reload
     void listPractice(trackId, exerciseId).then((listed) => {
       if (!live || !listed.ok) return;
-      const resumed = listed.value.open.find((s) => s.mode === "practice");
+      const resumed = listed.value.open.find(
+        (s) => s.mode === "practice" && s.mixed === (local === "mixed"),
+      );
       const last = resumed?.runs.at(-1);
       if (!resumed || !last) {
-        if (open) writeOpenDebrief(trackId, exerciseId, "practice", null);
+        if (open) writeOpenDebrief(trackId, exerciseId, local, null);
         return;
       }
       session.current = resumed.id;
@@ -162,30 +172,30 @@ export function CodePractice({
         setScores(open.scores);
         setDebriefing(true);
       } else if (open) {
-        writeOpenDebrief(trackId, exerciseId, "practice", null);
+        writeOpenDebrief(trackId, exerciseId, local, null);
       }
     });
     return () => {
       live = false;
     };
-  }, [active, trackId, exerciseId]);
+  }, [active, trackId, exerciseId, local]);
 
   // Kept while it's open, so a reload or a failed save loses nothing
   useEffect(() => {
     if (!debriefing || !session.current) return;
-    writeOpenDebrief(trackId, exerciseId, "practice", {
+    writeOpenDebrief(trackId, exerciseId, local, {
       sessionId: session.current,
       answers,
       scores,
     });
-  }, [debriefing, answers, scores, trackId, exerciseId]);
+  }, [debriefing, answers, scores, trackId, exerciseId, local]);
 
   useEffect(() => {
     if (!loaded) return;
     // Untouched starter code isn't worth keeping
     const fresh = code === starterCode(signature, language);
-    writeCode(trackId, exerciseId, language, fresh ? null : code);
-  }, [loaded, trackId, exerciseId, language, signature, code]);
+    writeCode(draftTrack, exerciseId, language, fresh ? null : code);
+  }, [loaded, draftTrack, exerciseId, language, signature, code]);
 
   function pickLanguage(next: CodeLanguage) {
     runs.cancel();
@@ -193,7 +203,7 @@ export function CodePractice({
     // Only this exercise switches, and Settings keeps the language every exercise starts in
     setLanguage(next);
     setCode(
-      readCode(trackId, exerciseId, next) ?? starterCode(signature, next),
+      readCode(draftTrack, exerciseId, next) ?? starterCode(signature, next),
     );
     setResult(null);
     setProblem(null);
@@ -244,6 +254,7 @@ export function CodePractice({
         chapterId,
         exerciseId,
         mode: "practice",
+        ...(mixed ? { mixed: true } : {}),
       });
       if (!runs.isLatest(current)) return;
       if (!started.ok) {
@@ -302,7 +313,7 @@ export function CodePractice({
   function reset() {
     runs.cancel();
     setRunning(false);
-    writeCode(trackId, exerciseId, language, null);
+    writeCode(draftTrack, exerciseId, language, null);
     setCode(starterCode(signature, language));
     setResult(null);
     setProblem(null);
@@ -327,11 +338,16 @@ export function CodePractice({
 
   function closeDebrief() {
     setDebriefing(false);
-    writeOpenDebrief(trackId, exerciseId, "practice", null);
+    writeOpenDebrief(trackId, exerciseId, local, null);
   }
 
   // A new session, from the starter code, once a Debrief has saved
   function practiceAgain() {
+    // Mixed practice serves its next pick instead
+    if (mixed) {
+      router.refresh();
+      return;
+    }
     session.current = null;
     setLastRun(null);
     setAnswers(NO_ANSWERS);
@@ -379,10 +395,11 @@ export function CodePractice({
           setProblem(`${problem} Run the tests again to start a new session.`);
         }}
         onSaved={() => {
-          writeOpenDebrief(trackId, exerciseId, "practice", null);
+          writeOpenDebrief(trackId, exerciseId, local, null);
           active.reset();
         }}
         onPracticeAgain={practiceAgain}
+        mixed={mixed}
       />
     );
   }
