@@ -25,7 +25,7 @@ import { registerMistakeRoutes } from "./mistakes.ts";
 import { registerPracticeRoutes } from "./practice.ts";
 import { registerProgressRoutes } from "./progress.ts";
 import { registerRecallRoutes } from "./recall.ts";
-import { registerSkillsRoutes } from "./skills.ts";
+import { createSkillLevels, registerSkillsRoutes } from "./skills.ts";
 import { registerTodayRoutes } from "./today.ts";
 
 export interface CurrentSession {
@@ -153,6 +153,14 @@ export async function registerSignedInRoutes(
       return recallDate(now(), timeZone, learner.dayStartsAt);
     };
 
+    // One for the skill map and Today, so both reuse the same worked levels
+    const skillLevels = createSkillLevels({
+      practice: deps.practice,
+      recall: deps.recall,
+      chapters: deps.content.chapters,
+      now,
+    });
+
     registerContentRoutes(scope, deps.content);
     // Its own scope, so its rate limits stay on recall routes
     await scope.register((recall) =>
@@ -199,10 +207,8 @@ export async function registerSignedInRoutes(
 
     await scope.register((skills) =>
       registerSkillsRoutes(skills, {
-        practice: deps.practice,
-        recall: deps.recall,
         chapters: deps.content.chapters,
-        now,
+        levels: skillLevels,
       }),
     );
 
@@ -223,6 +229,7 @@ export async function registerSignedInRoutes(
         chapters: deps.content.chapters,
         now,
         today,
+        skillLevels,
       }),
     );
 
