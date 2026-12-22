@@ -7,6 +7,7 @@ import {
   TodayResponse,
   type TransferChecksResponse,
 } from "@meritory/contracts";
+import { recallDate } from "@meritory/learning";
 import type {
   MistakeStore,
   PracticeStore,
@@ -15,6 +16,7 @@ import type {
 import type { FastifyInstance } from "fastify";
 import type { ChapterKey, ServedChapter } from "./content.ts";
 import { openMistakes } from "./mistakes.ts";
+import { mixedPool } from "./mixed.ts";
 import { transferChecks } from "./practice.ts";
 import { recallDue } from "./recall.ts";
 import type { CurrentSession } from "./session.ts";
@@ -59,19 +61,22 @@ const tieOrder = (item: TodayItem) =>
 
 /**
  * Today's work, ranked: checks and mistakes by the oldest due, then each
- * chapter's recall in content order. Mixed practice and priority work join
- * with MER-279 and MER-280.
+ * chapter's recall in content order, then mixed practice. Priority work
+ * joins with MER-280.
  */
 export function rankToday({
   checks,
   mistakes,
   due,
   chapters,
+  mixed = 0,
 }: {
   checks: TransferChecksResponse["checks"];
   mistakes: readonly Mistake[];
   due: RecallDueResponse;
   chapters: readonly ChapterKey[];
+  /** Patterns mixed practice serves today, or 0 once it's done for the day */
+  mixed?: number;
 }): { items: TodayItem[]; next: ChapterKey | null } {
   const owed = [
     ...checks.map(
@@ -101,7 +106,11 @@ export function rankToday({
     ({ trackId, chapterId }) => !started.has(`${trackId}/${chapterId}`),
   );
   return {
-    items: [...owed, ...recall],
+    items: [
+      ...owed,
+      ...recall,
+      ...(mixed > 0 ? [{ kind: "mixed" as const, patterns: mixed }] : []),
+    ],
     next: next ? { trackId: next.trackId, chapterId: next.chapterId } : null,
   };
 }
@@ -139,25 +148,41 @@ export async function registerTodayRoutes(
     async (request) => {
       const { user } = request.current as CurrentSession;
       const { chapters, now } = deps;
-      const [today, { checks }, { mistakes }, due] = await Promise.all([
-        deps.today(user.id),
-        transferChecks(
-          {
-            store: deps.practice,
-            mistakes: deps.mistakes,
-            chapters,
-            now,
-            today: deps.today,
-          },
-          user.id,
-        ),
-        openMistakes(
-          { store: deps.mistakes, chapters, now, today: deps.today },
-          user.id,
-        ),
-        recallDue({ store: deps.recall, chapters }, user.id, now()),
-      ]);
-      const { items, next } = rankToday({ checks, mistakes, due, chapters });
+      const [today, { checks }, { mistakes }, due, finished, settings] =
+        await Promise.all([
+          deps.today(user.id),
+          transferChecks(
+            {
+              store: deps.practice,
+              mistakes: deps.mistakes,
+              chapters,
+              now,
+              today: deps.today,
+            },
+            user.id,
+          ),
+          openMistakes(
+            { store: deps.mistakes, chapters, now, today: deps.today },
+            user.id,
+          ),
+          recallDue({ store: deps.recall, chapters }, user.id, now()),
+          deps.practice.finished(user.id),
+          deps.recall.settings(user.id),
+        ]);
+      const { timeZone, learner } = settings;
+      // One mixed exercise a day, so it leaves the list once one is finished today
+      const mixedToday = finished.some(
+        ({ mixed, finishedAt }) =>
+          mixed &&
+          recallDate(finishedAt, timeZone, learner.dayStartsAt) === today,
+      );
+      const { items, next } = rankToday({
+        checks,
+        mistakes,
+        due,
+        chapters,
+        mixed: mixedToday ? 0 : mixedPool(chapters, finished).length,
+      });
       return {
         today,
         top: items.slice(0, TODAY_SHOWN),

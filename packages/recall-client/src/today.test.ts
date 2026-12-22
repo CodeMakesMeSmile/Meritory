@@ -87,6 +87,16 @@ describe("todayReason", () => {
   });
 });
 
+describe("mixed practice", () => {
+  it("counts the patterns it mixes", () => {
+    const item: TodayItem = { kind: "mixed", patterns: 2 };
+    expect(todayReason(item, TODAY)).toBe(
+      "Mixes 2 patterns you've practised on their own",
+    );
+    expect(todayMeta(item)).toBeNull();
+  });
+});
+
 describe("todayMeta", () => {
   it("gives a check's kind and the mistake count", () => {
     expect(todayMeta(check)).toBe("Coding");

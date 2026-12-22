@@ -4,6 +4,7 @@ import {
   type ErrorResponse,
   FinishPracticeBody,
   LockPracticeBody,
+  MixedPracticeResponse,
   PRACTICE_ERRORS,
   PracticeListQuery,
   PracticeListResponse,
@@ -36,6 +37,7 @@ import {
   missedTitle,
   setByMiss,
 } from "./mistakes.ts";
+import { mixedPool, pickMixed } from "./mixed.ts";
 import type { CurrentSession } from "./session.ts";
 
 export interface PracticeDependencies {
@@ -93,6 +95,7 @@ function sessionJson(
     exerciseVersion: session.exerciseVersion,
     rubricVersion: session.rubricVersion,
     mode: session.mode,
+    mixed: session.mixed,
     startedAt: session.startedAt.toISOString(),
     endsAt: iso(session.endsAt),
     lockedAt: iso(session.lockedAt),
@@ -290,6 +293,21 @@ export async function transferChecks(
   return { checks } satisfies TransferChecksResponse;
 }
 
+/** The exercise mixed practice serves next, and how many patterns it mixes */
+export async function mixedPractice(
+  deps: Pick<PracticeDependencies, "store" | "chapters">,
+  userId: string,
+): Promise<MixedPracticeResponse> {
+  const [finished, open] = await Promise.all([
+    deps.store.finished(userId),
+    deps.store.openMixed(userId),
+  ]);
+  return {
+    pick: pickMixed(deps.chapters, finished, open),
+    patterns: mixedPool(deps.chapters, finished).length,
+  };
+}
+
 /** The check a finish today would set */
 async function nextCheckFor(
   deps: PracticeDependencies,
@@ -339,7 +357,7 @@ export async function registerPracticeRoutes(
     },
     async (request, reply) => {
       const { user } = request.current as CurrentSession;
-      const { id, trackId, chapterId, exerciseId, mode, minutes } =
+      const { id, trackId, chapterId, exerciseId, mode, minutes, mixed } =
         request.body;
       const exercise = findExercise(deps.chapters, request.body);
       if (!exercise) {
@@ -359,6 +377,30 @@ export async function registerPracticeRoutes(
             ? "A rehearsal needs a design exercise and its minutes."
             : "Only a rehearsal has minutes.",
         });
+      }
+      if (mixed) {
+        if (timed) {
+          return refuse(reply, 400, {
+            code: "validation_failed",
+            message: "Mixed practice is untimed.",
+          });
+        }
+        const pool = mixedPool(
+          deps.chapters,
+          await deps.store.finished(user.id),
+        );
+        if (
+          !pool.some(
+            ({ chapter }) =>
+              chapter.trackId === trackId && chapter.chapterId === chapterId,
+          )
+        ) {
+          return refuse(reply, 409, {
+            code: PRACTICE_ERRORS.notMixed,
+            message:
+              "Mixed practice doesn't serve that exercise yet. Open mixed practice again for one it does.",
+          });
+        }
       }
       const now = deps.now();
       const today = await deps.today(user.id);
@@ -384,6 +426,7 @@ export async function registerPracticeRoutes(
           rubricId: exercise.rubric.id,
           rubricVersion: exercise.rubric.version,
           mode,
+          mixed: mixed ?? false,
           startedAt: now,
           endsAt: timed
             ? new Date(now.getTime() + (minutes ?? 0) * 60_000)
@@ -533,6 +576,23 @@ export async function registerPracticeRoutes(
         default:
           return refuse(reply, 404, NOT_FOUND);
       }
+    },
+  );
+
+  scope.get(
+    "/practice/mixed",
+    {
+      schema: {
+        summary:
+          "The exercise mixed practice serves next, without starting a session",
+        tags: ["practice"],
+        response: { 200: MixedPracticeResponse },
+      },
+      config: perMinute(PRACTICE_LIMITS.reads, "practice-reads"),
+    },
+    async (request) => {
+      const { user } = request.current as CurrentSession;
+      return mixedPractice(deps, user.id);
     },
   );
 
