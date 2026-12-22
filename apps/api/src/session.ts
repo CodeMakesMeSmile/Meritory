@@ -26,6 +26,7 @@ import { registerPracticeRoutes } from "./practice.ts";
 import { registerProgressRoutes } from "./progress.ts";
 import { registerRecallRoutes } from "./recall.ts";
 import { registerSkillsRoutes } from "./skills.ts";
+import { registerTodayRoutes } from "./today.ts";
 
 export interface CurrentSession {
   user: SignedInUser;
@@ -211,6 +212,17 @@ export async function registerSignedInRoutes(
         recall: deps.recall,
         chapters: deps.content.chapters,
         now,
+      }),
+    );
+
+    await scope.register((todayScope) =>
+      registerTodayRoutes(todayScope, {
+        recall: deps.recall,
+        practice: deps.practice,
+        mistakes: deps.mistakes,
+        chapters: deps.content.chapters,
+        now,
+        today,
       }),
     );
 

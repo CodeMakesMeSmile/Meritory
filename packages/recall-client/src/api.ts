@@ -11,6 +11,7 @@ import type {
   SettingsResponse,
   StartChapterResponse,
   TimeZonesResponse,
+  TodayResponse,
   UndoReviewResponse,
 } from "@meritory/contracts";
 
@@ -139,6 +140,10 @@ export function createRecallApi(options: RecallApiOptions = {}) {
 
     loadDue() {
       return call<RecallDueResponse>("/recall/due");
+    },
+
+    loadToday() {
+      return call<TodayResponse>("/today");
     },
 
     startChapter(trackId: string, chapterId: string) {

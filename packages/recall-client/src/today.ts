@@ -1,0 +1,68 @@
+import type { TodayItem } from "@meritory/contracts";
+import { plural } from "./home.ts";
+import { dayName } from "./interview.ts";
+
+/** Titles a mistakes reason names before it counts the rest */
+const NAMED = 3;
+
+/** "A", "A and B", or "A, B, and C" */
+function listed(names: readonly string[]): string {
+  if (names.length < 3) return names.join(" and ");
+  return `${names.slice(0, -1).join(", ")}, and ${names.at(-1)}`;
+}
+
+const dayNumber = (date: string) =>
+  Math.round(Date.parse(`${date}T00:00:00Z`) / 86_400_000);
+
+/** "yesterday", "on Tuesday" within the last week, or "on December 1" */
+function missedDay(day: string, today: string): string {
+  const daysAgo = dayNumber(today) - dayNumber(day);
+  if (daysAgo === 1) return "yesterday";
+  if (daysAgo > 1 && daysAgo < 7) {
+    const weekday = new Intl.DateTimeFormat("en-US", {
+      weekday: "long",
+      timeZone: "UTC",
+    }).format(new Date(`${day}T00:00:00Z`));
+    return `on ${weekday}`;
+  }
+  return `on ${dayName(day)}`;
+}
+
+/** The one plain reason an item is on Today's list */
+export function todayReason(item: TodayItem, today: string): string {
+  switch (item.kind) {
+    case "check":
+      return `Checks that ${item.forTitle} carries over to a new problem`;
+    case "mistakes": {
+      const more = item.titles.length - NAMED;
+      const names = listed(
+        more > 0
+          ? [...item.titles.slice(0, NAMED), `${more} more`]
+          : item.titles,
+      );
+      const day = missedDay(item.missedOn, today);
+      const when = item.severalDays ? day.replace(/^on /, "since ") : day;
+      return `Missed ${when}: ${names}`;
+    }
+    case "recall": {
+      if (item.due === 0) return plural(item.offered, "new card");
+      const due = `${plural(item.due, "card")} due today`;
+      return item.offered > 0 ? `${due} and ${item.offered} new` : due;
+    }
+  }
+}
+
+/** The short note beside an item's title, such as "Coding" or "2 mistakes" */
+export function todayMeta(item: TodayItem): string | null {
+  switch (item.kind) {
+    case "check":
+      return item.exerciseKind === "coding" ? "Coding" : "Design";
+    case "mistakes":
+      return plural(item.titles.length, "mistake");
+    case "recall":
+      return null;
+  }
+}
+
+/** The line over the items after the top 3, such as "3 more today" */
+export const moreToday = (count: number) => `${count} more today`;

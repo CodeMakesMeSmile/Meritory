@@ -199,14 +199,79 @@ function refuse(reply: FastifyReply, status: number, body: ErrorResponse) {
   return reply.code(status).send(body);
 }
 
+/** Open mistakes that can still be worked, with the step each one is on */
+export async function openMistakes(
+  { store, chapters, now, today }: MistakeDependencies,
+  userId: string,
+): Promise<MistakesResponse> {
+  const [day, open, solved] = await Promise.all([
+    today(userId),
+    store.open(userId),
+    store.solved(userId),
+  ]);
+  const at = now();
+  const checks = checksDue(chapters, open, solved, day);
+  return {
+    // One that lost its exercises or card to a content change can't be worked, so it's left out
+    mistakes: open.flatMap((mistake) => {
+      const { trackId, chapterId, exerciseId, cardId } = mistake;
+      const named = (exercise: ServedExercise) => ({
+        trackId,
+        chapterId,
+        exerciseId: exercise.id,
+        title: exercise.title,
+      });
+      const title = missedTitle(chapters, mistake);
+      if (title === undefined || isUncheckable(chapters, mistake, solved)) {
+        return [];
+      }
+      const exerciseOf = (id: string | null) =>
+        id
+          ? findExercise(chapters, { trackId, chapterId, exerciseId: id })
+          : undefined;
+      const written =
+        exerciseOf(mistake.lineExerciseId) ?? exerciseOf(exerciseId);
+      // A card's recalls are its answers in Recall until a missed check gives it a line
+      const inRecall = mistake.lineExerciseId === null;
+      if (!inRecall && !written) return [];
+      const cardDue =
+        !inRecall ||
+        mistake.step === "check" ||
+        (mistake.cardDueAt !== null && mistake.cardDueAt <= at);
+      const check = checks.find((due) => due.mistake.id === mistake.id);
+      return [
+        {
+          id: mistake.id,
+          trackId,
+          chapterId,
+          exerciseId,
+          cardId,
+          title,
+          missedOn: mistake.missedOn,
+          cause: mistake.cause,
+          line: mistake.line,
+          lineFor: written && !inRecall ? named(written) : null,
+          recall1On: mistake.recall1On,
+          recall2On: mistake.recall2On,
+          step: mistake.step,
+          dueOn: mistake.dueOn,
+          due: mistake.dueOn <= day && cardDue,
+          check: check ? named(check.exercise) : null,
+        },
+      ];
+    }),
+  } satisfies MistakesResponse;
+}
+
 const perMinute = (max: number, groupId: string) => ({
   rateLimit: { max, timeWindow: "1 minute", groupId },
 });
 
 export async function registerMistakeRoutes(
   scope: FastifyInstance,
-  { store, chapters, now, today }: MistakeDependencies,
+  deps: MistakeDependencies,
 ) {
+  const { store, chapters, now, today } = deps;
   await scope.register(rateLimit, {
     global: false,
     // After the session check, so each user has their own count
@@ -230,63 +295,7 @@ export async function registerMistakeRoutes(
     },
     async (request) => {
       const { user } = request.current as CurrentSession;
-      const [day, open, solved] = await Promise.all([
-        today(user.id),
-        store.open(user.id),
-        store.solved(user.id),
-      ]);
-      const at = now();
-      const checks = checksDue(chapters, open, solved, day);
-      return {
-        // One that lost its exercises or card to a content change can't be worked, so it's left out
-        mistakes: open.flatMap((mistake) => {
-          const { trackId, chapterId, exerciseId, cardId } = mistake;
-          const named = (exercise: ServedExercise) => ({
-            trackId,
-            chapterId,
-            exerciseId: exercise.id,
-            title: exercise.title,
-          });
-          const title = missedTitle(chapters, mistake);
-          if (title === undefined || isUncheckable(chapters, mistake, solved)) {
-            return [];
-          }
-          const exerciseOf = (id: string | null) =>
-            id
-              ? findExercise(chapters, { trackId, chapterId, exerciseId: id })
-              : undefined;
-          const written =
-            exerciseOf(mistake.lineExerciseId) ?? exerciseOf(exerciseId);
-          // A card's recalls are its answers in Recall until a missed check gives it a line
-          const inRecall = mistake.lineExerciseId === null;
-          if (!inRecall && !written) return [];
-          const cardDue =
-            !inRecall ||
-            mistake.step === "check" ||
-            (mistake.cardDueAt !== null && mistake.cardDueAt <= at);
-          const check = checks.find((due) => due.mistake.id === mistake.id);
-          return [
-            {
-              id: mistake.id,
-              trackId,
-              chapterId,
-              exerciseId,
-              cardId,
-              title,
-              missedOn: mistake.missedOn,
-              cause: mistake.cause,
-              line: mistake.line,
-              lineFor: written && !inRecall ? named(written) : null,
-              recall1On: mistake.recall1On,
-              recall2On: mistake.recall2On,
-              step: mistake.step,
-              dueOn: mistake.dueOn,
-              due: mistake.dueOn <= day && cardDue,
-              check: check ? named(check.exercise) : null,
-            },
-          ];
-        }),
-      } satisfies MistakesResponse;
+      return openMistakes(deps, user.id);
     },
   );
 

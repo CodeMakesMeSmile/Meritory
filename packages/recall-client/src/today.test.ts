@@ -1,0 +1,103 @@
+import type { TodayItem } from "@meritory/contracts";
+import { describe, expect, it } from "vitest";
+import { moreToday, todayMeta, todayReason } from "./today.ts";
+
+// A Thursday
+const TODAY = "2026-12-17";
+
+const check: TodayItem = {
+  kind: "check",
+  id: "c1",
+  trackId: "sample",
+  chapterId: "splitting-amounts",
+  exerciseId: "enough-tiles",
+  title: "Enough tiles",
+  exerciseKind: "coding",
+  forTitle: "Same letters",
+  dueOn: TODAY,
+};
+
+const mistakes = (
+  titles: string[],
+  missedOn: string,
+  severalDays = false,
+): TodayItem => ({
+  kind: "mistakes",
+  titles,
+  missedOn,
+  severalDays,
+  dueOn: TODAY,
+});
+
+const recall = (due: number, offered: number): TodayItem => ({
+  kind: "recall",
+  trackId: "sample",
+  chapterId: "splitting-amounts",
+  due,
+  offered,
+});
+
+describe("todayReason", () => {
+  it("says what a transfer check is for", () => {
+    expect(todayReason(check, TODAY)).toBe(
+      "Checks that Same letters carries over to a new problem",
+    );
+  });
+
+  it("names a weekday for mistakes missed this week", () => {
+    expect(
+      todayReason(
+        mistakes(["Round the change", "Count the coins"], "2026-12-15"),
+        TODAY,
+      ),
+    ).toBe("Missed on Tuesday: Round the change and Count the coins");
+  });
+
+  it("says yesterday, and a date once it's a week or more", () => {
+    expect(todayReason(mistakes(["Share the bill"], "2026-12-16"), TODAY)).toBe(
+      "Missed yesterday: Share the bill",
+    );
+    expect(todayReason(mistakes(["Share the bill"], "2026-12-10"), TODAY)).toBe(
+      "Missed on December 10: Share the bill",
+    );
+  });
+
+  it("names 3 mistakes and counts the rest", () => {
+    expect(
+      todayReason(
+        mistakes(["Ant", "Bee", "Cat", "Dog", "Eel"], "2026-12-15"),
+        TODAY,
+      ),
+    ).toBe("Missed on Tuesday: Ant, Bee, Cat, and 2 more");
+  });
+
+  it("says since when they were missed on more than one day", () => {
+    expect(todayReason(mistakes(["A", "B"], "2026-12-14", true), TODAY)).toBe(
+      "Missed since Monday: A and B",
+    );
+  });
+
+  it("counts due and new cards", () => {
+    expect(todayReason(recall(4, 0), TODAY)).toBe("4 cards due today");
+    expect(todayReason(recall(3, 7), TODAY)).toBe(
+      "3 cards due today and 7 new",
+    );
+    expect(todayReason(recall(1, 0), TODAY)).toBe("1 card due today");
+    expect(todayReason(recall(0, 7), TODAY)).toBe("7 new cards");
+  });
+});
+
+describe("todayMeta", () => {
+  it("gives a check's kind and the mistake count", () => {
+    expect(todayMeta(check)).toBe("Coding");
+    expect(todayMeta({ ...check, exerciseKind: "design" })).toBe("Design");
+    expect(todayMeta(mistakes(["A", "B"], "2026-12-15"))).toBe("2 mistakes");
+    expect(todayMeta(recall(4, 0))).toBeNull();
+  });
+});
+
+describe("moreToday", () => {
+  it("counts the items under the top 3", () => {
+    expect(moreToday(3)).toBe("3 more today");
+  });
+});
