@@ -264,6 +264,32 @@ async function checksDue(
   return [...others, ...checks].sort((a, b) => a.dueOn.localeCompare(b.dueOn));
 }
 
+/** Transfer checks due on or before the learner's day, whose exercises are still in the content */
+export async function transferChecks(
+  deps: PracticeDependencies,
+  userId: string,
+): Promise<TransferChecksResponse> {
+  const due = await checksDue(deps, userId, await deps.today(userId));
+  // A check whose exercise left the content can't be done, so it's left out
+  const checks = due.flatMap((check) => {
+    const exercise = findExercise(deps.chapters, check);
+    if (!exercise || check.forTitle === undefined) return [];
+    return [
+      {
+        id: check.id,
+        trackId: check.trackId,
+        chapterId: check.chapterId,
+        exerciseId: check.exerciseId,
+        title: exercise.title,
+        kind: exercise.kind,
+        forTitle: check.forTitle,
+        dueOn: check.dueOn,
+      },
+    ];
+  });
+  return { checks } satisfies TransferChecksResponse;
+}
+
 /** The check a finish today would set */
 async function nextCheckFor(
   deps: PracticeDependencies,
@@ -522,25 +548,7 @@ export async function registerPracticeRoutes(
     },
     async (request) => {
       const { user } = request.current as CurrentSession;
-      const due = await checksDue(deps, user.id, await deps.today(user.id));
-      // A check whose exercise left the content can't be done, so it's left out
-      const checks = due.flatMap((check) => {
-        const exercise = findExercise(deps.chapters, check);
-        if (!exercise || check.forTitle === undefined) return [];
-        return [
-          {
-            id: check.id,
-            trackId: check.trackId,
-            chapterId: check.chapterId,
-            exerciseId: check.exerciseId,
-            title: exercise.title,
-            kind: exercise.kind,
-            forTitle: check.forTitle,
-            dueOn: check.dueOn,
-          },
-        ];
-      });
-      return { checks } satisfies TransferChecksResponse;
+      return transferChecks(deps, user.id);
     },
   );
 

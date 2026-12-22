@@ -50,6 +50,89 @@ export interface RecallDependencies {
   now: () => Date;
 }
 
+/** Due and new cards for each started chapter, counted from the queue a sitting would serve */
+export async function recallDue(
+  deps: Pick<RecallDependencies, "store" | "chapters">,
+  userId: string,
+  now: Date,
+): Promise<RecallDueResponse> {
+  const { day, cards, queue } = await servedCards(
+    deps.store,
+    deps.chapters,
+    userId,
+    now,
+  );
+  const { timeZone, learner } = day.stored;
+  const tomorrow = nextRecallDayStart(day.start, timeZone, learner.dayStartsAt);
+  const dayAfter = nextRecallDayStart(tomorrow, timeZone, learner.dayStartsAt);
+  // The same cards a sitting would serve, so the allowances go to them
+  const served = new Set(queue.map(({ stored }) => stored));
+  const counts = new Map<
+    string,
+    {
+      trackId: string;
+      chapterId: string;
+      due: number;
+      new: number;
+      offered: number;
+      learned: number;
+      total: number;
+    }
+  >();
+  for (const chapter of deps.chapters) {
+    counts.set(chapterKey(chapter.trackId, chapter.chapterId), {
+      trackId: chapter.trackId,
+      chapterId: chapter.chapterId,
+      due: 0,
+      new: 0,
+      offered: 0,
+      learned: 0,
+      total: chapter.cards.length,
+    });
+  }
+  const started = new Set<string>();
+  let dueTomorrow = 0;
+  let overdue = 0;
+  let waiting = 0;
+  for (const stored of cards) {
+    const { trackId, chapterId, card } = stored;
+    const key = chapterKey(trackId, chapterId);
+    const count = counts.get(key);
+    if (!count) continue;
+    started.add(key);
+    if (isLearned(card)) count.learned += 1;
+    const due = card.dueAt.getTime();
+    if (card.scheduleStatus === "new") {
+      count.new += 1;
+      if (served.has(stored)) count.offered += 1;
+    } else if (due <= now.getTime()) {
+      if (served.has(stored)) count.due += 1;
+      else waiting += 1;
+      if (due < day.start.getTime()) overdue += 1;
+    }
+    if (
+      card.scheduleStatus !== "new" &&
+      due >= tomorrow.getTime() &&
+      due < dayAfter.getTime()
+    ) {
+      dueTomorrow += 1;
+    }
+  }
+  return {
+    newLeftToday: day.limits.newLeft,
+    newCardsPerDay: learner.newCardsPerDay,
+    waiting,
+    reviewsPerDay: learner.reviewsPerDay,
+    reviewsLeftToday: day.limits.reviewsLeft ?? null,
+    dueTomorrow,
+    overdue,
+    dayEndsAt: tomorrow.toISOString(),
+    chapters: [...counts]
+      .filter(([key]) => started.has(key))
+      .map(([, count]) => count),
+  };
+}
+
 function refuse(reply: FastifyReply, status: number, body: ErrorResponse) {
   return reply.code(status).send(body);
 }
@@ -131,85 +214,7 @@ export async function registerRecallRoutes(
     },
     async (request) => {
       const { user } = request.current as CurrentSession;
-      const now = deps.now();
-      const { day, cards, queue } = await servedToday(user.id, now);
-      const { timeZone, learner } = day.stored;
-      const tomorrow = nextRecallDayStart(
-        day.start,
-        timeZone,
-        learner.dayStartsAt,
-      );
-      const dayAfter = nextRecallDayStart(
-        tomorrow,
-        timeZone,
-        learner.dayStartsAt,
-      );
-      // The same cards a sitting would serve, so the allowances go to them
-      const served = new Set(queue.map(({ stored }) => stored));
-      const counts = new Map<
-        string,
-        {
-          trackId: string;
-          chapterId: string;
-          due: number;
-          new: number;
-          offered: number;
-          learned: number;
-          total: number;
-        }
-      >();
-      for (const chapter of deps.chapters) {
-        counts.set(chapterKey(chapter.trackId, chapter.chapterId), {
-          trackId: chapter.trackId,
-          chapterId: chapter.chapterId,
-          due: 0,
-          new: 0,
-          offered: 0,
-          learned: 0,
-          total: chapter.cards.length,
-        });
-      }
-      const started = new Set<string>();
-      let dueTomorrow = 0;
-      let overdue = 0;
-      let waiting = 0;
-      for (const stored of cards) {
-        const { trackId, chapterId, card } = stored;
-        const key = chapterKey(trackId, chapterId);
-        const count = counts.get(key);
-        if (!count) continue;
-        started.add(key);
-        if (isLearned(card)) count.learned += 1;
-        const due = card.dueAt.getTime();
-        if (card.scheduleStatus === "new") {
-          count.new += 1;
-          if (served.has(stored)) count.offered += 1;
-        } else if (due <= now.getTime()) {
-          if (served.has(stored)) count.due += 1;
-          else waiting += 1;
-          if (due < day.start.getTime()) overdue += 1;
-        }
-        if (
-          card.scheduleStatus !== "new" &&
-          due >= tomorrow.getTime() &&
-          due < dayAfter.getTime()
-        ) {
-          dueTomorrow += 1;
-        }
-      }
-      return {
-        newLeftToday: day.limits.newLeft,
-        newCardsPerDay: learner.newCardsPerDay,
-        waiting,
-        reviewsPerDay: learner.reviewsPerDay,
-        reviewsLeftToday: day.limits.reviewsLeft ?? null,
-        dueTomorrow,
-        overdue,
-        dayEndsAt: tomorrow.toISOString(),
-        chapters: [...counts]
-          .filter(([key]) => started.has(key))
-          .map(([, count]) => count),
-      };
+      return recallDue(deps, user.id, deps.now());
     },
   );
 
