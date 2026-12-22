@@ -114,6 +114,45 @@ describe.skipIf(!url)("practice store against Postgres", () => {
     expect(again.session.id).toBe(first.session.id);
   });
 
+  it("keeps a mixed practice session apart from the chapter page's", async () => {
+    const userId = await users.create();
+    const other = await users.create();
+    const plain = await store.start(coding(userId));
+    const mixed = await store.start(coding(userId, { mixed: true }));
+    const again = await store.start(coding(userId, { mixed: true }));
+    if (
+      plain.kind === "id_reused" ||
+      mixed.kind === "id_reused" ||
+      again.kind === "id_reused"
+    )
+      throw new Error("A start was refused");
+    expect(mixed.kind).toBe("started");
+    expect(mixed.session.id).not.toBe(plain.session.id);
+    expect([plain.session.mixed, mixed.session.mixed]).toEqual([false, true]);
+    expect(again.kind).toBe("resumed");
+    expect(again.session.id).toBe(mixed.session.id);
+    await store.start(coding(other, { mixed: true }));
+
+    expect((await store.openMixed(userId)).map(({ id }) => id)).toEqual([
+      mixed.session.id,
+    ]);
+    await store.finish(userId, mixed.session.id, finish, later(MINUTE));
+    expect(await store.openMixed(userId)).toEqual([]);
+    expect((await store.finished(userId)).map(({ mixed }) => mixed)).toEqual([
+      true,
+    ]);
+  });
+
+  it("refuses a mixed rehearsal in the database", async () => {
+    const userId = await users.create();
+    await expect(
+      db.insert(practiceSessions).values({
+        ...rehearsal(userId),
+        mixed: true,
+      }),
+    ).rejects.toThrow();
+  });
+
   it("makes one session when the same start is retried", async () => {
     const userId = await users.create();
     const input = coding(userId);
@@ -646,6 +685,7 @@ describe.skipIf(!url)("practice store against Postgres", () => {
         exerciseId: "council-seats",
         kind: "coding",
         mode: "practice",
+        mixed: false,
         rubricId: "coding-practice",
         finishedAt: later(6 * MINUTE),
         passed: false,
@@ -659,6 +699,7 @@ describe.skipIf(!url)("practice store against Postgres", () => {
         exerciseId: "share-the-bill",
         kind: "coding",
         mode: "practice",
+        mixed: false,
         rubricId: "coding-practice",
         finishedAt: later(3 * MINUTE),
         passed: true,

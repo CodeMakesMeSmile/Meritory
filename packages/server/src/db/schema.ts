@@ -305,6 +305,8 @@ export const practiceSessions = pgTable(
     rubricId: text("rubric_id").notNull(),
     rubricVersion: integer("rubric_version").notNull(),
     mode: text("mode").notNull(),
+    // Served by mixed practice, which hides the chapter until the Debrief
+    mixed: boolean("mixed").notNull().default(false),
     startedAt: timestamp("started_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -340,14 +342,24 @@ export const practiceSessions = pgTable(
       table.exerciseId,
       table.startedAt,
     ),
-    // One open session for each exercise and mode, which the page resumes
+    // One open session for each exercise, mode, and page, which the page resumes
     uniqueIndex("practice_sessions_open_idx")
-      .on(table.userId, table.trackId, table.exerciseId, table.mode)
+      .on(
+        table.userId,
+        table.trackId,
+        table.exerciseId,
+        table.mode,
+        table.mixed,
+      )
       .where(sql`${table.finishedAt} is null`),
     check("practice_sessions_kind", sql`${table.kind} in ('coding', 'design')`),
     check(
       "practice_sessions_mode",
       sql`${table.mode} in ('practice', 'rehearsal')`,
+    ),
+    check(
+      "practice_sessions_mixed",
+      sql`not ${table.mixed} or ${table.mode} = 'practice'`,
     ),
     check(
       "practice_sessions_deadline",

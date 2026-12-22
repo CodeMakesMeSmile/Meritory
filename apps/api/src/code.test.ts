@@ -53,6 +53,7 @@ const OPEN: StoredPracticeSession = {
   rubricId: "coding-practice",
   rubricVersion: 1,
   mode: "practice",
+  mixed: false,
   startedAt: new Date(),
   endsAt: null,
   lockedAt: null,
