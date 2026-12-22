@@ -97,6 +97,23 @@ describe("mixed practice", () => {
   });
 });
 
+describe("priority work", () => {
+  it("says the skill isn't shown yet, with its exercise's kind", () => {
+    const item: TodayItem = {
+      kind: "priority",
+      trackId: "sample",
+      chapterId: "splitting-amounts",
+      skillId: "shares",
+      exerciseId: "share-the-bill",
+      exerciseKind: "coding",
+    };
+    expect(todayReason(item, TODAY)).toBe(
+      "A skill you've studied but not shown yet",
+    );
+    expect(todayMeta(item)).toBe("Coding");
+  });
+});
+
 describe("todayMeta", () => {
   it("gives a check's kind and the mistake count", () => {
     expect(todayMeta(check)).toBe("Coding");

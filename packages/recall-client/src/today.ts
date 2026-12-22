@@ -51,6 +51,8 @@ export function todayReason(item: TodayItem, today: string): string {
     }
     case "mixed":
       return `Mixes ${plural(item.patterns, "pattern")} you've practised on their own`;
+    case "priority":
+      return "A skill you've studied but not shown yet";
   }
 }
 
@@ -58,6 +60,7 @@ export function todayReason(item: TodayItem, today: string): string {
 export function todayMeta(item: TodayItem): string | null {
   switch (item.kind) {
     case "check":
+    case "priority":
       return item.exerciseKind === "coding" ? "Coding" : "Design";
     case "mistakes":
       return plural(item.titles.length, "mistake");

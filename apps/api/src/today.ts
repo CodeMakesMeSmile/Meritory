@@ -18,8 +18,10 @@ import type { ChapterKey, ServedChapter } from "./content.ts";
 import { openMistakes } from "./mistakes.ts";
 import { mixedPool } from "./mixed.ts";
 import { transferChecks } from "./practice.ts";
+import { type PriorityPick, pickPriority } from "./priority.ts";
 import { recallDue } from "./recall.ts";
 import type { CurrentSession } from "./session.ts";
+import type { SkillLevels } from "./skills.ts";
 
 export interface TodayDependencies {
   recall: RecallStore;
@@ -30,6 +32,8 @@ export interface TodayDependencies {
   now: () => Date;
   /** The learner's own calendar day, as YYYY-MM-DD */
   today: (userId: string) => Promise<string>;
+  /** The skill map's levels, so Today and the skill map agree */
+  skillLevels: SkillLevels;
 }
 
 /** Requests each user may make in a minute */
@@ -61,8 +65,7 @@ const tieOrder = (item: TodayItem) =>
 
 /**
  * Today's work, ranked: checks and mistakes by the oldest due, then each
- * chapter's recall in content order, then mixed practice. Priority work
- * joins with MER-280.
+ * chapter's recall in content order, then mixed practice, then priority work.
  */
 export function rankToday({
   checks,
@@ -70,6 +73,7 @@ export function rankToday({
   due,
   chapters,
   mixed = 0,
+  priority = null,
 }: {
   checks: TransferChecksResponse["checks"];
   mistakes: readonly Mistake[];
@@ -77,6 +81,8 @@ export function rankToday({
   chapters: readonly ChapterKey[];
   /** Patterns mixed practice serves today, or 0 once it's done for the day */
   mixed?: number;
+  /** The weakest skill studied but not shown, or null once worked on today */
+  priority?: PriorityPick | null;
 }): { items: TodayItem[]; next: ChapterKey | null } {
   const owed = [
     ...checks.map(
@@ -110,6 +116,7 @@ export function rankToday({
       ...owed,
       ...recall,
       ...(mixed > 0 ? [{ kind: "mixed" as const, patterns: mixed }] : []),
+      ...(priority ? [{ kind: "priority" as const, ...priority }] : []),
     ],
     next: next ? { trackId: next.trackId, chapterId: next.chapterId } : null,
   };
@@ -170,11 +177,18 @@ export async function registerTodayRoutes(
           deps.recall.settings(user.id),
         ]);
       const { timeZone, learner } = settings;
+      const dayOf = (time: Date) =>
+        recallDate(time, timeZone, learner.dayStartsAt);
+      const tracks = [...new Set(chapters.map(({ trackId }) => trackId))];
+      const levels = await Promise.all(
+        tracks.map(async (trackId) => ({
+          trackId,
+          skills: (await deps.skillLevels(user.id, trackId)).skills,
+        })),
+      );
       // One mixed exercise a day, so it leaves the list once one is finished today
       const mixedToday = finished.some(
-        ({ mixed, finishedAt }) =>
-          mixed &&
-          recallDate(finishedAt, timeZone, learner.dayStartsAt) === today,
+        ({ mixed, finishedAt }) => mixed && dayOf(finishedAt) === today,
       );
       const { items, next } = rankToday({
         checks,
@@ -182,6 +196,7 @@ export async function registerTodayRoutes(
         due,
         chapters,
         mixed: mixedToday ? 0 : mixedPool(chapters, finished).length,
+        priority: pickPriority({ chapters, levels, finished, today, dayOf }),
       });
       return {
         today,

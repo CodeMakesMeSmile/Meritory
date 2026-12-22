@@ -184,6 +184,26 @@ describe("rankToday", () => {
     expect(kinds(ranked(0))).toEqual(["recall"]);
   });
 
+  it("puts priority work last", () => {
+    const priority = {
+      trackId: "dsa",
+      chapterId: "arrays",
+      skillId: "counting",
+      exerciseId: "pairs",
+      exerciseKind: "coding" as const,
+    };
+    const { items } = rankToday({
+      checks: [],
+      mistakes: [],
+      due: due([{ chapterId: "arrays", due: 2, offered: 0 }]),
+      chapters: CHAPTERS,
+      mixed: 2,
+      priority,
+    });
+    expect(kinds(items)).toEqual(["recall", "mixed", "priority"]);
+    expect(items.at(-1)).toEqual({ kind: "priority", ...priority });
+  });
+
   it("leaves out chapters with nothing to do today", () => {
     const { items } = rankToday({
       checks: [],
@@ -304,6 +324,10 @@ const READS = new Set([
   "reviewsSince",
   "dueChecks",
   "finished",
+  "finishedIn",
+  "finishedStamp",
+  "answers",
+  "answersStamp",
   "open",
   "solved",
 ]);
@@ -431,11 +455,25 @@ describe.skipIf(!url)("the Today route against Postgres", () => {
       due: recallDue,
       chapters: content.chapters,
     });
-    expect([...today.top, ...today.more]).toEqual(items);
+    const ranked = [...today.top, ...today.more];
+    expect(ranked.slice(0, -1)).toEqual(items);
     expect(today.top.length).toBeLessThanOrEqual(3);
     expect(today.next).toEqual(next);
     // The missed exercise's recall comes before the chapter's cards
-    expect(kinds(items)).toEqual(["mistakes", "recall"]);
+    expect(kinds(ranked)).toEqual(["mistakes", "recall", "priority"]);
+
+    // Priority work is a skill the skill map shows as studied and not shown
+    const priority = ranked.at(-1);
+    const { skills } = (
+      await send(0, "GET", `/v1/tracks/${CHAPTER.trackId}/skills`)
+    ).json();
+    const level = skills.find(
+      (skill: { chapterId: string; skillId: string }) =>
+        skill.chapterId === priority.chapterId &&
+        skill.skillId === priority.skillId,
+    );
+    expect(level.level).toBe("learning");
+    expect(level.passes).toEqual([]);
     expect(today.next).not.toEqual(CHAPTER);
   });
 

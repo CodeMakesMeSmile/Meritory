@@ -55,11 +55,25 @@ const MixedItem = Type.Object(
   { additionalProperties: false },
 );
 
+/** The weakest skill studied but not shown yet, and the exercise to show it with */
+const PriorityItem = Type.Object(
+  {
+    kind: Type.Literal("priority"),
+    trackId: Type.String(),
+    chapterId: Type.String(),
+    skillId: Type.String(),
+    exerciseId: Type.String(),
+    exerciseKind: Type.Union([Type.Literal("coding"), Type.Literal("design")]),
+  },
+  { additionalProperties: false },
+);
+
 export const TodayItem = Type.Union([
   CheckItem,
   MistakesItem,
   RecallItem,
   MixedItem,
+  PriorityItem,
 ]);
 export type TodayItem = Static<typeof TodayItem>;
 
