@@ -45,7 +45,22 @@ const RecallItem = Type.Object(
   { additionalProperties: false },
 );
 
-export const TodayItem = Type.Union([CheckItem, MistakesItem, RecallItem]);
+/** Mixed practice, once a day while it has patterns to mix */
+const MixedItem = Type.Object(
+  {
+    kind: Type.Literal("mixed"),
+    /** Joined chapters with a joined look-alike */
+    patterns: Type.Integer({ minimum: 1 }),
+  },
+  { additionalProperties: false },
+);
+
+export const TodayItem = Type.Union([
+  CheckItem,
+  MistakesItem,
+  RecallItem,
+  MixedItem,
+]);
 export type TodayItem = Static<typeof TodayItem>;
 
 /** How many items Today shows before "N more today" */

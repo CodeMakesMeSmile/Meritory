@@ -133,6 +133,7 @@ const finished = (
   chapterId: "arrays",
   exerciseId,
   kind: "coding",
+  mixed: false,
   mode: "practice",
   rubricId: "coding-practice",
   finishedAt: at("2026-12-15T15:00:00Z"),

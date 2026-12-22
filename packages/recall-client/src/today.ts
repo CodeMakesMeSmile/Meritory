@@ -49,6 +49,8 @@ export function todayReason(item: TodayItem, today: string): string {
       const due = `${plural(item.due, "card")} due today`;
       return item.offered > 0 ? `${due} and ${item.offered} new` : due;
     }
+    case "mixed":
+      return `Mixes ${plural(item.patterns, "pattern")} you've practised on their own`;
   }
 }
 
@@ -60,6 +62,7 @@ export function todayMeta(item: TodayItem): string | null {
     case "mistakes":
       return plural(item.titles.length, "mistake");
     case "recall":
+    case "mixed":
       return null;
   }
 }

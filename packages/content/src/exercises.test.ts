@@ -61,6 +61,7 @@ type Exercise = {
   cases: unknown[];
   rubric?: string;
   requires?: string[];
+  whyThisPattern?: string;
 };
 
 const criterion = (id: string, scoredBy: string) => ({
@@ -114,6 +115,7 @@ async function writeExercise(exercise: Exercise, dir = exercisesDir) {
       kind: "coding",
       rubric: exercise.rubric ?? "coding-practice",
       requires: exercise.requires,
+      whyThisPattern: exercise.whyThisPattern,
     }),
   );
   await write(at("statement.md"), "# An exercise\n\nFind the pair.\n");
@@ -878,6 +880,23 @@ async function writeDesign(
   await write(at("statement.md"), "# Design a link shortener\n\nScale it.\n");
   await write(at("answer.md"), "# Model answer\n\nA sketch of one design.\n");
 }
+
+describe("why this pattern", () => {
+  it("loads the line when an exercise has one", async () => {
+    await writePair({ whyThisPattern: "Each price looks up its partner." });
+    await lockAll();
+    const { chapters, problems } = await loadTrackChapters(track);
+    expect(problems).toEqual([]);
+    const twoSum = chapters[0]?.exercises.find((e) => e.id === "two-sum");
+    expect(twoSum?.whyThisPattern).toBe("Each price looks up its partner.");
+  });
+
+  it("refuses a line over 200 characters", async () => {
+    await writePair({ whyThisPattern: "a".repeat(201) });
+    await lockAll();
+    expect((await problemLines()).join("\n")).toContain("whyThisPattern");
+  });
+});
 
 describe("rubric links", () => {
   it("loads each exercise's rubric and the track's rubrics", async () => {

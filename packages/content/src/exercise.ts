@@ -116,6 +116,8 @@ export const ExerciseFile = Type.Object(
     sibling: Id,
     /** A rubric in the exercise's track */
     rubric: Id,
+    /** Why its chapter's pattern fits and a look-alike's doesn't, shown after mixed practice */
+    whyThisPattern: Type.Optional(Text(200)),
     /** Rubric criteria that must reach the required level to pass */
     requires: Type.Optional(Type.Array(Id, { minItems: 1 })),
     /** Checked as a function or a class signature, by whether it names a class */

@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import {
   type ReactNode,
   useEffect,
@@ -34,7 +35,7 @@ import {
   writeDraft,
 } from "@/lib/practice";
 import { startPractice } from "@/lib/practice-api";
-import { Debrief, passRule } from "./debrief";
+import { Debrief, type MixedReveal, passRule } from "./debrief";
 import { ScoreCriteria } from "./score-criteria";
 
 type Stage = "writing" | "scoring" | "done";
@@ -50,6 +51,7 @@ export function DesignPractice({
   answer,
   chapter,
   intro,
+  mixed,
 }: {
   trackId: string;
   chapterId: string;
@@ -61,7 +63,13 @@ export function DesignPractice({
   chapter: ChapterLink;
   /** The statement and mode tabs, which the Debrief replaces */
   intro: ReactNode;
+  /** Set for mixed practice, which keeps its sessions and drafts apart */
+  mixed?: MixedReveal;
 }) {
+  const router = useRouter();
+  const local = mixed ? "mixed" : "practice";
+  // Kept apart from the chapter page's, so a draft there doesn't give the pattern away
+  const draftTrack = mixed ? `mixed.${trackId}` : trackId;
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
   // One try each visit, since the server hands back the open session anyway
   const sessionTried = useRef(false);
@@ -77,7 +85,7 @@ export function DesignPractice({
   const [answers, setAnswers] = useState<DebriefAnswers>(NO_ANSWERS);
   const [opening, setOpening] = useState(false);
   const [openProblem, setOpenProblem] = useState<string | null>(null);
-  const active = useActiveTime(trackId, exerciseId, "practice");
+  const active = useActiveTime(trackId, exerciseId, local);
   const answerId = useId();
   const hintId = useId();
   const criteria = selfCriteria(rubric);
@@ -85,19 +93,19 @@ export function DesignPractice({
   const modelAnswer = useMemo(() => <Markdown text={answer} />, [answer]);
 
   useEffect(() => {
-    const saved = readDraft(trackId, exerciseId, version);
+    const saved = readDraft(draftTrack, exerciseId, version);
     setDraft(saved);
     setStage(saved.scored ? "done" : "writing");
-    const open = readOpenDebrief(trackId, exerciseId, "practice");
+    const open = readOpenDebrief(trackId, exerciseId, local);
     if (open && saved.scored) {
       setSessionId(open.sessionId);
       setAnswers(open.answers);
       setDebriefing(true);
     } else if (open) {
-      writeOpenDebrief(trackId, exerciseId, "practice", null);
+      writeOpenDebrief(trackId, exerciseId, local, null);
     }
     setLoaded(true);
-  }, [trackId, exerciseId, version]);
+  }, [draftTrack, trackId, exerciseId, version, local]);
 
   // Time in use goes to the session as soon as there is one
   useEffect(() => {
@@ -107,16 +115,16 @@ export function DesignPractice({
   // Kept while it's open, so a reload or a failed save loses nothing
   useEffect(() => {
     if (!debriefing || !sessionId) return;
-    writeOpenDebrief(trackId, exerciseId, "practice", {
+    writeOpenDebrief(trackId, exerciseId, local, {
       sessionId,
       answers,
       scores: {},
     });
-  }, [debriefing, sessionId, answers, trackId, exerciseId]);
+  }, [debriefing, sessionId, answers, trackId, exerciseId, local]);
 
   useEffect(() => {
-    if (loaded) writeDraft(trackId, exerciseId, version, draft);
-  }, [loaded, trackId, exerciseId, version, draft]);
+    if (loaded) writeDraft(draftTrack, exerciseId, version, draft);
+  }, [loaded, draftTrack, exerciseId, version, draft]);
 
   const started = draft.answer.trim().length > 0;
   useEffect(() => {
@@ -128,10 +136,11 @@ export function DesignPractice({
       chapterId,
       exerciseId,
       mode: "practice",
+      ...(mixed ? { mixed: true } : {}),
     }).then((outcome) => {
       if (outcome.ok) setSessionId(outcome.value.id);
     });
-  }, [started, trackId, chapterId, exerciseId]);
+  }, [started, trackId, chapterId, exerciseId, mixed]);
 
   useEffect(() => {
     if (!running) return;
@@ -173,6 +182,7 @@ export function DesignPractice({
         chapterId,
         exerciseId,
         mode: "practice",
+        ...(mixed ? { mixed: true } : {}),
       });
       setOpening(false);
       if (!outcome.ok) {
@@ -206,11 +216,11 @@ export function DesignPractice({
         chapter={chapter}
         onBack={() => {
           setDebriefing(false);
-          writeOpenDebrief(trackId, exerciseId, "practice", null);
+          writeOpenDebrief(trackId, exerciseId, local, null);
         }}
         onEnded={(problem) => {
           // Finish and debrief starts a new session, with these answers kept
-          writeOpenDebrief(trackId, exerciseId, "practice", null);
+          writeOpenDebrief(trackId, exerciseId, local, null);
           setSessionId(null);
           setDebriefing(false);
           setOpenProblem(
@@ -218,14 +228,20 @@ export function DesignPractice({
           );
         }}
         onSaved={() => {
-          writeOpenDebrief(trackId, exerciseId, "practice", null);
+          writeOpenDebrief(trackId, exerciseId, local, null);
           active.reset();
           // The next answer starts a new session
           sessionTried.current = false;
           setDraft(EMPTY_DRAFT);
           setStage("writing");
         }}
+        mixed={mixed}
         onPracticeAgain={() => {
+          // Mixed practice serves its next pick instead
+          if (mixed) {
+            router.refresh();
+            return;
+          }
           setSessionId(null);
           setAnswers(NO_ANSWERS);
           setDebriefing(false);

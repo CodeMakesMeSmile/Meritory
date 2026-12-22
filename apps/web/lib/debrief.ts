@@ -146,7 +146,7 @@ export interface OpenDebrief {
   scores: Record<string, number>;
 }
 
-type DebriefMode = "practice" | "rehearsal";
+type DebriefMode = "practice" | "rehearsal" | "mixed";
 
 const FINISHED = "practice_finished";
 

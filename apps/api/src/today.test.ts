@@ -162,6 +162,28 @@ describe("rankToday", () => {
     ]);
   });
 
+  it("puts mixed practice after recall, and leaves it out at 0", () => {
+    const ranked = (mixed: number) =>
+      rankToday({
+        checks: [],
+        mistakes: [],
+        due: due([{ chapterId: "arrays", due: 2, offered: 0 }]),
+        chapters: CHAPTERS,
+        mixed,
+      }).items;
+    expect(ranked(3)).toEqual([
+      {
+        kind: "recall",
+        trackId: "dsa",
+        chapterId: "arrays",
+        due: 2,
+        offered: 0,
+      },
+      { kind: "mixed", patterns: 3 },
+    ]);
+    expect(kinds(ranked(0))).toEqual(["recall"]);
+  });
+
   it("leaves out chapters with nothing to do today", () => {
     const { items } = rankToday({
       checks: [],
@@ -281,6 +303,7 @@ const READS = new Set([
   "newSeenSince",
   "reviewsSince",
   "dueChecks",
+  "finished",
   "open",
   "solved",
 ]);

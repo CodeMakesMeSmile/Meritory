@@ -202,6 +202,7 @@ export function whatHappensNext(
   { checkFor, nextCheck, ifMissed }: DebriefTransfer,
   passed: boolean,
   cause: PracticeCause | null,
+  mixed = false,
 ): string | null {
   if (!passed && cause === null) return null;
   if (becomesMistake(!passed, cause)) {
@@ -216,7 +217,8 @@ export function whatHappensNext(
       : `This transfer check comes back on ${checkDay(ifMissed.checkAgainOn)}. It shows on Home that day.`;
   }
   if (!nextCheck || checkFor) return null;
-  return `Transfer check on ${checkDay(nextCheck.dueOn)}: ${nextCheck.title}, the sibling of this problem. It shows on Home that day.`;
+  const stays = mixed ? ", and this exercise stays in mixed practice" : "";
+  return `Transfer check on ${checkDay(nextCheck.dueOn)}: ${nextCheck.title}, the sibling of this problem. It shows on Home that day${stays}.`;
 }
 
 type Lesson = Chapter["cards"][number]["lesson"];

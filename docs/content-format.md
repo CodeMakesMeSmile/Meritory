@@ -328,6 +328,7 @@ Each exercise is a folder in its chapter's `exercises/` folder, with `exercise.y
 | `rubric` | A rubric in this track. A coding exercise's rubric needs at least one criterion scored by tests, and a design exercise's can't have any. |
 | `requires` | Optional. Criteria from the rubric that must reach level 3 to pass, each listed once |
 | `signature` | Coding exercises only. See below. |
+| `whyThisPattern` | Optional. Text, up to 200 characters, saying why this chapter's pattern fits and a look-alike's doesn't. The Debrief shows it after mixed practice. |
 
 `statement.md` is what the learner is asked to do, and it follows the Markdown rules.
 

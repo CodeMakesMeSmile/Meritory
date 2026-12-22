@@ -39,6 +39,7 @@ export {
   MAX_LESSON,
   MAX_PRACTICE_ANSWER,
   MAX_RUNS,
+  MixedPracticeResponse,
   PRACTICE_CAUSES,
   PRACTICE_ERRORS,
   type PracticeCause,

@@ -48,6 +48,8 @@ export interface NewPracticeSession {
   rubricId: string;
   rubricVersion: number;
   mode: PracticeMode;
+  /** Served by mixed practice, false unless set */
+  mixed?: boolean;
   startedAt: Date;
   /** The rehearsal deadline, null for untimed practice */
   endsAt: Date | null;
@@ -104,6 +106,7 @@ export interface FinishedPractice {
   exerciseId: string;
   kind: PracticeKind;
   mode: PracticeMode;
+  mixed: boolean;
   rubricId: string;
   finishedAt: Date;
   /** Null when the rubric changed during the session */
@@ -326,7 +329,7 @@ export function createPracticeStore(
     reader: Reader,
     input: Pick<
       NewPracticeSession,
-      "userId" | "trackId" | "exerciseId" | "mode"
+      "userId" | "trackId" | "exerciseId" | "mode" | "mixed"
     >,
   ) {
     const [row] = await reader
@@ -338,6 +341,7 @@ export function createPracticeStore(
           eq(practiceSessions.trackId, input.trackId),
           eq(practiceSessions.exerciseId, input.exerciseId),
           eq(practiceSessions.mode, input.mode),
+          eq(practiceSessions.mixed, input.mixed ?? false),
           isNull(practiceSessions.finishedAt),
         ),
       );
@@ -395,6 +399,7 @@ export function createPracticeStore(
         exerciseId: practiceSessions.exerciseId,
         kind: practiceSessions.kind,
         mode: practiceSessions.mode,
+        mixed: practiceSessions.mixed,
         rubricId: practiceSessions.rubricId,
         finishedAt: practiceSessions.finishedAt,
         passed: practiceSessions.passed,
@@ -533,6 +538,22 @@ export function createPracticeStore(
     /** Every finished session in a track, newest first */
     finishedIn(userId: string, trackId: string): Promise<FinishedPractice[]> {
       return finishedSessions(userId, eq(practiceSessions.trackId, trackId));
+    },
+
+    /** The open mixed practice sessions, newest first */
+    async openMixed(userId: string): Promise<StoredPracticeSession[]> {
+      const rows = await db
+        .select()
+        .from(practiceSessions)
+        .where(
+          and(
+            eq(practiceSessions.userId, userId),
+            eq(practiceSessions.mixed, true),
+            isNull(practiceSessions.finishedAt),
+          ),
+        )
+        .orderBy(desc(practiceSessions.startedAt));
+      return withDetails(db, rows);
     },
 
     /** Every finished session in every track, newest first */

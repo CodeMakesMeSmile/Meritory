@@ -402,4 +402,47 @@ describe("Debrief", () => {
     expect(words).toContain("Back to the chapter");
     expect(words).toContain("Practice again");
   });
+
+  const mixed = {
+    pattern: {
+      title: "Splitting money",
+      href: "/tracks/dsa/chapters/splitting-amounts",
+    },
+    lookAlike: "Rounding",
+    why: "Each share is worked out before any rounding.",
+  };
+
+  it("names the pattern after mixed practice, after the tests", () => {
+    const words = text(render({ mixed, initial: { transfer: before } }));
+    expect(words).toContain(
+      "The pattern was Splitting money It&#x27;s easy to mix up with Rounding. Each share is worked out before any rounding. Read Splitting money in a new tab",
+    );
+    expect(words.indexOf("The pattern was")).toBeGreaterThan(
+      words.indexOf("11 of 11 cases passed"),
+    );
+    expect(words.indexOf("The pattern was")).toBeLessThan(
+      words.indexOf("Score yourself"),
+    );
+    expect(words).toContain(
+      "It shows on Home that day, and this exercise stays in mixed practice.",
+    );
+    const plain = text(render({ mixed: { ...mixed, why: undefined } }));
+    expect(plain).toContain("It&#x27;s easy to mix up with Rounding. Read");
+  });
+
+  it("goes Home or to the next mixed exercise once saved", () => {
+    const words = text(render({ mixed, initial: { status: "saved" } }));
+    expect(words).toContain("Back to Home");
+    expect(words).toContain("Next exercise");
+    expect(words).not.toContain("Back to the chapter");
+  });
+
+  it("shows the pattern names and line as plain text", () => {
+    for (const attack of ATTACKS) {
+      const html = render({
+        mixed: { ...mixed, lookAlike: attack, why: attack },
+      });
+      expect(html).toContain(escapeHtml(attack));
+    }
+  });
 });

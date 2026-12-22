@@ -57,6 +57,8 @@ export const StartPracticeBody = Type.Object(
     chapterId: ContentId,
     exerciseId: ContentId,
     mode: PracticeMode,
+    /** Served by mixed practice, which only offers its own pick */
+    mixed: Type.Optional(Type.Boolean()),
     /** The rehearsal clock, only for a rehearsal */
     minutes: Type.Optional(Type.Integer({ minimum: 1, maximum: 90 })),
   },
@@ -128,6 +130,8 @@ export const PracticeSession = Type.Object(
     exerciseVersion: Type.Integer(),
     rubricVersion: Type.Integer(),
     mode: PracticeMode,
+    /** Served by mixed practice, which hides the chapter until the Debrief */
+    mixed: Type.Boolean(),
     startedAt: Time,
     endsAt: Nullable(Time),
     lockedAt: Nullable(Time),
@@ -250,6 +254,33 @@ export const TransferChecksResponse = Type.Object(
 );
 export type TransferChecksResponse = Static<typeof TransferChecksResponse>;
 
+const ChapterRef = Type.Object(
+  { trackId: Type.String(), chapterId: Type.String() },
+  { additionalProperties: false },
+);
+
+/** The exercise mixed practice serves next, and how many patterns it mixes */
+export const MixedPracticeResponse = Type.Object(
+  {
+    pick: Nullable(
+      Type.Object(
+        {
+          trackId: Type.String(),
+          chapterId: Type.String(),
+          exerciseId: Type.String(),
+          /** A joined chapter it's easy to mix up with, named in the Debrief */
+          lookAlike: ChapterRef,
+        },
+        { additionalProperties: false },
+      ),
+    ),
+    /** Joined chapters with a joined look-alike, which the pick comes from */
+    patterns: Type.Integer({ minimum: 0 }),
+  },
+  { $id: "MixedPracticeResponse", additionalProperties: false },
+);
+export type MixedPracticeResponse = Static<typeof MixedPracticeResponse>;
+
 /** Time in use since the last save, sent as the page hides */
 export const PracticeTimeBody = Type.Object(
   {
@@ -270,6 +301,7 @@ export type PracticeTimeResponse = Static<typeof PracticeTimeResponse>;
 /** Error codes the practice routes answer with */
 export const PRACTICE_ERRORS = {
   idReused: "practice_id_reused",
+  notMixed: "practice_not_mixed",
   finished: "practice_finished",
   notCoding: "practice_not_coding",
   notRehearsal: "practice_not_rehearsal",
