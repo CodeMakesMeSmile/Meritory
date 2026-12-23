@@ -70,6 +70,7 @@ function hrefOf(item: TodayItem): string | undefined {
     case "mixed":
       return "/practice/mixed";
     case "recall":
+    case "company":
       // Start recall covers every chapter's cards, so a chapter doesn't open alone
       return undefined;
   }
@@ -138,6 +139,8 @@ const keyOf = (item: TodayItem) => {
       return `check/${item.id}`;
     case "recall":
       return `recall/${item.trackId}/${item.chapterId}`;
+    case "company":
+      return `company/${item.jobId}`;
     case "priority":
       return `priority/${item.trackId}/${item.skillId}`;
     default:
@@ -306,8 +309,11 @@ function homeState(
   return { started, first: picked ?? chapters[0], next };
 }
 
+const hasKind = (today: TodayResponse, kind: TodayItem["kind"]) =>
+  [...today.top, ...today.more].some((item) => item.kind === kind);
+
 const hasRecall = (today: TodayResponse) =>
-  [...today.top, ...today.more].some((item) => item.kind === "recall");
+  hasKind(today, "recall") || hasKind(today, "company");
 
 /** Start recall when cards are due, since Start here holds the first chapter's button */
 function HomeAction({
@@ -321,7 +327,10 @@ function HomeAction({
 }) {
   const due = use(load);
   const today = use(todayLoad);
-  if (!due || !today || !homeState(due, chapters).started) return null;
+  if (!due || !today) return null;
+  // Company cards can be due before any chapter is started
+  if (hasKind(today, "company")) return <RecallButton />;
+  if (!homeState(due, chapters).started) return null;
   return hasRecall(today) ? <RecallButton /> : null;
 }
 

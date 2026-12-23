@@ -222,6 +222,24 @@ describe("Home", () => {
     expect(html).not.toContain("Next up");
   });
 
+  it("offers recall for company cards before any chapter is started", async () => {
+    api.due = due();
+    api.today = list([
+      {
+        kind: "company",
+        jobId: "j1",
+        company: "Larkspur Payments",
+        due: 0,
+        offered: 2,
+      },
+    ]);
+    const html = await home();
+    expect(html).toContain("Larkspur Payments");
+    expect(html).toContain("2 new company cards");
+    expect(html).toContain("Start recall");
+    expect(html).toContain("Start with Array basics");
+  });
+
   it("offers the first chapter not started under the queue", async () => {
     api.due = due({ chapters: [counts("arrays", 3, 0)] });
     const html = await home();

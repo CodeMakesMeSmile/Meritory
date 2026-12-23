@@ -50,6 +50,11 @@ export function todayReason(item: TodayItem, today: string): string {
       const due = `${plural(item.due, "card")} due today`;
       return item.offered > 0 ? `${due} and ${item.offered} new` : due;
     }
+    case "company": {
+      if (item.due === 0) return plural(item.offered, "new company card");
+      const due = `${plural(item.due, "company card")} due today`;
+      return item.offered > 0 ? `${due} and ${item.offered} new` : due;
+    }
     case "mixed":
       return `Mixes ${plural(item.patterns, "pattern")} you've practised on their own`;
     case "priority":
@@ -66,6 +71,7 @@ export function todayMeta(item: TodayItem): string | null {
     case "mistakes":
       return plural(item.titles.length, "mistake");
     case "recall":
+    case "company":
       return plural(item.due + item.offered, "card");
     case "mixed":
       return null;
@@ -74,7 +80,10 @@ export function todayMeta(item: TodayItem): string | null {
 
 /** Whether an item is due work, which gets the DUE tag */
 export const isDue = (item: TodayItem) =>
-  item.kind === "check" || item.kind === "mistakes" || item.kind === "recall";
+  item.kind === "check" ||
+  item.kind === "mistakes" ||
+  item.kind === "recall" ||
+  item.kind === "company";
 
 /** The line under "That's everything for today" */
 export function nothingLeftLine(due: RecallDueResponse): string {
@@ -113,6 +122,8 @@ export function todayTitle(
       const found = find(item.trackId, item.chapterId);
       return { title: found?.chapter.title ?? "", track: found?.track };
     }
+    case "company":
+      return { title: item.company };
     case "mixed":
       return { title: "Mixed practice" };
     case "priority": {

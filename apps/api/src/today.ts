@@ -9,6 +9,7 @@ import {
 } from "@meritory/contracts";
 import { recallDate } from "@meritory/learning";
 import type {
+  CompanyStore,
   JobStore,
   MistakeStore,
   PracticeStore,
@@ -22,7 +23,7 @@ import { mixedPool } from "./mixed.ts";
 import { planNext } from "./plan.ts";
 import { transferChecks } from "./practice.ts";
 import { type PriorityPick, pickPriority } from "./priority.ts";
-import { recallDue } from "./recall.ts";
+import { companyDue, recallDue } from "./recall.ts";
 import type { CurrentSession } from "./session.ts";
 import type { SkillLevels } from "./skills.ts";
 
@@ -39,6 +40,8 @@ export interface TodayDependencies {
   skillLevels: SkillLevels;
   /** Saved jobs, whose active one picks the next chapter. Unset leaves the usual order. */
   jobs?: JobStore;
+  /** Company cards from the learner's jobs, listed after the lessons' cards */
+  company?: Pick<CompanyStore, "liveCards">;
 }
 
 /** Requests each user may make in a minute */
@@ -79,6 +82,7 @@ export function rankToday({
   chapters,
   mixed = 0,
   priority = null,
+  company = [],
 }: {
   checks: TransferChecksResponse["checks"];
   mistakes: readonly Mistake[];
@@ -88,6 +92,8 @@ export function rankToday({
   mixed?: number;
   /** The weakest skill studied but not shown, or null once worked on today */
   priority?: PriorityPick | null;
+  /** Each job's company cards due today */
+  company?: readonly TodayItem[];
 }): { items: TodayItem[]; next: ChapterKey | null } {
   const owed = [
     ...checks.map(
@@ -120,6 +126,7 @@ export function rankToday({
     items: [
       ...owed,
       ...recall,
+      ...company,
       ...(mixed > 0 ? [{ kind: "mixed" as const, patterns: mixed }] : []),
       ...(priority ? [{ kind: "priority" as const, ...priority }] : []),
     ],
@@ -181,6 +188,13 @@ export async function registerTodayRoutes(
           deps.practice.finished(user.id),
           deps.recall.settings(user.id),
         ]);
+      const company = deps.company
+        ? await companyDue(
+            { store: deps.recall, chapters, company: deps.company },
+            user.id,
+            now(),
+          )
+        : [];
       const { timeZone, learner } = settings;
       const dayOf = (time: Date) =>
         recallDate(time, timeZone, learner.dayStartsAt);
@@ -202,6 +216,7 @@ export async function registerTodayRoutes(
         chapters,
         mixed: mixedToday ? 0 : mixedPool(chapters, finished).length,
         priority: pickPriority({ chapters, levels, finished, today, dayOf }),
+        company,
       });
       // The active job only reorders new chapters, so nothing due moves
       const forJob = deps.jobs

@@ -7,6 +7,7 @@ import {
   JOB_ERRORS,
   type JobResponse,
   type RecallSessionResponse,
+  type TodayResponse,
 } from "@meritory/contracts";
 import { HTML_ATTACKS } from "@meritory/security-testing";
 import {
@@ -1240,7 +1241,22 @@ describe.skipIf(!url)("job routes against Postgres", () => {
         foundOn: null,
       },
     ]);
-    // The phone doesn't ask for them, so it never gets a card it can't show
+    // Today lists them under the company, so Home offers Start recall
+    const today = (
+      await api.inject({ method: "GET", url: "/v1/today", headers: headers() })
+    ).json() as TodayResponse;
+    expect(
+      [...today.top, ...today.more].filter((item) => item.kind === "company"),
+    ).toEqual([
+      {
+        kind: "company",
+        jobId: body.id,
+        company: "Larkspur Payments",
+        due: 0,
+        offered: 2,
+      },
+    ]);
+    // A client that doesn't ask, such as an older phone build, never gets a card it can't show
     expect(
       (await sitting("")).cards.some((card) => card.trackId === COMPANY_TRACK),
     ).toBe(false);
