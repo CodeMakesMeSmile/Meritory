@@ -8,7 +8,7 @@ export const AI_DEAD_QUEUE = "ai-dead";
 
 const DAY = 24 * 60 * 60;
 
-/** 4 tries over about 3 minutes, for a provider that's down for a moment */
+/** 4 tries over about 3 minutes, to ride out a short provider outage */
 export const AI_RETRY = {
   retryLimit: 3,
   retryDelay: 20,

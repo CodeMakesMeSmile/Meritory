@@ -141,7 +141,7 @@ export function startAiWorker(deps: AiWorkerDeps) {
     deps.queue ?? AI_QUEUE,
     {
       perJobResults: true,
-      // One at a time, so two jobs can't both slip under the cap
+      // Runs a single job at once, so two jobs can't both slip under the cap
       localConcurrency: 1,
       batchSize: 1,
       notifyPollingIntervalSeconds: 5,

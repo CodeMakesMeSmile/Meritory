@@ -12,7 +12,7 @@ Use Anthropic's Claude Haiku 5.5 (`claude-haiku-5-5`) for AI feedback to start. 
 - Only the worker holds `ANTHROPIC_API_KEY`. The API checks access, then adds a job to the `ai` queue in pg-boss (decision 0007) and never calls the model.
 - Only the owner may use AI. The owner is the account whose verified email matches `OWNER_EMAIL`. With none set, AI is off for everyone.
 - Every try is written to the `ai_calls` table with its tokens and cost. Once the calendar month's spend reaches `AI_MONTHLY_CAP_USD` ($2 by default), `GET /v1/ai` says `cap_reached` and the worker sends nothing more. The worker runs one AI job at a time, so the cap can be passed by at most one reply.
-- Each stop reason is handled. A refusal, a cut-off reply, or a reply that doesn't match the schema isn't retried. A paused turn, a timeout, a dropped connection, a 429, or a 5xx is. A job that already has a used reply is never sent again, and the request id is the job id, so a repeated request isn't queued twice.
+- Each stop reason is handled. A refusal, a cut-off reply, or a reply that doesn't match the schema isn't retried. A paused turn, a timeout, a dropped connection, a rate limit, or a server error is. A job that already has a used reply is never sent again, and the request id is the job id, so a repeated request isn't queued twice.
 - Costs come from Anthropic's list prices for Haiku 5.5 ($0.10 in and $0.50 out per million tokens, more past 100,000 prompt tokens), checked 2026-12-23. Another model needs its prices in settings.
 
 ## Why
