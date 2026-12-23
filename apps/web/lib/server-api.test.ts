@@ -37,6 +37,28 @@ describe("getContent", () => {
     expect(seen[1]?.get("cookie")).toBe("session=abc");
   });
 
+  it("keeps the lessons and the sample apart, and serves the one the API names", async () => {
+    const sample = { hash: "s1", tracks: [] };
+    const seen: Headers[] = [];
+    const replies = [
+      // An account that isn't approved gets the sample, whatever tags were sent
+      new Response(JSON.stringify(sample), { headers: { etag: '"s1"' } }),
+      new Response(null, { status: 304, headers: { etag: '"h1"' } }),
+      new Response(null, { status: 304, headers: { etag: '"s1"' } }),
+    ];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init: RequestInit) => {
+        seen.push(new Headers(init.headers));
+        return replies.shift();
+      }),
+    );
+    expect(await getContent("/a")).toEqual(sample);
+    expect(await getContent("/b")).toEqual(BUNDLE);
+    expect(await getContent("/c")).toEqual(sample);
+    expect(seen[1]?.get("if-none-match")).toBe('"h1", "s1"');
+  });
+
   it("still sends a signed-out learner to sign in", async () => {
     vi.stubGlobal(
       "fetch",

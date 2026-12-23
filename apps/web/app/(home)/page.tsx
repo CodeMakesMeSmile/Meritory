@@ -12,6 +12,7 @@ import {
   nothingLeftLine,
   plural,
   queueNote,
+  SAMPLE_NOTE,
   todayMeta,
   todayReason,
   todayTitle,
@@ -637,6 +638,9 @@ export default async function Home({
           <div className="flex flex-col gap-1">
             <h1 className="text-display">Today</h1>
             <LocalDate />
+            {me.lessons === false && (
+              <p className="text-small text-secondary">{SAMPLE_NOTE}</p>
+            )}
           </div>
           <Suspense fallback={null}>
             <HomeAction load={load} todayLoad={todayLoad} chapters={chapters} />

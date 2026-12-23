@@ -1,5 +1,6 @@
 import "server-only";
 import type {
+  ApprovalsResponse,
   CompanyCardsResponse,
   CompanyResponse,
   ContentResponse,
@@ -60,21 +61,36 @@ export function requireMe(path: string): Promise<MeResponse> {
   return serverGet<MeResponse>("/v1/me", path);
 }
 
-// The bundle is the same for every learner, so one copy serves until its ETag changes
-let bundle: { etag: string; content: ContentResponse } | null = null;
+// One copy of each bundle serves until its ETag changes. There are two where
+// lessons are for approved accounts: the lessons, and the sample track.
+const bundles = new Map<string, ContentResponse>();
+const KEPT_BUNDLES = 2;
 
-/** Every chapter and card, read once per page request and sent again only when changed */
+/** Every chapter and card this account gets, read once per page request and sent again only when changed */
 export const getContent = cache(async (path: string) => {
-  const kept = bundle;
   const res = await send(
     "/v1/content",
     path,
-    kept ? { "if-none-match": kept.etag } : {},
+    bundles.size > 0 ? { "if-none-match": [...bundles.keys()].join(", ") } : {},
   );
-  if (res.status === 304 && kept) return kept.content;
-  const content = (await res.json()) as ContentResponse;
   const etag = res.headers.get("etag");
-  bundle = etag ? { etag, content } : null;
+  // The API names which bundle is unchanged, so one account never gets another's
+  const only = bundles.size === 1 ? [...bundles.values()][0] : undefined;
+  const kept = etag ? bundles.get(etag) : only;
+  if (res.status === 304 && kept) return kept;
+  if (res.status === 304) {
+    bundles.clear();
+    return (await (await send("/v1/content", path)).json()) as ContentResponse;
+  }
+  const content = (await res.json()) as ContentResponse;
+  if (etag) {
+    bundles.set(etag, content);
+    // The oldest goes, and is fetched again if an account still gets it
+    for (const tag of bundles.keys()) {
+      if (bundles.size <= KEPT_BUNDLES) break;
+      bundles.delete(tag);
+    }
+  }
   return content;
 });
 
@@ -197,6 +213,21 @@ export async function getSkillRequests(
   if (!res.ok)
     throw new Error(`GET /v1/skill-requests failed with ${res.status}`);
   return (await res.json()) as SkillRequestsResponse;
+}
+
+/** The approved addresses, or null for an account that isn't the owner's */
+export async function getApprovals(
+  path: string,
+): Promise<ApprovalsResponse | null> {
+  const cookie = (await headers()).get("cookie") ?? "";
+  const res = await fetch(`${API_ORIGIN}/v1/approvals`, {
+    headers: { cookie },
+    cache: "no-store",
+  });
+  if (res.status === 401) redirect(`/sign-in?next=${encodeURIComponent(path)}`);
+  if (res.status === 403) return null;
+  if (!res.ok) throw new Error(`GET /v1/approvals failed with ${res.status}`);
+  return (await res.json()) as ApprovalsResponse;
 }
 
 export function getMistakes(path: string): Promise<MistakesResponse> {
