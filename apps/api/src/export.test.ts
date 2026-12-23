@@ -96,6 +96,7 @@ function exportOf(userId: string): LearnerExport {
       },
     ],
     practiceEmails: { weeklySummary: true, reminderDay: "friday" },
+    jobs: [],
   };
 }
 

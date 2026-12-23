@@ -23,6 +23,22 @@ export {
   MAX_CODE_LENGTH,
 } from "./code.ts";
 export { WeekHoursResponse } from "./hours.ts";
+export {
+  ConfirmMatchBody,
+  CreateJobBody,
+  JOB_ERRORS,
+  JobParams,
+  JobRequirement,
+  JobResponse,
+  JobSkillChoice,
+  JobSkillRef,
+  JobStatus,
+  JobSummary,
+  JobsResponse,
+  MAX_JOB_REQUIREMENTS,
+  MAX_POSTING,
+  MAX_REQUIREMENT,
+} from "./jobs.ts";
 export { MARK_AVERAGE_WEEKS, MarksResponse, MarkWeek } from "./marks.ts";
 export {
   MISTAKE_ERRORS,

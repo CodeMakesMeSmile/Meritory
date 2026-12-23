@@ -14,6 +14,7 @@ import {
   createBreachCheck,
   createDatabase,
   createDataExport,
+  createJobStore,
   createMarkStore,
   createMistakeStore,
   createPracticeStore,
@@ -109,6 +110,7 @@ const app = await buildApp(
     record: createRecordStore(database.db),
     ranks: createRankStore(database.db),
     stamps: createStampStore(database.db),
+    jobs: createJobStore(database.db),
     codeRunner: config.runner && createCodeRunner(config.runner),
     // The API only adds AI jobs, and never holds the provider key
     ai: createAiService({

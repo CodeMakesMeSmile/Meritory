@@ -13,6 +13,7 @@ import {
 import { recallDate } from "@meritory/learning";
 import type {
   DataExport,
+  JobStore,
   MarkStore,
   MistakeStore,
   PracticeStore,
@@ -22,12 +23,13 @@ import type {
   StampStore,
 } from "@meritory/server";
 import type { FastifyInstance, FastifyReply } from "fastify";
-import { type AiDependencies, registerAiRoutes } from "./ai.ts";
+import { registerAiRoutes } from "./ai.ts";
 import { toFetchHeaders } from "./auth-routes.ts";
 import { type CodeRunner, registerCodeRoutes } from "./code.ts";
 import { registerContentRoutes, type ServedContent } from "./content.ts";
 import { registerExportRoutes } from "./export.ts";
 import { registerHoursRoutes } from "./hours.ts";
+import { type JobDependencies, registerJobRoutes } from "./jobs.ts";
 import { registerMarkRoutes } from "./marks.ts";
 import { registerMistakeRoutes } from "./mistakes.ts";
 import { registerPracticeRoutes } from "./practice.ts";
@@ -110,8 +112,10 @@ export interface SessionDependencies {
   stamps: StampStore;
   /** Checks coding answers, unset until the runner is set up */
   codeRunner?: CodeRunner;
-  /** Says whether AI is open to an account. Only the worker calls the model. */
-  ai?: AiDependencies["ai"];
+  /** Says whether AI is open to an account and queues its jobs. Only the worker calls the model. */
+  ai?: JobDependencies["ai"];
+  /** Saved jobs and their postings, unset where tests don't need them */
+  jobs?: JobStore;
   /** The server's clock, which tests replace */
   now?: () => Date;
 }
@@ -240,6 +244,18 @@ export async function registerSignedInRoutes(
     );
 
     await scope.register((ai) => registerAiRoutes(ai, { ai: deps.ai }));
+
+    const { jobs } = deps;
+    if (jobs) {
+      await scope.register((scoped) =>
+        registerJobRoutes(scoped, {
+          store: jobs,
+          chapters: deps.content.chapters,
+          ai: deps.ai,
+          now,
+        }),
+      );
+    }
 
     await scope.register((hours) =>
       registerHoursRoutes(hours, {

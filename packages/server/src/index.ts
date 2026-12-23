@@ -1,4 +1,8 @@
-export { type AiLedger, createAiLedger } from "./ai/ai-ledger.ts";
+export {
+  type AiLedger,
+  type AiOutcome,
+  createAiLedger,
+} from "./ai/ai-ledger.ts";
 export {
   AI_DEAD_QUEUE,
   AI_QUEUE,
@@ -58,6 +62,16 @@ export {
 } from "./auth/sign-in-methods.ts";
 export { createDatabase, type Database } from "./db/client.ts";
 export { type LoggedError, loggedError } from "./db/logged-error.ts";
+export {
+  createJobStore,
+  type JobCounts,
+  type JobSkill,
+  type JobStatus,
+  type JobStore,
+  type NewJob,
+  type StoredJob,
+  type StoredRequirement,
+} from "./jobs/job-store.ts";
 export { readMailKey } from "./mail/mail-crypto.ts";
 export { createBoss, createQueuedMailer } from "./mail/mail-queue.ts";
 export { type MailWorkerLog, startMailWorker } from "./mail/mail-worker.ts";

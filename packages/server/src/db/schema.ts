@@ -600,6 +600,8 @@ export const aiCalls = pgTable(
     // Millionths of a dollar
     costMicroUsd: bigint("cost_micro_usd", { mode: "number" }).notNull(),
     result: jsonb("result"),
+    // The job won't be tried again, so its outcome is the answer
+    final: boolean("final").notNull().default(false),
     createdAt: createdAt(),
   },
   (table) => [
@@ -824,6 +826,73 @@ export const practiceEmails = pgTable(
     check(
       "practice_emails_reminder_monday",
       sql`extract(isodow from ${table.reminderSentFor}) = 1`,
+    ),
+  ],
+);
+
+// A job the learner is preparing for, with its pasted posting
+export const jobs = pgTable(
+  "jobs",
+  {
+    // Made by the app, so a retried save is stored once
+    id: uuid("id").primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    company: text("company").notNull(),
+    interviewOn: date("interview_on", { mode: "string" }),
+    // Untrusted text, shown only as text
+    posting: text("posting").notNull(),
+    // reading, read_failed, checking, or confirmed
+    status: text("status").notNull(),
+    // The AI job reading the posting now
+    requestId: uuid("request_id").notNull(),
+    readStartedAt: timestamp("read_started_at", {
+      withTimezone: true,
+    }).notNull(),
+    active: boolean("active").notNull().default(false),
+    confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    index("jobs_user_idx").on(table.userId),
+    // One active job for each learner
+    uniqueIndex("jobs_active_idx").on(table.userId).where(sql`${table.active}`),
+    check(
+      "jobs_status",
+      sql`${table.status} in ('reading', 'read_failed', 'checking', 'confirmed')`,
+    ),
+  ],
+);
+
+// What a job's posting asks for, matched to a skill or to none
+export const jobRequirements = pgTable(
+  "job_requirements",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    jobId: uuid("job_id")
+      .notNull()
+      .references(() => jobs.id, { onDelete: "cascade" }),
+    position: integer("position").notNull(),
+    quote: text("quote").notNull(),
+    required: boolean("required").notNull(),
+    // All three set, or none for a skill Meritory doesn't teach
+    trackId: text("track_id"),
+    chapterId: text("chapter_id"),
+    skillId: text("skill_id"),
+    // Written by the learner rather than found in the posting
+    added: boolean("added").notNull().default(false),
+  },
+  (table) => [
+    uniqueIndex("job_requirements_position_idx").on(
+      table.jobId,
+      table.position,
+    ),
+    check(
+      "job_requirements_skill_whole",
+      sql`(${table.trackId} is null) = (${table.skillId} is null) and (${table.chapterId} is null) = (${table.skillId} is null)`,
     ),
   ],
 );
