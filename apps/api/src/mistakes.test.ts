@@ -774,7 +774,8 @@ describe.skipIf(!url)("mistake routes against Postgres", () => {
     });
 
     it("closes after Recall 2 when no exercise is on its skill", async () => {
-      const { learner } = await learners();
+      // whole-cents is left with no exercise, which shipped content can't do
+      const { learner } = await learners({ chapters: designOnly() });
       await missedThrice(learner, DECIMALS);
       on("2026-12-05");
       await answer(learner, DECIMALS, "good");
