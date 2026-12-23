@@ -91,6 +91,7 @@ describe("the request log", () => {
         accountSessions: unused,
         signInMethods: unused,
         accountDeletion: unused,
+        dataExport: unused,
         content: { hash: "none", text: "{}", chapters: [] },
         recall: unused,
         practice: unused,

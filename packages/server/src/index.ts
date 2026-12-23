@@ -19,6 +19,12 @@ export {
   createBreachCheck,
 } from "./auth/breached-passwords.ts";
 export {
+  createDataExport,
+  type DataExport,
+  EXPORT_FORMAT,
+  type LearnerExport,
+} from "./auth/data-export.ts";
+export {
   type AccountDeletion,
   createAccountDeletion,
 } from "./auth/delete-account.ts";

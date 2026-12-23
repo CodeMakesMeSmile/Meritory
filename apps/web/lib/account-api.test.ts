@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   confirmPassword,
   deleteAccount,
+  downloadData,
   endSession,
   listSessions,
   SESSION_ERRORS,
@@ -82,5 +83,56 @@ describe("account api", () => {
       }),
     );
     expect(await listSessions()).toEqual({ ok: false, reason: "failed" });
+  });
+
+  it("downloads the export from the same-origin API path as a file", async () => {
+    const fetch = reply(
+      200,
+      { format: 1 },
+      {
+        "content-type": "application/json",
+        "content-disposition":
+          'attachment; filename="meritory-export-2026-12-23.json"',
+      },
+    );
+    vi.stubGlobal("fetch", fetch);
+    const result = await downloadData();
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/v1/me/export",
+      expect.objectContaining({ cache: "no-store" }),
+    );
+    if (!result.ok) throw new Error("The download failed");
+    expect(result.data.name).toBe("meritory-export-2026-12-23.json");
+    expect(JSON.parse(await result.data.file.text())).toEqual({ format: 1 });
+  });
+
+  it.each([
+    'attachment; filename="../../evil.html"',
+    'attachment; filename="meritory-export-2026-12-23.json.html"',
+    "",
+  ])(
+    "keeps its own name for the file when the API names it %j",
+    async (header) => {
+      vi.stubGlobal(
+        "fetch",
+        reply(200, {}, header ? { "content-disposition": header } : {}),
+      );
+      const result = await downloadData();
+      expect(result.ok && result.data.name).toBe("meritory-export.json");
+    },
+  );
+
+  it.each([
+    [401, {}, { reason: "signed_out" }],
+    [
+      429,
+      { "retry-after": "60" },
+      { reason: "rate_limited", retryAfter: "60" },
+    ],
+    [404, {}, { reason: "failed" }],
+    [500, {}, { reason: "failed" }],
+  ])("turns a %i download into a reason", async (status, headers, result) => {
+    vi.stubGlobal("fetch", reply(status, { code: "x" }, headers));
+    expect(await downloadData()).toEqual({ ok: false, ...result });
   });
 });

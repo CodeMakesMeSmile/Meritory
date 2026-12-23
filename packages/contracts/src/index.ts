@@ -1,5 +1,6 @@
 export { ContentResponse } from "./content.ts";
 export { ErrorResponse } from "./errors.ts";
+export { DataExportResponse } from "./export.ts";
 export { CheckStatus, LiveResponse, ReadyResponse } from "./health.ts";
 export {
   MeResponse,

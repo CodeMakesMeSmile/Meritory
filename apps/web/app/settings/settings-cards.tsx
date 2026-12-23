@@ -5,6 +5,7 @@ import { setShortcutsOn } from "@/lib/device-storage";
 import type { SettingsResponse } from "@/lib/recall-api";
 import { setTheme, type Theme } from "@/lib/theme";
 import { DailyCard, type TrackName } from "./daily-card";
+import { DataCard } from "./data-card";
 import { DeviceCard } from "./device-card";
 import { InterviewCard } from "./interview-card";
 import { PracticeCard } from "./practice-card";
@@ -44,6 +45,7 @@ export function SettingsCards({
         theme={theme}
         onTheme={setThemeState}
       />
+      <DataCard />
       <ResetCard
         data={data}
         onReset={(next) => {

@@ -242,6 +242,7 @@ describe.skipIf(!url)("mixed practice routes against Postgres", () => {
       accountSessions: {} as never,
       signInMethods: {} as never,
       accountDeletion: {} as never,
+      dataExport: {} as never,
       content,
       recall,
       practice,

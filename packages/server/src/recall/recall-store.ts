@@ -223,7 +223,8 @@ export interface NewSeen {
 
 type SettingsRow = typeof learnerSettings.$inferSelect;
 
-function readSettings(row: SettingsRow | undefined): LearnerSettings {
+/** Suggested values fill any setting the learner left alone */
+export function readSettings(row: SettingsRow | undefined): LearnerSettings {
   const s = SUGGESTED_SETTINGS;
   if (!row) return s;
   const minutes = s.rehearsalMinutes;

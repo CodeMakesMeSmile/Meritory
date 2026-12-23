@@ -117,6 +117,7 @@ async function start(
     accountSessions: UNREACHABLE as never,
     signInMethods: UNREACHABLE as never,
     accountDeletion: UNREACHABLE as never,
+    dataExport: UNREACHABLE as never,
     content: await builtContent(),
     recall: UNREACHABLE,
     mistakes: UNREACHABLE as never,

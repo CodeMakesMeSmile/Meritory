@@ -85,6 +85,7 @@ async function start(options: {
     accountSessions: UNREACHABLE as never,
     signInMethods: UNREACHABLE as never,
     accountDeletion: UNREACHABLE as never,
+    dataExport: UNREACHABLE as never,
     content: { ...content, chapters: options.chapters ?? content.chapters },
     recall: options.recall ?? (UNREACHABLE as never),
     practice: options.practice ?? (UNREACHABLE as never),

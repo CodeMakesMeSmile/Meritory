@@ -1,0 +1,133 @@
+import Type, { type Static } from "typebox";
+import { Nullable } from "./practice.ts";
+import { CalendarDate as Day } from "./recall.ts";
+import { LearnerSettingsValues } from "./settings.ts";
+
+const Time = Type.String({ format: "date-time" });
+
+const ExportedRun = Type.Object(
+  {
+    language: Type.String(),
+    status: Type.String(),
+    passed: Type.Integer(),
+    total: Type.Integer(),
+    tests: Type.Array(
+      Type.Object(
+        { name: Type.String(), status: Type.String() },
+        { additionalProperties: false },
+      ),
+    ),
+    code: Type.String(),
+    durationMs: Type.Integer(),
+    ranAt: Time,
+  },
+  { additionalProperties: false },
+);
+
+const ExportedDebrief = Type.Object(
+  {
+    total: Nullable(Type.Integer()),
+    max: Nullable(Type.Integer()),
+    passed: Nullable(Type.Boolean()),
+    /** Rubric criterion to the level given, 1 to 4 */
+    scores: Type.Record(Type.String(), Type.Integer()),
+    cause: Nullable(Type.String()),
+    lesson: Nullable(Type.String()),
+    lookedUp: Nullable(Type.Boolean()),
+    explained: Nullable(Type.Boolean()),
+  },
+  { additionalProperties: false },
+);
+
+const ExportedPracticeSession = Type.Object(
+  {
+    trackId: Type.String(),
+    chapterId: Type.String(),
+    exerciseId: Type.String(),
+    exerciseVersion: Type.Integer(),
+    kind: Type.String(),
+    mode: Type.String(),
+    mixed: Type.Boolean(),
+    rubricId: Type.String(),
+    rubricVersion: Type.Integer(),
+    startedAt: Time,
+    endsAt: Nullable(Time),
+    lockedAt: Nullable(Time),
+    finishedAt: Nullable(Time),
+    activeSeconds: Nullable(Type.Integer()),
+    firstPassSeconds: Nullable(Type.Integer()),
+    answer: Nullable(Type.String()),
+    runs: Type.Array(ExportedRun),
+    /** Null until the session finishes */
+    debrief: Nullable(ExportedDebrief),
+  },
+  { additionalProperties: false },
+);
+
+const ExportedMistake = Type.Object(
+  {
+    trackId: Type.String(),
+    chapterId: Type.String(),
+    exerciseId: Nullable(Type.String()),
+    cardId: Nullable(Type.String()),
+    round: Type.Integer(),
+    step: Type.String(),
+    missedOn: Day,
+    dueOn: Day,
+    closedAt: Nullable(Time),
+    createdAt: Time,
+    recalls: Type.Array(
+      Type.Object(
+        {
+          round: Type.Integer(),
+          step: Type.String(),
+          recalled: Type.Boolean(),
+          answeredOn: Day,
+        },
+        { additionalProperties: false },
+      ),
+    ),
+  },
+  { additionalProperties: false },
+);
+
+const ExportedReview = Type.Object(
+  {
+    trackId: Type.String(),
+    chapterId: Type.String(),
+    cardId: Type.String(),
+    cardVersion: Type.Integer(),
+    /** 1 Again, 2 Hard, 3 Good, 4 Easy */
+    rating: Type.Integer(),
+    answeredAt: Time,
+    durationMs: Nullable(Type.Integer()),
+    /** Taken back with Undo */
+    undone: Type.Boolean(),
+  },
+  { additionalProperties: false },
+);
+
+/** A copy of everything the learner made, in one file */
+export const DataExportResponse = Type.Object(
+  {
+    exportedAt: Time,
+    format: Type.Literal(1),
+    account: Type.Object(
+      { name: Type.String(), email: Type.String() },
+      { additionalProperties: false },
+    ),
+    settings: Type.Object(
+      {
+        ...LearnerSettingsValues.properties,
+        timeZone: Type.String(),
+        interviewDate: Nullable(Day),
+      },
+      { additionalProperties: false },
+    ),
+    practiceSessions: Type.Array(ExportedPracticeSession),
+    mistakes: Type.Array(ExportedMistake),
+    recallReviews: Type.Array(ExportedReview),
+  },
+  { $id: "DataExportResponse", additionalProperties: false },
+);
+export type DataExportResponse = Static<typeof DataExportResponse>;

@@ -12,6 +12,7 @@ import {
 } from "@meritory/contracts";
 import { recallDate } from "@meritory/learning";
 import type {
+  DataExport,
   MistakeStore,
   PracticeStore,
   RecallStore,
@@ -20,6 +21,7 @@ import type { FastifyInstance, FastifyReply } from "fastify";
 import { toFetchHeaders } from "./auth-routes.ts";
 import { type CodeRunner, registerCodeRoutes } from "./code.ts";
 import { registerContentRoutes, type ServedContent } from "./content.ts";
+import { registerExportRoutes } from "./export.ts";
 import { registerHoursRoutes } from "./hours.ts";
 import { registerMistakeRoutes } from "./mistakes.ts";
 import { registerPracticeRoutes } from "./practice.ts";
@@ -83,6 +85,8 @@ export interface SessionDependencies {
   accountSessions: AccountSessionStore;
   signInMethods: SignInMethodDependency;
   accountDeletion: AccountDeletionDependency;
+  /** Reads a copy of everything the learner made */
+  dataExport: DataExport;
   /** The only site allowed to send changes */
   webOrigin: string;
   content: ServedContent;
@@ -231,6 +235,10 @@ export async function registerSignedInRoutes(
         today,
         skillLevels,
       }),
+    );
+
+    await scope.register((exportScope) =>
+      registerExportRoutes(exportScope, { store: deps.dataExport, now }),
     );
 
     const needsConfirm = (reply: FastifyReply) =>
