@@ -441,7 +441,9 @@ export default function Home() {
       />
       {unsent > 0 && (
         <Confirm onClose={() => setUnsent(0)}>
-          <AppText variant="bodyStrong">Sign out with reviews waiting?</AppText>
+          <AppText variant="heading3" accessibilityRole="header">
+            Sign out with reviews waiting?
+          </AppText>
           <AppText variant="small" color="textSecondary">
             {signOutAsk(unsent)}
           </AppText>
