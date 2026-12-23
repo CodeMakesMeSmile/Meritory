@@ -74,11 +74,11 @@ export async function loadContent(
   let res: Response;
   try {
     res = await fetch(request.url, {
-      // The kept copy is the only one, so sign-out can clear it
-      cache: "no-store",
       credentials: "omit",
       headers: {
         ...(await request.headers()),
+        // Sent as a header, since the phone's fetch drops the cache option
+        "Cache-Control": "no-store",
         ...(copy ? { "If-None-Match": `"${copy.hash}"` } : {}),
       },
     });
