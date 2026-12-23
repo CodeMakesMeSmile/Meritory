@@ -1,12 +1,16 @@
+import { createProvider, providerPrices, readAiConfig } from "@meritory/ai";
 import {
+  createAiLedger,
   createBoss,
   createDatabase,
   createSmtpMailer,
   loggedError,
   PURGE_INTERVAL_MS,
   purgeExpired,
+  readAiSettings,
   readMailKey,
   readSmtpConfig,
+  startAiWorker,
   startMailWorker,
 } from "@meritory/server";
 import pino from "pino";
@@ -22,6 +26,11 @@ if (!databaseUrl) {
 }
 
 const key = readMailKey(process.env.MAIL_JOB_KEY);
+// Only the worker is given the provider key
+const aiConfig = readAiConfig(process.env);
+const aiProvider = createProvider(aiConfig, process.env);
+const aiPrices = providerPrices(aiConfig, process.env);
+const aiSettings = readAiSettings(process.env);
 const boss = createBoss({
   url: databaseUrl,
   worker: true,
@@ -56,6 +65,18 @@ await startMailWorker({
   mailer: createSmtpMailer(readSmtpConfig(process.env)),
   log,
 });
+await startAiWorker({
+  boss,
+  provider: aiProvider,
+  prices: aiPrices,
+  ledger: createAiLedger(database.db),
+  settings: aiSettings,
+  log,
+  now: () => new Date(),
+});
 void purge();
 setInterval(() => void purge(), PURGE_INTERVAL_MS).unref();
-log.info("worker started");
+log.info(
+  { aiProvider: aiProvider.name, aiModel: aiProvider.model },
+  "worker started",
+);

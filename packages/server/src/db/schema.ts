@@ -579,3 +579,34 @@ export const transferChecks = pgTable(
     ),
   ],
 );
+
+// Every try of an AI job, so the month's spend adds up and a finished job is never sent twice
+export const aiCalls = pgTable(
+  "ai_calls",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    jobId: text("job_id").notNull(),
+    attempt: integer("attempt").notNull(),
+    // Kept when the account goes, since the spend still counts toward the month
+    userId: uuid("user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    kind: text("kind").notNull(),
+    // "done", or why the reply couldn't be used
+    outcome: text("outcome").notNull(),
+    model: text("model").notNull(),
+    inputTokens: integer("input_tokens").notNull(),
+    outputTokens: integer("output_tokens").notNull(),
+    // Millionths of a dollar
+    costMicroUsd: bigint("cost_micro_usd", { mode: "number" }).notNull(),
+    result: jsonb("result"),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    uniqueIndex("ai_calls_try_idx").on(table.jobId, table.attempt),
+    uniqueIndex("ai_calls_done_idx")
+      .on(table.jobId)
+      .where(sql`${table.outcome} = 'done'`),
+    index("ai_calls_created_idx").on(table.createdAt),
+  ],
+);

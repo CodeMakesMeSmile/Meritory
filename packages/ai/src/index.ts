@@ -3,7 +3,12 @@ export {
   createAnthropicProvider,
   type MessagesClient,
 } from "./anthropic.ts";
-export { type AiConfig, createProvider, readAiConfig } from "./config.ts";
+export {
+  type AiConfig,
+  createProvider,
+  providerPrices,
+  readAiConfig,
+} from "./config.ts";
 export { costMicroUsd, KNOWN_PRICES, type Prices, readPrices } from "./cost.ts";
 export { type AiFailure, AiReplyError } from "./errors.ts";
 export { createMockProvider } from "./mock.ts";

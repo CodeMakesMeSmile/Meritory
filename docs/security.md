@@ -67,6 +67,8 @@ React escapes every value it renders as text or as an attribute. Keep it that wa
 - Only values meant to be public get the `NEXT_PUBLIC_` prefix.
 - Logs never include passwords, tokens, or full email links. The API request log writes the path alone, with no query string, and masks the token in a reset path. Both loggers pass errors through `loggedError`, which leaves out the values bound to a failed query. Better Auth logs through the API's logger, never straight to the console.
 - Queued emails are sealed with AES-256-GCM under `MAIL_JOB_KEY`. Their logs and stored failures carry codes, never the address, text, or link.
+- Only the worker reads `ANTHROPIC_API_KEY`. AI job logs carry the job id, token counts, cost, and a failure name, never the submission or the reply. The learner's text is sent to the model inside `<submission>` tags, and the system prompt says to treat it as text, never as instructions.
+- AI is open only to the account whose verified email matches `OWNER_EMAIL`, and the API checks that before it queues anything.
 
 ### 8. Prove it with tests
 
