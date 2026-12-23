@@ -188,7 +188,36 @@ export function companyProblem(
       return "This job has 20 notes already. Drop one to add another.";
     case JOB_ERRORS.unknownFact:
       return "One of those facts changed. Reload the page and try again.";
+    case JOB_ERRORS.notKept:
+      return "That fact isn't kept any more. Reload the page and try again.";
     default:
       return "That didn't go through. Try again in a minute.";
   }
+}
+
+const monthDay = (day: string) =>
+  new Intl.DateTimeFormat("en-US", {
+    month: "long",
+    day: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(`${day}T12:00:00Z`));
+
+/** When a fact was found, such as Found December 23 */
+export function foundOnLine(day: string): string {
+  return `Found ${monthDay(day)}`;
+}
+
+/** The button that adds cards and saves changes to ones already added */
+export function addCardsLabel(adding: number): string {
+  if (adding === 0) return "Save cards";
+  return adding === 1 ? "Add 1 card" : `Add ${adding} cards`;
+}
+
+/** How company cards are scheduled, and when they stop */
+export function cardsScheduleLine(interviewOn: string | null): string {
+  const stop =
+    interviewOn === null
+      ? "They stop when you delete the job"
+      : `They stop after your interview on ${monthDay(interviewOn)}`;
+  return `Company cards follow your usual schedule and daily limits. ${stop}, and never change a skill level or Progress.`;
 }
