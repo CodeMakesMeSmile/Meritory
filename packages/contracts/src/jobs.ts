@@ -116,6 +116,63 @@ export const ConfirmMatchBody = Type.Object(
 );
 export type ConfirmMatchBody = Static<typeof ConfirmMatchBody>;
 
+export const RequestStatus = Type.Union([
+  Type.Literal("requested"),
+  Type.Literal("planned"),
+  Type.Literal("added"),
+  Type.Literal("not_planned"),
+]);
+export type RequestStatus = Static<typeof RequestStatus>;
+
+/** Asks for a skill a line of the job's match isn't covered by */
+export const RequestSkillBody = Type.Object(
+  { quote: Text(MAX_REQUIREMENT) },
+  { additionalProperties: false },
+);
+export type RequestSkillBody = Static<typeof RequestSkillBody>;
+
+/** A request in the owner's list, which never names a posting, company, or person */
+export const SkillRequestSummary = Type.Object({
+  id: Type.String(),
+  name: Type.String(),
+  status: RequestStatus,
+  /** The lesson skill it became, once added */
+  skill: Nullable(JobSkillChoice),
+  postings: Type.Integer({ minimum: 0 }),
+  people: Type.Integer({ minimum: 0 }),
+  /** The soonest interview still to come among the jobs that asked */
+  soonest: Nullable(CheckDate),
+});
+export type SkillRequestSummary = Static<typeof SkillRequestSummary>;
+
+export const SkillRequestsResponse = Type.Object(
+  {
+    requests: Type.Array(SkillRequestSummary),
+    /** Every lesson skill, for marking a request added */
+    choices: Type.Array(JobSkillChoice),
+  },
+  { $id: "SkillRequestsResponse" },
+);
+export type SkillRequestsResponse = Static<typeof SkillRequestsResponse>;
+
+export const SkillRequestParams = Type.Object({
+  id: Type.String({ pattern: UUID }),
+});
+export type SkillRequestParams = Static<typeof SkillRequestParams>;
+
+/** Where a request stands. Added needs the lesson skill it became. */
+export const SetRequestBody = Type.Object(
+  { status: RequestStatus, skill: Nullable(JobSkillRef) },
+  { additionalProperties: false },
+);
+export type SetRequestBody = Static<typeof SetRequestBody>;
+
+export const MergeRequestBody = Type.Object(
+  { into: Type.String({ pattern: UUID }) },
+  { additionalProperties: false },
+);
+export type MergeRequestBody = Static<typeof MergeRequestBody>;
+
 export const JobInterviewBody = Type.Object(
   { interviewOn: Nullable(CheckDate) },
   { additionalProperties: false },
@@ -147,9 +204,19 @@ export const PlanResponse = Type.Object(
     daysLeft: Nullable(Type.Integer()),
     /** Skills not yet Independent first, the most asked for at the top */
     learnFirst: Type.Array(PlanSkill),
-    /** What the job asks for that no lesson covers */
+    /** What the job asks for that no lesson covers, and where any request for it stands */
     notCovered: Type.Array(
-      Type.Object({ quote: Type.String(), required: Type.Boolean() }),
+      Type.Object({
+        quote: Type.String(),
+        required: Type.Boolean(),
+        request: Nullable(
+          Type.Object({
+            status: RequestStatus,
+            /** The learner's own day it was asked for */
+            requestedOn: CheckDate,
+          }),
+        ),
+      }),
     ),
     /** The chapter to start next for this job, once it's the active one */
     next: Nullable(
@@ -175,4 +242,8 @@ export const JOB_ERRORS = {
   notReadFailed: "job_not_read_failed",
   notConfirmed: "job_not_confirmed",
   unknownSkill: "job_unknown_skill",
+  lineCovered: "job_line_covered",
+  ownerOnly: "requests_owner_only",
+  addedNeedsSkill: "request_added_needs_skill",
+  cantMerge: "request_cant_merge",
 } as const;

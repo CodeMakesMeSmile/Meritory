@@ -18,9 +18,15 @@ import {
   type JobSkillChoice,
   type JobSummary,
   JobsResponse,
+  MergeRequestBody,
   PlanResponse,
+  RequestSkillBody,
+  SetRequestBody,
   type SkillProgress,
+  SkillRequestParams,
+  SkillRequestsResponse,
 } from "@meritory/contracts";
+import { recallDate } from "@meritory/learning";
 import type {
   AiService,
   AiStatus,
@@ -28,6 +34,7 @@ import type {
   JobSkill,
   JobStore,
   RecallStore,
+  SkillRequestStore,
   StoredJob,
   StoredRequirement,
 } from "@meritory/server";
@@ -47,8 +54,11 @@ export interface JobDependencies {
   today: (userId: string) => Promise<string>;
   /** The skill map's levels, so the plan and the skill map agree */
   skillLevels: SkillLevels;
-  /** Which chapters the learner has started */
-  recall: Pick<RecallStore, "cards">;
+  /** Which chapters the learner has started, and their day */
+  recall: Pick<RecallStore, "cards" | "settings">;
+  requests: SkillRequestStore;
+  /** Whether an email is the owner's, who alone sees the requests list */
+  isOwner?: (email: string) => boolean;
 }
 
 /** The chapters the learner has started, as track/chapter */
@@ -185,7 +195,7 @@ export async function registerJobRoutes(
   scope: FastifyInstance,
   deps: JobDependencies,
 ) {
-  const { store, chapters, ai, now, today, recall } = deps;
+  const { store, chapters, ai, now, today, recall, requests } = deps;
   const choices = skillChoices(chapters);
   const byKey = new Map(choices.map((choice) => [keyOf(choice), choice]));
   const offered: SkillChoice[] = choices.map((choice) => ({
@@ -547,12 +557,17 @@ export async function registerJobRoutes(
           message: "Check the match before seeing the plan.",
         });
       }
-      const [plan, day, started, stored] = await Promise.all([
+      const [plan, day, started, stored, asked, settings] = await Promise.all([
         planFor(deps, user.id, job),
         today(user.id),
         recall.cards(user.id),
         store.requirements(job.id),
+        requests.forJob(job.id),
+        recall.settings(user.id),
       ]);
+      const askedFor = new Map(asked.map((line) => [line.quote, line]));
+      const dayOf = (time: Date) =>
+        recallDate(time, settings.timeZone, settings.learner.dayStartsAt);
       const startedKeys = new Set(
         started.map(({ trackId, chapterId }) => `${trackId}/${chapterId}`),
       );
@@ -563,10 +578,16 @@ export async function registerJobRoutes(
         }),
         daysLeft: job.interviewOn ? daysBetween(day, job.interviewOn) : null,
         learnFirst: plan.learnFirst,
-        notCovered: plan.notCovered.map(({ quote, required }) => ({
-          quote,
-          required,
-        })),
+        notCovered: plan.notCovered.map(({ quote, required }) => {
+          const line = askedFor.get(quote);
+          return {
+            quote,
+            required,
+            request: line
+              ? { status: line.status, requestedOn: dayOf(line.requestedAt) }
+              : null,
+          };
+        }),
         next: job.active
           ? planNext(plan.learnFirst, chapters, startedKeys)
           : null,
@@ -596,6 +617,135 @@ export async function registerJobRoutes(
         request.body.interviewOn,
       );
       if (!saved) return refuse(reply, 404, NOT_FOUND);
+      return reply.code(204).send();
+    },
+  );
+
+  scope.post<{ Params: JobParams; Body: RequestSkillBody }>(
+    "/jobs/:id/requests",
+    {
+      bodyLimit: 4096,
+      schema: {
+        summary:
+          "Ask for a skill a line of the job's match isn't covered by. Asking again changes nothing.",
+        tags: ["jobs"],
+        params: JobParams,
+        body: RequestSkillBody,
+        response: { 204: { type: "null" } },
+      },
+      config: perMinute(JOB_LIMITS.writes, "job-writes"),
+    },
+    async (request, reply) => {
+      const { user } = request.current as CurrentSession;
+      const asked = await requests.request(
+        user.id,
+        request.params.id,
+        request.body.quote,
+      );
+      if (asked === "not_found") return refuse(reply, 404, NOT_FOUND);
+      if (asked === "covered") {
+        return refuse(reply, 409, {
+          code: JOB_ERRORS.lineCovered,
+          message: "A lesson already covers that line.",
+        });
+      }
+      return reply.code(204).send();
+    },
+  );
+
+  const ownerOnly = (reply: FastifyReply) =>
+    refuse(reply, 403, {
+      code: JOB_ERRORS.ownerOnly,
+      message: "Only the owner can see requested skills.",
+    });
+  const isOwner = (user: User) => deps.isOwner?.(user.email) ?? false;
+
+  scope.get(
+    "/skill-requests",
+    {
+      schema: {
+        summary:
+          "Requested skills with how many postings and people asked, for the owner only. Never names a posting, company, or person.",
+        tags: ["jobs"],
+        response: { 200: SkillRequestsResponse },
+      },
+      config: perMinute(JOB_LIMITS.reads, "job-reads"),
+    },
+    async (request, reply) => {
+      const { user } = request.current as CurrentSession;
+      if (!isOwner(user)) return ownerOnly(reply);
+      const listed = await requests.list(await today(user.id));
+      return {
+        requests: listed.map((item) => ({
+          ...item,
+          skill: item.skill ? (byKey.get(keyOf(item.skill)) ?? null) : null,
+        })),
+        choices,
+      } satisfies SkillRequestsResponse;
+    },
+  );
+
+  scope.put<{ Params: SkillRequestParams; Body: SetRequestBody }>(
+    "/skill-requests/:id",
+    {
+      bodyLimit: 1024,
+      schema: {
+        summary:
+          "Change where a request stands. Added names the lesson skill, which the lines that asked for it then match.",
+        tags: ["jobs"],
+        params: SkillRequestParams,
+        body: SetRequestBody,
+        response: { 204: { type: "null" } },
+      },
+      config: perMinute(JOB_LIMITS.writes, "job-writes"),
+    },
+    async (request, reply) => {
+      const { user } = request.current as CurrentSession;
+      if (!isOwner(user)) return ownerOnly(reply);
+      const { status, skill } = request.body;
+      if ((status === "added") !== (skill !== null)) {
+        return refuse(reply, 422, {
+          code: JOB_ERRORS.addedNeedsSkill,
+          message: "Pick the lesson skill when, and only when, it's added.",
+        });
+      }
+      if (skill && !byKey.has(keyOf(skill))) {
+        return refuse(reply, 422, {
+          code: JOB_ERRORS.unknownSkill,
+          message: "That skill isn't in the lessons.",
+        });
+      }
+      const saved = await requests.setStatus(request.params.id, status, skill);
+      if (!saved) return refuse(reply, 404, NOT_FOUND);
+      return reply.code(204).send();
+    },
+  );
+
+  scope.post<{ Params: SkillRequestParams; Body: MergeRequestBody }>(
+    "/skill-requests/:id/merge",
+    {
+      bodyLimit: 1024,
+      schema: {
+        summary:
+          "Fold one request into another that names the same skill, keeping everyone who asked",
+        tags: ["jobs"],
+        params: SkillRequestParams,
+        body: MergeRequestBody,
+        response: { 204: { type: "null" } },
+      },
+      config: perMinute(JOB_LIMITS.writes, "job-writes"),
+    },
+    async (request, reply) => {
+      const { user } = request.current as CurrentSession;
+      if (!isOwner(user)) return ownerOnly(reply);
+      if (request.params.id === request.body.into) {
+        return refuse(reply, 409, {
+          code: JOB_ERRORS.cantMerge,
+          message: "Pick a different request to merge it into.",
+        });
+      }
+      const merged = await requests.merge(request.params.id, request.body.into);
+      if (!merged) return refuse(reply, 404, NOT_FOUND);
       return reply.code(204).send();
     },
   );

@@ -39,8 +39,15 @@ export {
   MAX_JOB_REQUIREMENTS,
   MAX_POSTING,
   MAX_REQUIREMENT,
+  MergeRequestBody,
   PlanResponse,
   PlanSkill,
+  RequestSkillBody,
+  RequestStatus,
+  SetRequestBody,
+  SkillRequestParams,
+  SkillRequestSummary,
+  SkillRequestsResponse,
 } from "./jobs.ts";
 export { MARK_AVERAGE_WEEKS, MarksResponse, MarkWeek } from "./marks.ts";
 export {

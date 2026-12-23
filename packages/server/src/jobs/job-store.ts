@@ -1,6 +1,14 @@
-import { and, count, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import {
+  and,
+  count,
+  eq,
+  inArray,
+  isNotNull,
+  notInArray,
+  sql,
+} from "drizzle-orm";
 import type { Database } from "../db/client.ts";
-import { jobRequirements, jobs } from "../db/schema.ts";
+import { jobRequirements, jobs, skillRequestLinks } from "../db/schema.ts";
 
 export type JobStatus = "reading" | "read_failed" | "checking" | "confirmed";
 
@@ -261,6 +269,20 @@ export function createJobStore(db: Database["db"]): JobStore {
         if (match.length > 0) {
           await tx.insert(jobRequirements).values(rowsOf(id, match));
         }
+        // A request stays only while its line is still uncovered
+        const open = match.flatMap(({ quote, skill }) =>
+          skill === null ? [quote] : [],
+        );
+        await tx
+          .delete(skillRequestLinks)
+          .where(
+            and(
+              eq(skillRequestLinks.jobId, id),
+              open.length > 0
+                ? notInArray(skillRequestLinks.quote, open)
+                : undefined,
+            ),
+          );
         const [active] = await tx
           .select({ id: jobs.id })
           .from(jobs)

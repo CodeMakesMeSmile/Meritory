@@ -21,6 +21,8 @@ import {
   recallReviews,
   recordSettingsHistory,
   sessions,
+  skillRequestLinks,
+  skillRequests,
   stamps,
   trackRanks,
   users,
@@ -646,6 +648,25 @@ describe.skipIf(!url)("data export against Postgres", () => {
       chapterId: "apis",
       skillId: "api-design",
     });
+    const [asked] = await db
+      .insert(skillRequests)
+      .values({ name: "Kotlin", key: `kotlin ${randomUUID()}` })
+      .returning({ id: skillRequests.id });
+    await db.insert(skillRequestLinks).values([
+      {
+        requestId: asked?.id ?? "",
+        jobId: job,
+        userId: anna,
+        quote: "Kotlin",
+        createdAt: NOW,
+      },
+      {
+        requestId: asked?.id ?? "",
+        jobId: theirs,
+        userId: other,
+        quote: "bryn line",
+      },
+    ]);
 
     const data = await store.export(anna, NOW);
     expect(data?.jobs).toEqual([
@@ -666,6 +687,13 @@ describe.skipIf(!url)("data export against Postgres", () => {
             chapterId: "apis",
             skillId: "api-design",
             added: false,
+          },
+        ],
+        requests: [
+          {
+            quote: "Kotlin",
+            status: "requested",
+            requestedAt: NOW.toISOString(),
           },
         ],
       },

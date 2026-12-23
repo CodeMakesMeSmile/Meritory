@@ -20,6 +20,7 @@ import type {
   RankStore,
   RecallStore,
   RecordStore,
+  SkillRequestStore,
   StampStore,
 } from "@meritory/server";
 import type { FastifyInstance, FastifyReply } from "fastify";
@@ -116,6 +117,8 @@ export interface SessionDependencies {
   ai?: JobDependencies["ai"];
   /** Saved jobs and their postings, unset where tests don't need them */
   jobs?: JobStore;
+  /** Requests for skills no lesson covers, set along with jobs */
+  skillRequests?: SkillRequestStore;
   /** The server's clock, which tests replace */
   now?: () => Date;
 }
@@ -245,8 +248,8 @@ export async function registerSignedInRoutes(
 
     await scope.register((ai) => registerAiRoutes(ai, { ai: deps.ai }));
 
-    const { jobs } = deps;
-    if (jobs) {
+    const { jobs, skillRequests } = deps;
+    if (jobs && skillRequests) {
       await scope.register((scoped) =>
         registerJobRoutes(scoped, {
           store: jobs,
@@ -256,6 +259,8 @@ export async function registerSignedInRoutes(
           today,
           skillLevels,
           recall: deps.recall,
+          requests: skillRequests,
+          isOwner: deps.isOwner,
         }),
       );
     }

@@ -192,6 +192,17 @@ const ExportedJob = Type.Object(
         { additionalProperties: false },
       ),
     ),
+    /** Skills asked for from this job, and where each stands */
+    requests: Type.Array(
+      Type.Object(
+        {
+          quote: Type.String(),
+          status: Type.String(),
+          requestedAt: Time,
+        },
+        { additionalProperties: false },
+      ),
+    ),
   },
   { additionalProperties: false },
 );

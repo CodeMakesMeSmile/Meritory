@@ -24,6 +24,7 @@ import {
   createRecordStore,
   createSessionLookup,
   createSignInMethods,
+  createSkillRequestStore,
   createStampStore,
   isOwner,
   readAiSettings,
@@ -111,6 +112,7 @@ const app = await buildApp(
     ranks: createRankStore(database.db),
     stamps: createStampStore(database.db),
     jobs: createJobStore(database.db),
+    skillRequests: createSkillRequestStore(database.db),
     codeRunner: config.runner && createCodeRunner(config.runner),
     // The API only adds AI jobs, and never holds the provider key
     ai: createAiService({

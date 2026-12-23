@@ -22,6 +22,8 @@ import {
   practiceSessions,
   recallReviews,
   recordSettingsHistory,
+  skillRequestLinks,
+  skillRequests,
   stamps,
   trackRanks,
   users,
@@ -168,6 +170,8 @@ export interface ExportedJob {
     skillId: string | null;
     added: boolean;
   }[];
+  /** Skills the learner asked for from this job, and where each stands */
+  requests: { quote: string; status: string; requestedAt: Time }[];
 }
 
 export interface LearnerExport {
@@ -248,6 +252,7 @@ export function createDataExport(db: Database["db"]): DataExport {
             stampRows,
             [emails],
             requirements,
+            asked,
           ] = await Promise.all([
             ids.length
               ? tx
@@ -341,6 +346,20 @@ export function createDataExport(db: Database["db"]): DataExport {
                   .where(inArray(jobRequirements.jobId, jobIds))
                   .orderBy(asc(jobRequirements.position))
               : [],
+            tx
+              .select({
+                jobId: skillRequestLinks.jobId,
+                quote: skillRequestLinks.quote,
+                status: skillRequests.status,
+                requestedAt: skillRequestLinks.createdAt,
+              })
+              .from(skillRequestLinks)
+              .innerJoin(
+                skillRequests,
+                eq(skillRequests.id, skillRequestLinks.requestId),
+              )
+              .where(eq(skillRequestLinks.userId, userId))
+              .orderBy(asc(skillRequestLinks.createdAt)),
           ]);
 
           const undone = new Set(reviews.flatMap((row) => row.undoes ?? []));
@@ -497,6 +516,13 @@ export function createDataExport(db: Database["db"]): DataExport {
                   chapterId: item.chapterId,
                   skillId: item.skillId,
                   added: item.added,
+                })),
+              requests: asked
+                .filter((item) => item.jobId === row.id)
+                .map((item) => ({
+                  quote: item.quote,
+                  status: item.status,
+                  requestedAt: item.requestedAt.toISOString(),
                 })),
             })),
           };

@@ -10,7 +10,9 @@ import {
   createMistakeStore,
   createPracticeStore,
   createRecallStore,
+  createSkillRequestStore,
   type JobStore,
+  type SkillRequestStore,
 } from "@meritory/server";
 import { testUsers } from "@meritory/server/testing";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -88,6 +90,9 @@ async function start(options: {
   now?: () => Date;
   /** Real stores for the plan and Today, which read levels and started chapters */
   stores?: Pick<SessionDependencies, "recall" | "practice" | "mistakes">;
+  requests?: SkillRequestStore;
+  /** The owner's email, who alone sees requested skills */
+  owner?: string;
 }) {
   const sessions = options.sessions ?? {
     "session=good": signedIn(randomUUID()),
@@ -113,8 +118,11 @@ async function start(options: {
     stamps: UNREACHABLE as never,
     ...options.stores,
     jobs: options.jobs,
+    skillRequests:
+      options.requests ?? (UNREACHABLE as unknown as SkillRequestStore),
     ai: options.ai,
     now: options.now ?? (() => NOW),
+    isOwner: (email) => email === options.owner,
   });
   return app;
 }
@@ -199,6 +207,7 @@ describe("skill choices", () => {
 describe.skipIf(!url)("job routes against Postgres", () => {
   const database = createDatabase(url ?? "");
   const store = createJobStore(database.db);
+  const requests = createSkillRequestStore(database.db);
   const users = testUsers(database.db);
   const stores = {
     recall: createRecallStore(database.db),
@@ -238,7 +247,12 @@ describe.skipIf(!url)("job routes against Postgres", () => {
     ];
     for (const [status, code, error] of cases) {
       const sessions = await learner();
-      const api = await start({ jobs: store, ai: fakeAi(status).ai, sessions });
+      const api = await start({
+        jobs: store,
+        requests,
+        ai: fakeAi(status).ai,
+        sessions,
+      });
       const { res } = await create(api);
       expect(res.statusCode).toBe(code);
       expect(res.json().code).toBe(error);
@@ -255,7 +269,12 @@ describe.skipIf(!url)("job routes against Postgres", () => {
 
   it("sends the posting with the skill list, and stores a retry once", async () => {
     const { ai, sent } = fakeAi();
-    const api = await start({ jobs: store, ai, sessions: await learner() });
+    const api = await start({
+      jobs: store,
+      requests,
+      ai,
+      sessions: await learner(),
+    });
     const { res, body, payload } = await create(api);
     expect(res.statusCode).toBe(201);
     expect(body).toMatchObject({ status: "reading", requirements: [] });
@@ -272,7 +291,12 @@ describe.skipIf(!url)("job routes against Postgres", () => {
 
   it("keeps only real quotes and real skills from the reply", async () => {
     const { ai, sent, replies, forgotten } = fakeAi();
-    const api = await start({ jobs: store, ai, sessions: await learner() });
+    const api = await start({
+      jobs: store,
+      requests,
+      ai,
+      sessions: await learner(),
+    });
     const { body } = await create(api);
     const requestId = sent[0]?.requestId ?? "";
     replies.set(requestId, {
@@ -328,7 +352,12 @@ describe.skipIf(!url)("job routes against Postgres", () => {
 
   it("marks a failed read, and reads it again on request", async () => {
     const { ai, sent, replies } = fakeAi();
-    const api = await start({ jobs: store, ai, sessions: await learner() });
+    const api = await start({
+      jobs: store,
+      requests,
+      ai,
+      sessions: await learner(),
+    });
     const { body } = await create(api);
     replies.set(sent[0]?.requestId ?? "", {
       outcome: "timed_out",
@@ -358,6 +387,7 @@ describe.skipIf(!url)("job routes against Postgres", () => {
     const { ai } = fakeAi();
     const api = await start({
       jobs: store,
+      requests,
       ai,
       sessions: await learner(),
       now: () => at,
@@ -374,7 +404,12 @@ describe.skipIf(!url)("job routes against Postgres", () => {
 
   it("saves the learner's match, marks their own lines, and refuses unknown skills", async () => {
     const { ai, sent, replies } = fakeAi();
-    const api = await start({ jobs: store, ai, sessions: await learner() });
+    const api = await start({
+      jobs: store,
+      requests,
+      ai,
+      sessions: await learner(),
+    });
     const { body } = await create(api);
     replies.set(sent[0]?.requestId ?? "", {
       outcome: "done",
@@ -432,6 +467,7 @@ describe.skipIf(!url)("job routes against Postgres", () => {
   async function confirmed(
     api: NonNullable<typeof app>,
     fake: ReturnType<typeof fakeAi>,
+    open = "Talks to customers",
   ) {
     const { body } = await create(api);
     fake.replies.set(fake.sent.at(-1)?.requestId ?? "", {
@@ -451,7 +487,7 @@ describe.skipIf(!url)("job routes against Postgres", () => {
             skill: { ...CENTS, skillId: "fair-split" },
           },
           { quote: "Store money as whole cents", required: true, skill: CENTS },
-          { quote: "Talks to customers", required: true, skill: null },
+          { quote: open, required: true, skill: null },
         ],
       },
     });
@@ -464,6 +500,7 @@ describe.skipIf(!url)("job routes against Postgres", () => {
     const { ai, sent, replies } = fake;
     const api = await start({
       jobs: store,
+      requests,
       ai,
       sessions: await learner(),
       stores,
@@ -510,7 +547,7 @@ describe.skipIf(!url)("job routes against Postgres", () => {
     const fake = fakeAi();
     const { ai } = fake;
     const sessions = await learner();
-    const api = await start({ jobs: store, ai, sessions, stores });
+    const api = await start({ jobs: store, requests, ai, sessions, stores });
     const id = await confirmed(api, fake);
     const userId = sessions["session=good"]?.user.id ?? "";
     const bad = await api.inject({
@@ -569,7 +606,13 @@ describe.skipIf(!url)("job routes against Postgres", () => {
     const fake = fakeAi();
     const sessions = await learner();
     const userId = sessions["session=good"]?.user.id ?? "";
-    const api = await start({ jobs: store, ai: fake.ai, sessions, stores });
+    const api = await start({
+      jobs: store,
+      requests,
+      ai: fake.ai,
+      sessions,
+      stores,
+    });
     const first = await confirmed(api, fake);
     const second = await confirmed(api, fake);
     await api.inject({
@@ -611,6 +654,7 @@ describe.skipIf(!url)("job routes against Postgres", () => {
     const { ai } = fake;
     const api = await start({
       jobs: store,
+      requests,
       ai,
       sessions: await learner(),
       stores,
@@ -648,12 +692,166 @@ describe.skipIf(!url)("job routes against Postgres", () => {
     expect(gone.json()).toEqual(before.json());
   });
 
+  it("requests a line no lesson covers, once, and shows where it stands", async () => {
+    const fake = fakeAi();
+    const api = await start({
+      jobs: store,
+      requests,
+      ai: fake.ai,
+      sessions: await learner(),
+      stores,
+    });
+    const line = `Terraform modules ${randomUUID().slice(0, 8)}`;
+    const id = await confirmed(api, fake, line);
+    const ask = (quote: string) =>
+      api.inject({
+        method: "POST",
+        url: `/v1/jobs/${id}/requests`,
+        headers: headers(),
+        payload: { quote },
+      });
+    expect((await ask(line)).statusCode).toBe(204);
+    expect((await ask(line)).statusCode).toBe(204);
+    const covered = await ask("Store money as whole cents");
+    expect(covered.statusCode).toBe(409);
+    expect(covered.json().code).toBe(JOB_ERRORS.lineCovered);
+    expect((await ask("Not in the match")).statusCode).toBe(404);
+    expect((await ask("Kotlin\u0000")).statusCode).toBe(400);
+    const plan = await api.inject({
+      method: "GET",
+      url: `/v1/jobs/${id}/plan`,
+      headers: headers(),
+    });
+    expect(plan.json().notCovered).toEqual([
+      {
+        quote: line,
+        required: true,
+        request: { status: "requested", requestedOn: "2026-12-23" },
+      },
+    ]);
+  });
+
+  it("shows requested skills to the owner only, and never a posting, company, or person", async () => {
+    const fake = fakeAi();
+    const sessions = await learner();
+    const line = `GraphQL schema design ${randomUUID().slice(0, 8)}`;
+    const learnerApi = await start({
+      jobs: store,
+      requests,
+      ai: fake.ai,
+      sessions,
+      stores,
+    });
+    const id = await confirmed(learnerApi, fake, line);
+    await learnerApi.inject({
+      method: "POST",
+      url: `/v1/jobs/${id}/requests`,
+      headers: headers(),
+      payload: { quote: line },
+    });
+    const list = await learnerApi.inject({
+      method: "GET",
+      url: "/v1/skill-requests",
+      headers: headers(),
+    });
+    expect(list.statusCode).toBe(403);
+    expect(list.json().code).toBe(JOB_ERRORS.ownerOnly);
+    await learnerApi.close();
+
+    const api = await start({
+      jobs: store,
+      requests,
+      ai: fake.ai,
+      sessions,
+      stores,
+      owner: "learner@example.com",
+    });
+    const res = await api.inject({
+      method: "GET",
+      url: "/v1/skill-requests",
+      headers: headers(),
+    });
+    expect(res.statusCode).toBe(200);
+    const found = res
+      .json()
+      .requests.find((item: { name: string }) => item.name === line);
+    expect(found).toMatchObject({
+      status: "requested",
+      postings: 1,
+      people: 1,
+      soonest: "2027-01-12",
+    });
+    expect(res.body).not.toContain("Larkspur");
+    expect(res.body).not.toContain("learner@example.com");
+
+    const set = (payload: Record<string, unknown>, target = found.id) =>
+      api.inject({
+        method: "PUT",
+        url: `/v1/skill-requests/${target}`,
+        headers: headers(),
+        payload,
+      });
+    expect((await set({ status: "planned", skill: null })).statusCode).toBe(
+      204,
+    );
+    const needs = await set({ status: "added", skill: null });
+    expect(needs.statusCode).toBe(422);
+    expect(needs.json().code).toBe(JOB_ERRORS.addedNeedsSkill);
+    const unknown = await set({
+      status: "added",
+      skill: { ...CENTS, skillId: "made-up" },
+    });
+    expect(unknown.json().code).toBe(JOB_ERRORS.unknownSkill);
+    expect(
+      (await set({ status: "planned", skill: null }, randomUUID())).statusCode,
+    ).toBe(404);
+    expect(
+      (
+        await set({
+          status: "added",
+          skill: { ...CENTS, skillId: "record-split" },
+        })
+      ).statusCode,
+    ).toBe(204);
+
+    // The plan picks up the added skill for the line that asked for it
+    const plan = await api.inject({
+      method: "GET",
+      url: `/v1/jobs/${id}/plan`,
+      headers: headers(),
+    });
+    expect(plan.json().notCovered).toEqual([]);
+    expect(
+      plan.json().learnFirst.map((skill: { skillId: string }) => skill.skillId),
+    ).toContain("record-split");
+
+    const merge = (into: string) =>
+      api.inject({
+        method: "POST",
+        url: `/v1/skill-requests/${found.id}/merge`,
+        headers: headers(),
+        payload: { into },
+      });
+    expect((await merge(found.id)).json().code).toBe(JOB_ERRORS.cantMerge);
+    expect((await merge(randomUUID())).statusCode).toBe(404);
+  });
+
   it("answers 404 for another learner's job, everywhere", async () => {
     const { ai } = fakeAi();
-    const owner = await start({ jobs: store, ai, sessions: await learner() });
+    const owner = await start({
+      jobs: store,
+      requests,
+      ai,
+      sessions: await learner(),
+    });
     const { body } = await create(owner);
     await owner.close();
-    const api = await start({ jobs: store, ai, sessions: await learner() });
+    const api = await start({
+      jobs: store,
+      requests,
+      ai,
+      sessions: await learner(),
+    });
     const id = body.id;
     for (const route of [
       { method: "GET" as const, url: `/v1/jobs/${id}` },
@@ -665,6 +863,11 @@ describe.skipIf(!url)("job routes against Postgres", () => {
         payload: { requirements: [] },
       },
       { method: "GET" as const, url: `/v1/jobs/${id}/plan` },
+      {
+        method: "POST" as const,
+        url: `/v1/jobs/${id}/requests`,
+        payload: { quote: "Kotlin" },
+      },
       {
         method: "PUT" as const,
         url: `/v1/jobs/${id}/interview`,
@@ -682,7 +885,12 @@ describe.skipIf(!url)("job routes against Postgres", () => {
 
   it("deletes a job and its queued text", async () => {
     const { ai, sent, forgotten } = fakeAi();
-    const api = await start({ jobs: store, ai, sessions: await learner() });
+    const api = await start({
+      jobs: store,
+      requests,
+      ai,
+      sessions: await learner(),
+    });
     const { body } = await create(api);
     const res = await api.inject({
       method: "DELETE",
@@ -701,7 +909,12 @@ describe.skipIf(!url)("job routes against Postgres", () => {
 
   it("keeps HTML in a posting as plain text", async () => {
     const { ai, sent } = fakeAi();
-    const api = await start({ jobs: store, ai, sessions: await learner() });
+    const api = await start({
+      jobs: store,
+      requests,
+      ai,
+      sessions: await learner(),
+    });
     for (const attack of HTML_ATTACKS) {
       const { res } = await create(
         api,
@@ -716,7 +929,12 @@ describe.skipIf(!url)("job routes against Postgres", () => {
 
   it("limits how many postings one learner can send in a minute", async () => {
     const { ai } = fakeAi();
-    const api = await start({ jobs: store, ai, sessions: await learner() });
+    const api = await start({
+      jobs: store,
+      requests,
+      ai,
+      sessions: await learner(),
+    });
     const codes: number[] = [];
     for (let i = 0; i <= JOB_LIMITS.postings; i++) {
       codes.push((await create(api)).res.statusCode);
