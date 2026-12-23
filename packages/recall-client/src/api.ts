@@ -4,12 +4,14 @@ import type {
   MistakeRecallBody,
   MistakeRecallResponse,
   MistakesResponse,
+  ProgressResponse,
   RecallDueResponse,
   RecallRating,
   RecallSessionResponse,
   RecordReviewResponse,
   SettingsBody,
   SettingsResponse,
+  SkillsResponse,
   StartChapterResponse,
   TimeZonesResponse,
   TodayResponse,
@@ -187,6 +189,16 @@ export function createRecallApi(options: RecallApiOptions = {}) {
 
     loadMistakes() {
       return call<MistakesResponse>("/mistakes");
+    },
+
+    loadProgress() {
+      return call<ProgressResponse>("/progress");
+    },
+
+    loadSkills(trackId: string) {
+      return call<SkillsResponse>(
+        `/tracks/${encodeURIComponent(trackId)}/skills`,
+      );
     },
 
     /** A retry sends the same body, so it counts once */
