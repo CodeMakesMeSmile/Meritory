@@ -12,6 +12,7 @@ import { AppState } from "react-native";
 import { recallApi } from "./api";
 import { authClient } from "./auth-client";
 import { contentFiles } from "./content-files";
+import { sessionEnd } from "./session-end";
 import { createTimeZoneSync, deviceTimeZone } from "./time-zone";
 import { waitingReviews } from "./waiting-files";
 
@@ -51,10 +52,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setEndedElsewhere(false);
       return;
     }
-    if (isPending || !hadSession.current) return;
+    const end = sessionEnd({
+      signedIn,
+      pending: isPending,
+      hadSession: hadSession.current,
+      choseSignOut: choseSignOut.current,
+    });
+    if (!end.forget) return;
     hadSession.current = false;
     forgetAccount();
-    if (choseSignOut.current) return;
+    if (!end.endedElsewhere) return;
     setEndedElsewhere(true);
     // Removes the stored cookie, which the server no longer accepts
     authClient.signOut().catch(() => {});
