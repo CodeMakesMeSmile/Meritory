@@ -21,6 +21,14 @@ export {
 } from "./ai/ai-settings.ts";
 export { type AiWorkerLog, startAiWorker } from "./ai/ai-worker.ts";
 export {
+  type ApprovalStore,
+  type ApprovedEmail,
+  createApprovalStore,
+  MAX_APPROVED,
+  MAX_EMAIL,
+  normalEmail,
+} from "./approvals/approval-store.ts";
+export {
   type AccountSession,
   type AccountSessions,
   CONFIRM_LIMIT,
