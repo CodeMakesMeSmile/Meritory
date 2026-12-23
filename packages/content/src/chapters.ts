@@ -32,6 +32,8 @@ export type TrackChapters = {
   problems: Problem[];
   /** Worth fixing, but they don't stop the build */
   warnings: Problem[];
+  /** Skills no exercise names, which the build treats as problems */
+  unpracticed: Problem[];
 };
 
 /**
@@ -45,6 +47,7 @@ export async function loadTrackChapters(
 ): Promise<TrackChapters> {
   const problems: Problem[] = [];
   const warnings: Problem[] = [];
+  const unpracticed: Problem[] = [];
   const chapters: LoadedChapter[] = [];
   const chaptersDir = path.join(trackDir, "chapters");
   const folders = await subfolders(chaptersDir);
@@ -74,7 +77,14 @@ export async function loadTrackChapters(
   const rubrics = await loadRubrics(trackDir, problems);
   // Its track file and rubrics are still checked, but it's left out of the bundle
   if (folders.length === 0) {
-    return { track: undefined, chapters, rubrics: [], problems, warnings };
+    return {
+      track: undefined,
+      chapters,
+      rubrics: [],
+      problems,
+      warnings,
+      unpracticed,
+    };
   }
   const lines = new Map<string, (pointer: string) => number | null>();
   const cardChapter = new Map<string, string>();
@@ -132,6 +142,16 @@ export async function loadTrackChapters(
       }
     }
     const exercises = await loadExercises(dir, chapter, rubrics, ids, problems);
+    const practiced = new Set(exercises.flatMap((exercise) => exercise.skills));
+    chapter.skills.forEach((skill, index) => {
+      if (!practiced.has(skill.id)) {
+        unpracticed.push({
+          file,
+          line: read.parsed.lineAt(`/skills/${index}/id`),
+          message: `skill ${skill.id} has no exercise`,
+        });
+      }
+    });
     lines.set(file, read.parsed.lineAt);
     chapters.push({
       ...chapter,
@@ -146,7 +166,7 @@ export async function loadTrackChapters(
   checkAcrossChapters(chapters, lines, problems);
   chapters.sort((a, b) => a.order - b.order);
   const loaded = [...rubrics.values()].filter((rubric) => rubric !== undefined);
-  return { track, chapters, rubrics: loaded, problems, warnings };
+  return { track, chapters, rubrics: loaded, problems, warnings, unpracticed };
 }
 
 function checkAcrossChapters(

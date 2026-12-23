@@ -81,8 +81,13 @@ async function writeCoding(id: string, sibling: string, name: string) {
   }
 }
 
-async function writeDesign(id: string, sibling: string) {
-  const dir = path.join(chapterDir, "exercises", id);
+async function writeDesign(
+  id: string,
+  sibling: string,
+  chapter = chapterDir,
+  skill = "indexing",
+) {
+  const dir = path.join(chapter, "exercises", id);
   await write(
     path.join(dir, "exercise.yaml"),
     stringify({
@@ -90,13 +95,19 @@ async function writeDesign(id: string, sibling: string) {
       kind: "design",
       title: "Design a service",
       difficulty: "medium",
-      skills: ["indexing"],
+      skills: [skill],
       sibling,
       rubric: "design-review",
     }),
   );
   await write(path.join(dir, "statement.md"), "# Design it\n\nScale it.\n");
   await write(path.join(dir, "answer.md"), "# Model answer\n\nOne design.\n");
+}
+
+/** Two sibling design exercises that practice one skill of a chapter */
+async function writeDesignPair(chapter: string, skill: string) {
+  await writeDesign(`${skill}-one`, `${skill}-two`, chapter, skill);
+  await writeDesign(`${skill}-two`, `${skill}-one`, chapter, skill);
 }
 
 async function build() {
@@ -321,6 +332,7 @@ describe("content bundle", () => {
         },
       ]),
     );
+    await writeDesignPair(hashingDir, "lookup");
     await lockTrack(track);
     const chapters = (await built()).tracks[0]?.chapters ?? [];
     expect(chapters.map((c) => [c.id, c.confusedWith])).toEqual([
@@ -529,6 +541,7 @@ describe("card chapters", () => {
       card("next-pointer", "linking", "why"),
       card("head-first", "linking", "what"),
     ]);
+    await writeDesignPair(listsDir(), "linking");
   });
 
   it("records the chapter each card was locked in", async () => {
@@ -585,6 +598,78 @@ describe("card chapters", () => {
   });
 });
 
+describe("skills with exercises", () => {
+  // A second skill, with a card but no exercise yet
+  beforeEach(async () => {
+    await write(
+      path.join(chapterDir, "chapter.yaml"),
+      stringify({
+        id: "arrays",
+        title: "Arrays",
+        order: 1,
+        skills: [
+          { id: "indexing", name: "Reading by index" },
+          { id: "bounds", name: "Staying in bounds" },
+        ],
+      }),
+    );
+    const cards = path.join(chapterDir, "cards.yaml");
+    const text = await readFile(cards, "utf8");
+    await write(
+      cards,
+      text +
+        stringify([
+          {
+            id: "last-index",
+            skill: "bounds",
+            asks: "why",
+            type: "prompt",
+            prompt: "Why is the last index one less than the length?",
+            reworded: "What makes the last index the length minus one?",
+            points: ["Indexes start at 0."],
+            lesson: {
+              title: "Staying in bounds",
+              explanation: "Count from 0.",
+            },
+          },
+        ]),
+    );
+  });
+
+  /** Lists bounds as a skill of each of these exercises */
+  async function practiceBounds(...ids: string[]) {
+    for (const id of ids) {
+      const file = path.join(chapterDir, "exercises", id, "exercise.yaml");
+      const text = await readFile(file, "utf8");
+      await write(
+        file,
+        text.replace("- indexing\n", "- indexing\n  - bounds\n"),
+      );
+    }
+  }
+
+  it("refuses a skill no exercise names", async () => {
+    await lockTrack(track);
+    const { bundle, lines } = await build();
+    expect(bundle).toBeUndefined();
+    expect(lines).toEqual([
+      "chapters/arrays/chapter.yaml:7 skill bounds has no exercise",
+    ]);
+  });
+
+  it("counts a skill named only by design exercises", async () => {
+    await practiceBounds("url-short", "paste-bin");
+    await lockTrack(track);
+    await built();
+  });
+
+  it("counts a skill named only by coding exercises", async () => {
+    await practiceBounds("two-sum", "pair-gap");
+    await lockTrack(track);
+    await built();
+  });
+});
+
 describe("versionsJson", () => {
   it("keeps short lists on one line and breaks long ones", () => {
     const hash = "a".repeat(64);
@@ -601,7 +686,7 @@ describe("versionsJson", () => {
 });
 
 describe("track order", () => {
-  /** A track with one chapter and one card, locked so it builds */
+  /** A track with one chapter, one card, and two design exercises, locked so it builds */
   async function smallTrack(id: string, order?: number) {
     const dir = path.join(contentDir, id);
     await write(
@@ -627,6 +712,10 @@ describe("track order", () => {
           .replaceAll("indexing", "basics"),
       ),
     );
+    await cp(path.join(track, "rubrics"), path.join(dir, "rubrics"), {
+      recursive: true,
+    });
+    await writeDesignPair(chapter, "basics");
     await lockTrack(dir);
   }
 

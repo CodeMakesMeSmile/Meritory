@@ -3,6 +3,7 @@ kind: coding
 title: Share the bill
 difficulty: medium
 skills:
+  - whole-cents
   - fair-split
 sibling: council-seats
 rubric: coding-practice

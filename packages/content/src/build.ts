@@ -35,7 +35,7 @@ export async function buildBundle(trackDirs: string[]): Promise<BuildResult> {
   for (const trackDir of trackDirs) {
     problems.push(...(await loadTrackFacts(trackDir)).problems);
     const loaded = await loadTrackChapters(trackDir);
-    problems.push(...loaded.problems);
+    problems.push(...loaded.problems, ...loaded.unpracticed);
     warnings.push(...loaded.warnings);
     const { track, chapters, rubrics } = loaded;
     if (!track) continue;
