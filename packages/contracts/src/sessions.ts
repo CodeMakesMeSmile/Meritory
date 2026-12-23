@@ -44,4 +44,5 @@ export const SESSION_ERRORS = {
   currentSession: "current_session",
   wrongPassword: "wrong_password",
   lastMethod: "last_sign_in_method",
+  ownerAccount: "owner_account",
 } as const;

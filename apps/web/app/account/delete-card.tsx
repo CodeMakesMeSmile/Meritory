@@ -19,6 +19,10 @@ import { ConfirmItsYou } from "./confirm-its-you";
 const FAILED =
   "Your account wasn't deleted, and nothing was removed. Try again in a minute.";
 
+// The owner's account runs the app's AI, so the server keeps it
+export const OWNER_KEPT =
+  "This account runs Meritory's AI, so it can't be deleted. Nothing was removed.";
+
 const count = (n: number, one: string, many: string) =>
   `${n} ${n === 1 ? one : many}`;
 
@@ -89,6 +93,8 @@ export function DeleteCard({
       setAskConfirm(true);
     } else if (result.reason === "signed_out") {
       router.replace("/sign-in?next=/account");
+    } else if (result.reason === "owner_account") {
+      setError(OWNER_KEPT);
     } else if (result.reason === "rate_limited") {
       setError(waitMessage(result.retryAfter));
     } else {

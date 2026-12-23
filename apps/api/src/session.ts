@@ -88,6 +88,8 @@ export interface SessionDependencies {
   accountDeletion: AccountDeletionDependency;
   /** Reads a copy of everything the learner made */
   dataExport: DataExport;
+  /** Whether this email is the owner's, whose account can't be deleted while it runs the AI */
+  isOwner?: (email: string) => boolean;
   /** The only site allowed to send changes */
   webOrigin: string;
   content: ServedContent;
@@ -281,6 +283,14 @@ export async function registerSignedInRoutes(
       },
       async (request, reply) => {
         const { user, fresh } = request.current as CurrentSession;
+        // Before the password check, since no password would let it through
+        if (deps.isOwner?.(user.email)) {
+          return refuse(reply, 409, {
+            code: SESSION_ERRORS.ownerAccount,
+            message:
+              "This account runs Meritory's AI, so it can't be deleted. Nothing was removed.",
+          });
+        }
         if (!fresh) return needsConfirm(reply);
         const { cookies } = await deps.accountDeletion.delete(user.id);
         if (cookies.length > 0) reply.header("set-cookie", cookies);

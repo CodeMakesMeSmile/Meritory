@@ -20,6 +20,7 @@ import {
   createRecallStore,
   createSessionLookup,
   createSignInMethods,
+  isOwner,
   readAiSettings,
 } from "@meritory/server";
 import { buildApp } from "./app.ts";
@@ -67,6 +68,7 @@ const auth = createAuth({
     : undefined,
 });
 const recall = createRecallStore(database.db);
+const aiSettings = readAiSettings(process.env);
 const app = await buildApp(
   {
     pingDatabase: database.ping,
@@ -81,6 +83,7 @@ const app = await buildApp(
       providers: config.providers,
       log,
     }),
+    isOwner: (email) => isOwner(email, aiSettings),
     accountDeletion: createAccountDeletion({
       db: database.db,
       auth,
@@ -103,7 +106,7 @@ const app = await buildApp(
     ai: createAiService({
       boss,
       ledger: createAiLedger(database.db),
-      settings: readAiSettings(process.env),
+      settings: aiSettings,
       now: () => new Date(),
     }),
   },

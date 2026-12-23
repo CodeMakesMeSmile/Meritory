@@ -135,6 +135,7 @@ async function start(
   },
   accountDeletion = fakeDeletion().deletion,
   content?: ServedContent,
+  isOwner?: (email: string) => boolean,
 ) {
   app = await buildApp({
     pingDatabase: async () => databaseUp,
@@ -146,6 +147,7 @@ async function start(
     signInMethods,
     accountDeletion,
     dataExport: NO_RECALL as never,
+    isOwner,
     content: content ?? (await builtContent()),
     recall: NO_RECALL,
     practice: NO_RECALL as never,
@@ -629,6 +631,53 @@ describe("sessions", () => {
       });
       expect(res.statusCode).toBe(403);
       expect(deleted).toEqual([]);
+    });
+
+    it("keeps the owner's account, and asks for no password first", async () => {
+      for (const cookie of ["session=good", "session=stale"]) {
+        const { deletion, deleted } = fakeDeletion();
+        const app = await start(
+          true,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          deletion,
+          undefined,
+          (email) => email === ANNA.email,
+        );
+        const res = await app.inject({
+          method: "DELETE",
+          url: "/v1/me",
+          headers: as(cookie),
+        });
+        expect(res.statusCode).toBe(409);
+        expect(res.json()).toMatchObject({ code: "owner_account" });
+        expect(res.headers["set-cookie"]).toBeUndefined();
+        expect(deleted).toEqual([]);
+        await app.close();
+      }
+    });
+
+    it("still deletes an account that isn't the owner's", async () => {
+      const { deletion, deleted } = fakeDeletion();
+      const app = await start(
+        true,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        deletion,
+        undefined,
+        (email) => email === "rowan@meritory.test",
+      );
+      const res = await app.inject({
+        method: "DELETE",
+        url: "/v1/me",
+        headers: as("session=good"),
+      });
+      expect(res.statusCode).toBe(204);
+      expect(deleted).toEqual([ANNA.id]);
     });
 
     it("only ever deletes the signed-in user", async () => {
