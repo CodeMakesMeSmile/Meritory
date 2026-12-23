@@ -696,8 +696,13 @@ describe.skipIf(!url)("the Today route against Postgres", () => {
     on("2026-12-06");
     expect((await listed(0)).rehearsal).toBeNull();
     on("2026-12-07");
-    expect((await listed(0)).rehearsal).toMatchObject({
-      exerciseId: second.id,
+    const monday = await listed(0);
+    // The other exercise is owed as a check by now, so a rehearsal mustn't spoil it
+    expect(monday.items).toContainEqual(
+      expect.objectContaining({ kind: "check", exerciseId: second.id }),
+    );
+    expect(monday.rehearsal).toMatchObject({
+      exerciseId: first.id,
       daysLeft: 7,
     });
 
