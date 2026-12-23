@@ -168,6 +168,13 @@ export function pendingToday(
   );
 }
 
+/** Said before a sign-out that would remove reviews the API never got */
+export function signOutAsk(count: number): string {
+  const held =
+    count === 1 ? "1 review hasn't synced" : `${count} reviews haven't synced`;
+  return `${held} yet. Signing out removes ${count === 1 ? "it" : "them"} from this phone, so ${count === 1 ? "it" : "they"} won't count.`;
+}
+
 /** "2 reviews waiting to sync", said with what happens to them */
 export function waitingLine(count: number): string {
   if (count === 1) {

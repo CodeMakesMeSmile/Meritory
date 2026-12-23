@@ -138,6 +138,12 @@ describe("practice goal", () => {
       "This week will count neither way on your record. It uses 1 of the 2 Away weeks you have left this quarter, and it can't be taken back.",
     );
     expect(awayAsk(1)).toContain("It's your last Away week this quarter");
+    expect(awayAsk(2, 2)).toBe(
+      "This week will count neither way on your record. Your 2 practice days from this week won't count either. It uses 1 of the 2 Away weeks you have left this quarter, and it can't be taken back.",
+    );
+    expect(awayAsk(2, 1)).toContain(
+      "Your practice day from this week won't count either.",
+    );
   });
 });
 

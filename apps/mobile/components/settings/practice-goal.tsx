@@ -181,7 +181,7 @@ export function PracticeGoal({
                 Mark this week away?
               </AppText>
               <AppText variant="small" color="textSecondary">
-                {awayAsk(record.awayWeeksLeft)}
+                {awayAsk(record.awayWeeksLeft, record.thisWeek.practiceDays)}
               </AppText>
               <Button
                 label="Mark it away"

@@ -38,10 +38,11 @@ import { useSession } from "../lib/session";
 import { useTheme } from "../lib/theme";
 import { deviceTimeZone } from "../lib/time-zone";
 import { heldReviews, waitingReviews } from "../lib/waiting-files";
+import { waitingLine } from "../lib/waiting-reviews";
 
 type Load =
   | { state: "loading" }
-  | { state: "failed" }
+  | { state: "failed"; waiting: number }
   | ({
       state: "ready";
       rows: PracticeRow[];
@@ -200,7 +201,7 @@ export default function Progress() {
         (!content.ok && content.reason === "signed_out") ||
         (!progress.ok && progress.reason === "signed_out");
       if (signedOut) signOut();
-      else setLoad({ state: "failed" });
+      else setLoad({ state: "failed", waiting: held.length });
       return;
     }
     // Only a held review needs to know where today ends
@@ -257,6 +258,11 @@ export default function Progress() {
           <AppText variant="small" color="textSecondary">
             Check your connection, then try again. Nothing you've done is lost.
           </AppText>
+          {load.waiting > 0 && (
+            <AppText variant="small" color="textSecondary">
+              {waitingLine(load.waiting)}
+            </AppText>
+          )}
           <Button
             label="Try again"
             variant="secondary"

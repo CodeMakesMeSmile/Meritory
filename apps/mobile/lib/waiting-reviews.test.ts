@@ -10,6 +10,7 @@ import {
   createWaitingReviews,
   earnsMark,
   pendingToday,
+  signOutAsk,
   type WaitingStore,
   waitingLine,
 } from "./waiting-reviews";
@@ -240,6 +241,15 @@ describe("pending square", () => {
     );
     expect(waitingLine(2)).toBe(
       "2 reviews waiting to sync. They're kept on this phone until then.",
+    );
+  });
+
+  it("says what a sign-out would remove, with no blame", () => {
+    expect(signOutAsk(1)).toBe(
+      "1 review hasn't synced yet. Signing out removes it from this phone, so it won't count.",
+    );
+    expect(signOutAsk(3)).toBe(
+      "3 reviews haven't synced yet. Signing out removes them from this phone, so they won't count.",
     );
   });
 });

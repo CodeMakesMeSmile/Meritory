@@ -29,6 +29,7 @@ import { Button } from "../components/button";
 import { CountSquares } from "../components/count-squares";
 import { Heading } from "../components/heading";
 import { Screen } from "../components/screen";
+import { Confirm } from "../components/settings/parts";
 import { TextLink } from "../components/text-link";
 import { fetchContent, recallApi, recordApi } from "../lib/api";
 import { webOrigin } from "../lib/auth-client";
@@ -38,11 +39,12 @@ import { useSession } from "../lib/session";
 import { useTheme } from "../lib/theme";
 import { onPhone, WEB_ONLY } from "../lib/today";
 import { heldReviews, waitingReviews } from "../lib/waiting-files";
-import { waitingLine } from "../lib/waiting-reviews";
+import { signOutAsk, waitingLine } from "../lib/waiting-reviews";
 
 type Load =
   | { state: "loading" }
-  | { state: "failed" }
+  /** Held reviews are on the phone, so they still show when nothing loads */
+  | { state: "failed"; waiting: number }
   | {
       state: "ready";
       content: ContentResponse;
@@ -237,7 +239,18 @@ export default function Home() {
   const [hasPlan, setHasPlan] = useState(false);
   const [sampleOnly, setSampleOnly] = useState(false);
 
+  /** Reviews still on the phone when Sign out was pressed */
+  const [unsent, setUnsent] = useState(0);
+
   useEffect(() => clear, [clear]);
+
+  /** Sends what's held first, and asks before a sign-out would remove the rest */
+  async function leave() {
+    await waitingReviews.send(recallApi.saveReview);
+    const held = (await waitingReviews.list()).length;
+    if (held > 0) setUnsent(held);
+    else signOut();
+  }
 
   const refresh = useCallback(async () => {
     // Held reviews go first, so the record counts every one that can be saved
@@ -263,7 +276,12 @@ export default function Home() {
         (!due.ok && due.reason === "signed_out") ||
         (!today.ok && today.reason === "signed_out");
       if (signedOut) signOut();
-      else setLoad({ state: "failed" });
+      else {
+        setLoad({
+          state: "failed",
+          waiting: (await waitingReviews.list()).length,
+        });
+      }
       return;
     }
     const { waiting, pending } = await heldReviews(due.data.dayEndsAt);
@@ -333,6 +351,11 @@ export default function Home() {
           <AppText variant="small" color="textSecondary">
             Check your connection, then try again. Nothing you've done is lost.
           </AppText>
+          {load.waiting > 0 && (
+            <AppText variant="small" color="textSecondary">
+              {waitingLine(load.waiting)}
+            </AppText>
+          )}
           <Button
             label="Try again"
             variant="secondary"
@@ -411,7 +434,28 @@ export default function Home() {
           <TextLink label="Settings" onPress={() => router.push("/settings")} />
         </View>
       )}
-      <Button label="Sign out" variant="secondary" onPress={signOut} />
+      <Button
+        label="Sign out"
+        variant="secondary"
+        onPress={() => void leave()}
+      />
+      {unsent > 0 && (
+        <Confirm onClose={() => setUnsent(0)}>
+          <AppText variant="bodyStrong">Sign out with reviews waiting?</AppText>
+          <AppText variant="small" color="textSecondary">
+            {signOutAsk(unsent)}
+          </AppText>
+          <Button label="Stay signed in" onPress={() => setUnsent(0)} />
+          <Button
+            label="Sign out anyway"
+            variant="secondary"
+            onPress={() => {
+              setUnsent(0);
+              signOut();
+            }}
+          />
+        </Confirm>
+      )}
       <View style={styles.links}>
         <TextLink
           label="Delete account on the website"
