@@ -32,6 +32,8 @@ function Routes() {
         <Stack.Screen name="recall" />
         <Stack.Screen name="mistakes" />
         <Stack.Screen name="mistake-recall" />
+        <Stack.Screen name="progress" />
+        <Stack.Screen name="skill-map" />
         <Stack.Screen name="settings" />
       </Stack.Protected>
       <Stack.Protected guard={user === null}>

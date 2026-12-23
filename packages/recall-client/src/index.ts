@@ -83,6 +83,15 @@ export {
   withoutCurrent,
 } from "./mistakes.ts";
 export {
+  dueLine,
+  evidenceLine,
+  missedLine,
+  PRACTICE_COLUMNS,
+  type PracticeRow,
+  practiceRows,
+  recalledPercent,
+} from "./progress.ts";
+export {
   DAY_START_HOURS,
   dailySavedLine,
   dayStartHelp,
@@ -131,6 +140,20 @@ export {
   undoKeptText,
   undoRetryText,
 } from "./sitting.ts";
+export {
+  type ChapterView,
+  chapterCountWords,
+  chapterViews,
+  type DetailRow,
+  LEVEL_MAX,
+  LEVEL_PLACES,
+  levelWords,
+  mapLine,
+  type SkillPaths,
+  type SkillView,
+  skillDetails,
+  waitingLine,
+} from "./skill-map.ts";
 export { longWait, shortWait } from "./time.ts";
 export {
   isDue,
