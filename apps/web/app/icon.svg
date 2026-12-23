@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none">
+  <title>Meritory</title>
+  <style>
+    .mark { color: #191a19 }
+    @media (prefers-color-scheme: dark) { .mark { color: #e6e7e2 } }
+  </style>
+  <g class="mark" stroke="currentColor">
+    <rect x="0" y="17" width="7" height="7" fill="currentColor" stroke="none"/>
+    <rect x="9.25" y="9.25" width="5.5" height="5.5" stroke-width="1.5"/>
+    <path d="M10 14 14 10" stroke-width="1"/>
+    <rect x="17.75" y="0.75" width="5.5" height="5.5" stroke-width="1.5"/>
+  </g>
+</svg>

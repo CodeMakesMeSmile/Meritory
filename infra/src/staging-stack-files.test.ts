@@ -104,6 +104,7 @@ describe("the staging compose file", () => {
 
   it("points web's server-rendered pages at the api container", () => {
     expect(services.web?.environment?.API_ORIGIN).toBe("http://api:4000");
+    expect(services.web?.environment?.WEB_ORIGIN).toMatch(/^\$\{WEB_ORIGIN:\?/);
     const dockerfile = readFileSync(
       new URL("../../apps/web/Dockerfile", import.meta.url),
       "utf8",
