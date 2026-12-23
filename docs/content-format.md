@@ -34,7 +34,7 @@ You need the repo running locally, as described in [CONTRIBUTING.md](../CONTRIBU
 2. Write `chapter.yaml` with the chapter's title, its order in the track, and the skills it teaches.
 3. Write `explanation.md`, the text a learner reads first.
 4. Write `cards.yaml`. Give every skill at least one card that asks why or when.
-5. Optional: add exercises in pairs of siblings under `exercises/`, each naming a rubric from the track's `rubrics/` folder.
+5. Add exercises in pairs of siblings under `exercises/`, each naming a rubric from the track's `rubrics/` folder. Every skill needs at least one exercise that names it.
 6. To record hashes for new cases and versions for new or changed items, run `pnpm content:lock`.
 7. To check the whole track and build the bundle, run `pnpm content:build`. Fix each problem it prints at its file and line, then run it again until it passes.
 
@@ -318,6 +318,8 @@ pass:
 ## Exercises
 
 Each exercise is a folder in its chapter's `exercises/` folder, with `exercise.yaml` and `statement.md`. Exercises come in pairs of siblings: two exercises of the same kind in the same chapter that test the same skills in different settings, each naming the other.
+
+Every skill in a chapter needs at least one exercise, coding or design, that lists it in `skills`. The build fails until each one has.
 
 | Field | Rule |
 |---|---|

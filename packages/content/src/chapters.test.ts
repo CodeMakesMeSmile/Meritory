@@ -99,6 +99,7 @@ describe("loadTrackChapters", () => {
       rubrics: [],
       problems: [],
       warnings: [],
+      unpracticed: [],
     });
   });
 
