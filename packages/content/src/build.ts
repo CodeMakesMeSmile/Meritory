@@ -18,6 +18,8 @@ export type BuildResult = {
   /** Only built when there are no problems */
   bundle: Bundle | undefined;
   problems: Problem[];
+  /** Worth fixing, but they don't stop the build */
+  warnings: Problem[];
 };
 
 /**
@@ -27,12 +29,14 @@ export type BuildResult = {
  */
 export async function buildBundle(trackDirs: string[]): Promise<BuildResult> {
   const problems: Problem[] = [];
+  const warnings: Problem[] = [];
   const tracks: { id: string; order: number; build: () => BundleTrack }[] = [];
 
   for (const trackDir of trackDirs) {
     problems.push(...(await loadTrackFacts(trackDir)).problems);
     const loaded = await loadTrackChapters(trackDir);
     problems.push(...loaded.problems);
+    warnings.push(...loaded.warnings);
     const { track, chapters, rubrics } = loaded;
     if (!track) continue;
 
@@ -48,12 +52,12 @@ export async function buildBundle(trackDirs: string[]): Promise<BuildResult> {
     });
   }
 
-  if (problems.length > 0) return { bundle: undefined, problems };
+  if (problems.length > 0) return { bundle: undefined, problems, warnings };
   // The sort is stable, so tracks with no order stay in the order they came
   const built = tracks
     .filter((track) => track.id !== SAMPLE_TRACK || tracks.length === 1)
     .sort((a, b) => (a.order === b.order ? 0 : a.order - b.order))
     .map((track) => track.build());
   const hash = createHash("sha256").update(canonicalJson(built)).digest("hex");
-  return { bundle: { hash, tracks: built }, problems };
+  return { bundle: { hash, tracks: built }, problems, warnings };
 }

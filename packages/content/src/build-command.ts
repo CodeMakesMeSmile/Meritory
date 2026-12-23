@@ -19,7 +19,15 @@ if (error === undefined) {
 
 /** Writes the bundle, or prints every problem, and returns the exit code */
 async function build(trackDirs: string[]): Promise<number> {
-  const { bundle, problems } = await buildBundle(trackDirs);
+  const { bundle, problems, warnings } = await buildBundle(trackDirs);
+  for (const warning of warnings) {
+    console.warn(`Warning: ${formatProblem(warning, root)}`);
+  }
+  if (warnings.length > 0) {
+    console.warn(
+      `${warnings.length} ${warnings.length === 1 ? "warning" : "warnings"}, which don't stop the build`,
+    );
+  }
   if (!bundle) {
     for (const problem of problems) console.error(formatProblem(problem, root));
     const count = `${problems.length} ${problems.length === 1 ? "problem" : "problems"}`;

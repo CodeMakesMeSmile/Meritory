@@ -1,6 +1,6 @@
 import path from "node:path";
 import type { Card } from "./card.ts";
-import { checkChapterCards, loadCards } from "./cards.ts";
+import { checkChapterCards, loadCards, longAnswerWarnings } from "./cards.ts";
 import { ChapterFile, TrackFile } from "./chapter.ts";
 import {
   type LoadedExercise,
@@ -30,6 +30,8 @@ export type TrackChapters = {
   chapters: LoadedChapter[];
   rubrics: LoadedRubric[];
   problems: Problem[];
+  /** Worth fixing, but they don't stop the build */
+  warnings: Problem[];
 };
 
 /**
@@ -42,6 +44,7 @@ export async function loadTrackChapters(
   trackDir: string,
 ): Promise<TrackChapters> {
   const problems: Problem[] = [];
+  const warnings: Problem[] = [];
   const chapters: LoadedChapter[] = [];
   const chaptersDir = path.join(trackDir, "chapters");
   const folders = await subfolders(chaptersDir);
@@ -71,7 +74,7 @@ export async function loadTrackChapters(
   const rubrics = await loadRubrics(trackDir, problems);
   // Its track file and rubrics are still checked, but it's left out of the bundle
   if (folders.length === 0) {
-    return { track: undefined, chapters, rubrics: [], problems };
+    return { track: undefined, chapters, rubrics: [], problems, warnings };
   }
   const lines = new Map<string, (pointer: string) => number | null>();
   const cardChapter = new Map<string, string>();
@@ -114,6 +117,7 @@ export async function loadTrackChapters(
     }
     if (cards) {
       checkChapterCards(cardsFile, chapter, cards, problems);
+      warnings.push(...longAnswerWarnings(cardsFile, cards));
       for (const { card, index } of cards.cards) {
         const owner = cardChapter.get(card.id);
         if (owner !== undefined) {
@@ -142,7 +146,7 @@ export async function loadTrackChapters(
   checkAcrossChapters(chapters, lines, problems);
   chapters.sort((a, b) => a.order - b.order);
   const loaded = [...rubrics.values()].filter((rubric) => rubric !== undefined);
-  return { track, chapters, rubrics: loaded, problems };
+  return { track, chapters, rubrics: loaded, problems, warnings };
 }
 
 function checkAcrossChapters(
