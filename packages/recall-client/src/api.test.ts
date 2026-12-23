@@ -292,6 +292,7 @@ describe("recall api on another origin", () => {
     vi.stubGlobal("fetch", fetch);
     const api = createRecallApi({ baseUrl: "https://app.example/api/v1" });
     await api.loadSession({ company: true });
+    await api.loadMe();
     await api.loadJobs();
     await api.loadPlan("../me");
     const urls = (fetch.mock.calls as unknown as [string][]).map(
@@ -299,6 +300,7 @@ describe("recall api on another origin", () => {
     );
     expect(urls).toEqual([
       "https://app.example/api/v1/recall/session?company=true",
+      "https://app.example/api/v1/me",
       "https://app.example/api/v1/jobs",
       "https://app.example/api/v1/jobs/..%2Fme/plan",
     ]);

@@ -98,6 +98,10 @@ export function nothingLeftLine(due: RecallDueResponse): string {
   return `You've done today's work.${tomorrow}`;
 }
 
+/** Said on Home to an account that has only the sample track */
+export const SAMPLE_NOTE =
+  "You have the sample track. The full lessons open when your account is approved.";
+
 /** The line over the items after the top 3, such as "3 more today" */
 export const moreToday = (count: number) => `${count} more today`;
 
