@@ -3,6 +3,7 @@ import type {
   PracticeCause,
   PracticeSession,
 } from "@meritory/contracts";
+import { CAUSES, checkDay } from "@meritory/recall-client";
 import { readStored, writeStored } from "./device-storage";
 import { cleanScores } from "./practice";
 import {
@@ -11,20 +12,10 @@ import {
   type PracticeOutcome,
 } from "./practice-api";
 
+export { CAUSES, checkDay };
+
 /** A lesson is one line, kept here so the page doesn't load the API schemas */
 export const MAX_LESSON = 140;
-
-/** What went wrong, in the frames' order, one pick on a miss */
-export const CAUSES: readonly { value: PracticeCause; label: string }[] = [
-  { value: "unknown-approach", label: "Didn't know the approach" },
-  { value: "wrong-invariant", label: "Wrong invariant" },
-  { value: "code-bug", label: "Bug in the code" },
-  { value: "missed-edge-case", label: "Missed an edge case" },
-  { value: "unsure-language", label: "Unsure of the language" },
-  { value: "cant-explain", label: "Couldn't explain it" },
-  { value: "out-of-time", label: "Ran out of time" },
-  { value: "froze", label: "Knew it but froze" },
-];
 
 const CAUSE_VALUES: readonly string[] = CAUSES.map((c) => c.value);
 
@@ -240,17 +231,6 @@ export type DebriefTransfer = Pick<
   PracticeSession,
   "checkFor" | "nextCheck" | "ifMissed"
 >;
-
-/** "Friday, December 4" for a YYYY-MM-DD day, which is the same anywhere */
-export function checkDay(day: string) {
-  const [year = 0, month = 1, date = 1] = day.split("-").map(Number);
-  return new Intl.DateTimeFormat("en-US", {
-    timeZone: "UTC",
-    weekday: "long",
-    month: "long",
-    day: "numeric",
-  }).format(new Date(Date.UTC(year, month - 1, date)));
-}
 
 /** Reads the session for what comes after it, and nothing when it can't */
 export async function readTransfer(
