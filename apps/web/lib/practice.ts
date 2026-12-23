@@ -31,6 +31,15 @@ export function exercisePath(
   return `${chapterPath(trackId, chapterId)}/exercises/${encodeURIComponent(exerciseId)}`;
 }
 
+/** The exercise page on its Rehearse tab, which offers the timed start */
+export function rehearsePath(
+  trackId: string,
+  chapterId: string,
+  exerciseId: string,
+) {
+  return `${exercisePath(trackId, chapterId, exerciseId)}?mode=rehearse`;
+}
+
 export function findExercise(
   track: Track,
   chapter: Chapter,

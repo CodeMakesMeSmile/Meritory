@@ -7,7 +7,7 @@ import {
   TodayResponse,
   type TransferChecksResponse,
 } from "@meritory/contracts";
-import { recallDate } from "@meritory/learning";
+import { recallDate, weekStart } from "@meritory/learning";
 import type {
   CompanyStore,
   JobStore,
@@ -24,6 +24,7 @@ import { planNext } from "./plan.ts";
 import { transferChecks } from "./practice.ts";
 import { type PriorityPick, pickPriority } from "./priority.ts";
 import { companyDue, recallDue } from "./recall.ts";
+import { type RehearsalPick, suggestRehearsal } from "./rehearsal.ts";
 import type { CurrentSession } from "./session.ts";
 import type { SkillLevels } from "./skills.ts";
 import type { View } from "./view.ts";
@@ -74,13 +75,15 @@ const tieOrder = (item: TodayItem) =>
 
 /**
  * Today's work, ranked: checks and mistakes by the oldest due, then each
- * chapter's recall in content order, then mixed practice, then priority work.
+ * chapter's recall in content order, then the week's rehearsal, then mixed
+ * practice, then priority work.
  */
 export function rankToday({
   checks,
   mistakes,
   due,
   chapters,
+  rehearsal = null,
   mixed = 0,
   priority = null,
   company = [],
@@ -89,6 +92,8 @@ export function rankToday({
   mistakes: readonly Mistake[];
   due: RecallDueResponse;
   chapters: readonly ChapterKey[];
+  /** The week's timed rehearsal, or null outside the interview weeks and once one is finished */
+  rehearsal?: RehearsalPick | null;
   /** Patterns mixed practice serves today, or 0 once it's done for the day */
   mixed?: number;
   /** The weakest skill studied but not shown, or null once worked on today */
@@ -128,6 +133,8 @@ export function rankToday({
       ...owed,
       ...recall,
       ...company,
+      // Below everything owed, and above the daily extras, since it has a date
+      ...(rehearsal ? [{ kind: "rehearsal" as const, ...rehearsal }] : []),
       ...(mixed > 0 ? [{ kind: "mixed" as const, patterns: mixed }] : []),
       ...(priority ? [{ kind: "priority" as const, ...priority }] : []),
     ],
@@ -197,7 +204,7 @@ export async function registerTodayRoutes(
             now(),
           )
         : [];
-      const { timeZone, learner } = settings;
+      const { timeZone, learner, interviewDate } = settings;
       const dayOf = (time: Date) =>
         recallDate(time, timeZone, learner.dayStartsAt);
       const tracks = [...new Set(chapters.map(({ trackId }) => trackId))];
@@ -216,6 +223,14 @@ export async function registerTodayRoutes(
         mistakes,
         due,
         chapters,
+        rehearsal: suggestRehearsal({
+          chapters,
+          finished,
+          interviewDate,
+          settings: learner,
+          today,
+          weekStart: weekStart(now(), timeZone, learner.dayStartsAt),
+        }),
         mixed: mixedToday ? 0 : mixedPool(chapters, finished).length,
         priority: pickPriority({ chapters, levels, finished, today, dayOf }),
         company,

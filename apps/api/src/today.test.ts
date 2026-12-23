@@ -5,6 +5,8 @@ import {
   MAX_RUNS,
   type Mistake,
   type RecallDueResponse,
+  TODAY_SHOWN,
+  type TodayItem,
   type TransferChecksResponse,
 } from "@meritory/contracts";
 import {
@@ -205,6 +207,105 @@ describe("rankToday", () => {
     });
     expect(kinds(items)).toEqual(["recall", "mixed", "priority"]);
     expect(items.at(-1)).toEqual({ kind: "priority", ...priority });
+  });
+
+  describe("the week's rehearsal", () => {
+    const rehearsal = {
+      trackId: "dsa",
+      chapterId: "arrays",
+      exerciseId: "seat-map",
+      minutes: 45,
+      daysLeft: 12,
+    };
+    const priority = {
+      trackId: "dsa",
+      chapterId: "arrays",
+      skillId: "counting",
+      exerciseId: "pairs",
+      exerciseKind: "coding" as const,
+    };
+
+    it("comes after everything owed, and before mixed practice and priority work", () => {
+      const { items } = rankToday({
+        checks: [check("a", "2026-12-17")],
+        mistakes: [mistake()],
+        due: due([{ chapterId: "arrays", due: 0, offered: 5 }]),
+        chapters: CHAPTERS,
+        rehearsal,
+        mixed: 2,
+        priority,
+      });
+      expect(kinds(items)).toEqual([
+        "mistakes",
+        "check",
+        "recall",
+        "rehearsal",
+        "mixed",
+        "priority",
+      ]);
+      expect(items[3]).toEqual({ kind: "rehearsal", ...rehearsal });
+    });
+
+    it("takes a free place in the top three ahead of the daily extras", () => {
+      const { items } = rankToday({
+        checks: [],
+        mistakes: [],
+        due: due([{ chapterId: "arrays", due: 2, offered: 0 }]),
+        chapters: CHAPTERS,
+        rehearsal,
+        mixed: 2,
+        priority,
+      });
+      expect(kinds(items.slice(0, TODAY_SHOWN))).toEqual([
+        "recall",
+        "rehearsal",
+        "mixed",
+      ]);
+      expect(kinds(items.slice(TODAY_SHOWN))).toEqual(["priority"]);
+    });
+
+    it("never takes a top place from a check, mistakes, or recall", () => {
+      const owed = {
+        checks: [check("a", "2026-12-17")],
+        mistakes: [mistake()],
+        due: due([
+          { chapterId: "arrays", due: 4, offered: 0 },
+          { chapterId: "hashing", due: 1, offered: 0 },
+        ]),
+        chapters: CHAPTERS,
+      };
+      const without = rankToday(owed).items;
+      const { items } = rankToday({ ...owed, rehearsal, mixed: 2 });
+      expect(kinds(without)).toEqual(["mistakes", "check", "recall", "recall"]);
+      // The owed work keeps its places, so the top three are the same
+      expect(items.slice(0, without.length)).toEqual(without);
+      expect(kinds(items.slice(without.length))).toEqual([
+        "rehearsal",
+        "mixed",
+      ]);
+    });
+
+    it("is the only item when nothing else is left", () => {
+      const { items } = rankToday({
+        checks: [],
+        mistakes: [],
+        due: due([]),
+        chapters: CHAPTERS,
+        rehearsal,
+      });
+      expect(items).toEqual([{ kind: "rehearsal", ...rehearsal }]);
+    });
+
+    it("is left out when there's none", () => {
+      const { items } = rankToday({
+        checks: [],
+        mistakes: [],
+        due: due([{ chapterId: "arrays", due: 2, offered: 0 }]),
+        chapters: CHAPTERS,
+        rehearsal: null,
+      });
+      expect(kinds(items)).toEqual(["recall"]);
+    });
   });
 
   it("leaves out chapters with nothing to do today", () => {
@@ -415,7 +516,7 @@ describe.skipIf(!url)("the Today route against Postgres", () => {
         headers: { cookie: `session=${learner}`, origin: ORIGIN },
         payload,
       });
-    return { api, send, called };
+    return { api, send, called, ids };
   }
 
   const debrief = (level: number) => ({
@@ -497,6 +598,113 @@ describe.skipIf(!url)("the Today route against Postgres", () => {
     expect(level.level).toBe("learning");
     expect(level.passes).toEqual([]);
     expect(today.next).not.toEqual(CHAPTER);
+  });
+
+  it("suggests one timed rehearsal a week inside the interview weeks", async () => {
+    const { send, ids } = await learners();
+    const [first, second] = (
+      content.chapters.find(
+        ({ trackId, chapterId }) =>
+          trackId === CHAPTER.trackId && chapterId === CHAPTER.chapterId,
+      )?.exercises ?? []
+    ).filter(({ kind }) => kind === "design");
+    if (!first || !second)
+      throw new Error("The sample needs 2 design exercises");
+    const listed = async (learner: 0 | 1) => {
+      const res = await send(learner, "GET", "/v1/today");
+      expect(res.statusCode, res.body).toBe(200);
+      const items: TodayItem[] = [...res.json().top, ...res.json().more];
+      return {
+        items,
+        rehearsal: items.find(({ kind }) => kind === "rehearsal") ?? null,
+      };
+    };
+    const levels = async () =>
+      (await send(0, "GET", `/v1/tracks/${CHAPTER.trackId}/skills`))
+        .json()
+        .skills.map(
+          ({ skillId, level }: { skillId: string; level: string }) =>
+            `${skillId}: ${level}`,
+        );
+    const passed = {
+      scores: debrief(3).scores,
+      lookedUp: false,
+      explained: true,
+    };
+    /** Starts and finishes a session on the first design exercise, with a pass */
+    const finish = async (learner: 0 | 1, mode: "practice" | "rehearsal") => {
+      const timed = mode === "rehearsal";
+      const started = await send(learner, "POST", "/v1/practice/sessions", {
+        id: randomUUID(),
+        ...CHAPTER,
+        exerciseId: first.id,
+        mode,
+        ...(timed && { minutes: 45 }),
+      });
+      expect(started.statusCode, started.body).toBe(201);
+      const base = `/v1/practice/sessions/${started.json().id}`;
+      if (timed) {
+        const locked = await send(learner, "POST", `${base}/lock`, {
+          answer: "Split by nights stayed",
+        });
+        expect(locked.statusCode, locked.body).toBe(200);
+      }
+      const finished = await send(learner, "POST", `${base}/finish`, passed);
+      expect(finished.statusCode, finished.body).toBe(200);
+      expect(finished.json().passed).toBe(true);
+    };
+
+    // 12 days before the interview, and inside its 4 weeks
+    await recall.saveSettings(ids[0], { interviewDate: "2026-12-14" });
+    expect((await listed(0)).rehearsal).toBeNull();
+
+    await finish(0, "practice");
+    await finish(1, "practice");
+    const { items, rehearsal } = await listed(0);
+    expect(rehearsal).toEqual({
+      kind: "rehearsal",
+      ...CHAPTER,
+      exerciseId: first.id,
+      minutes: 45,
+      daysLeft: 12,
+    });
+    const at = items.findIndex(({ kind }) => kind === "rehearsal");
+    expect(
+      kinds(items.slice(0, at)).filter(
+        (kind) => !["check", "mistakes", "recall"].includes(kind),
+      ),
+    ).toEqual([]);
+    expect(
+      kinds(items.slice(at + 1)).filter(
+        (kind) => !["mixed", "priority"].includes(kind),
+      ),
+    ).toEqual([]);
+    // The same work with no interview date
+    expect((await listed(1)).rehearsal).toBeNull();
+
+    // The day before the interview weeks start
+    await recall.saveSettings(ids[0], { interviewDate: "2026-12-31" });
+    expect((await listed(0)).rehearsal).toBeNull();
+    await recall.saveSettings(ids[0], { interviewDate: "2026-12-14" });
+
+    const before = await levels();
+    await finish(0, "rehearsal");
+    expect(await levels()).toEqual(before);
+    expect((await listed(0)).rehearsal).toBeNull();
+
+    // Sunday is still the same week, and Monday starts the next one
+    on("2026-12-06");
+    expect((await listed(0)).rehearsal).toBeNull();
+    on("2026-12-07");
+    expect((await listed(0)).rehearsal).toMatchObject({
+      exerciseId: second.id,
+      daysLeft: 7,
+    });
+
+    on("2026-12-14");
+    expect((await listed(0)).rehearsal).toMatchObject({ daysLeft: 0 });
+    on("2026-12-15");
+    expect((await listed(0)).rehearsal).toBeNull();
   });
 
   it("shows nothing of another learner's work", async () => {

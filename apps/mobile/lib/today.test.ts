@@ -35,6 +35,14 @@ const items: TodayItem[] = [
     due: 1,
     offered: 0,
   },
+  {
+    kind: "rehearsal",
+    trackId: "sample",
+    chapterId: "splitting-amounts",
+    exerciseId: "group-trip-costs",
+    minutes: 45,
+    daysLeft: 12,
+  },
   { kind: "mixed", patterns: 2 },
   {
     kind: "priority",

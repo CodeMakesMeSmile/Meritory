@@ -105,6 +105,39 @@ describe("mixed practice", () => {
   });
 });
 
+describe("a timed rehearsal", () => {
+  const rehearsal = (daysLeft: number, minutes = 45): TodayItem => ({
+    kind: "rehearsal",
+    trackId: "sample",
+    chapterId: "splitting-amounts",
+    exerciseId: "group-trip-costs",
+    minutes,
+    daysLeft,
+  });
+
+  it("says how far off the interview is", () => {
+    expect(todayReason(rehearsal(12), TODAY)).toBe(
+      "Your interview is in 12 days.",
+    );
+    expect(todayReason(rehearsal(2), TODAY)).toBe(
+      "Your interview is in 2 days.",
+    );
+  });
+
+  it("says tomorrow and today in words", () => {
+    expect(todayReason(rehearsal(1), TODAY)).toBe(
+      "Your interview is tomorrow.",
+    );
+    expect(todayReason(rehearsal(0), TODAY)).toBe("Your interview is today.");
+  });
+
+  it("shows the minutes on the clock, and no DUE tag", () => {
+    expect(todayMeta(rehearsal(12))).toBe("45 minutes");
+    expect(todayMeta(rehearsal(12, 1))).toBe("1 minute");
+    expect(isDue(rehearsal(12))).toBe(false);
+  });
+});
+
 describe("priority work", () => {
   it("says the skill isn't shown yet, with its exercise's kind", () => {
     const item: TodayItem = {
@@ -214,6 +247,19 @@ describe("todayTitle", () => {
     expect(todayTitle({ kind: "mixed", patterns: 2 }, chapters)).toEqual({
       title: "Mixed practice",
     });
+    expect(
+      todayTitle(
+        {
+          kind: "rehearsal",
+          trackId: "sample",
+          chapterId: "splitting-amounts",
+          exerciseId: "group-trip-costs",
+          minutes: 45,
+          daysLeft: 12,
+        },
+        chapters,
+      ),
+    ).toEqual({ title: "Timed rehearsal", track });
   });
 });
 
