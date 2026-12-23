@@ -1,9 +1,18 @@
 import { randomUUID } from "node:crypto";
+import {
+  DEADLINE_GRACE_MS,
+  LISTED_SESSIONS,
+  MAX_RUNS,
+} from "@meritory/contracts";
 import { SUGGESTED_SETTINGS } from "@meritory/learning";
 import { SQL_ATTACKS } from "@meritory/security-testing";
 import {
   createDatabase,
+  createPracticeStore,
+  createRankStore,
   createRecallStore,
+  type PracticeStore,
+  type RankStore,
   type RecallStore,
 } from "@meritory/server";
 import { testUsers } from "@meritory/server/testing";
@@ -47,6 +56,8 @@ const SIGNED_IN: CurrentSession = {
 
 async function start(options: {
   recall: RecallStore;
+  practice?: PracticeStore;
+  ranks?: RankStore;
   sessions?: Record<string, CurrentSession>;
   content?: ServedContent;
   now?: () => Date;
@@ -65,10 +76,11 @@ async function start(options: {
     dataExport: UNREACHABLE as never,
     content: options.content ?? (await builtContent()),
     recall: options.recall,
-    practice: UNREACHABLE as never,
+    practice: options.practice ?? (UNREACHABLE as never),
     mistakes: UNREACHABLE as never,
     marks: UNREACHABLE as never,
     record: UNREACHABLE as never,
+    ranks: options.ranks ?? (UNREACHABLE as never),
     now: options.now,
   });
   return app;
@@ -279,6 +291,15 @@ describe("recall routes refuse bad requests before the database", () => {
 describe.skipIf(!url)("recall routes against Postgres", () => {
   const database = createDatabase(url ?? "");
   const store = createRecallStore(database.db);
+  // Saving evidence raises ranks, which read practice too
+  const ranked = {
+    practice: createPracticeStore(database.db, {
+      maxRuns: MAX_RUNS,
+      deadlineGraceMs: DEADLINE_GRACE_MS,
+      listed: LISTED_SESSIONS,
+    }),
+    ranks: createRankStore(database.db),
+  };
   const accounts = testUsers(database.db);
   let content: ServedContent;
   let clock = NINE_AM;
@@ -308,6 +329,7 @@ describe.skipIf(!url)("recall routes against Postgres", () => {
     clock = NINE_AM;
     return start({
       recall: store,
+      ...ranked,
       sessions: Object.fromEntries(people.map((p) => [p.cookie, p.session])),
       content,
       now,
@@ -348,6 +370,7 @@ describe.skipIf(!url)("recall routes against Postgres", () => {
     await app?.close();
     return start({
       recall: store,
+      ...ranked,
       sessions: { [me.cookie]: me.session },
       content: served,
       now,
@@ -670,6 +693,7 @@ describe.skipIf(!url)("recall routes against Postgres", () => {
     clock = new Date(NINE_AM.getTime() + 2 * MINUTE);
     const api2 = await start({
       recall: store,
+      ...ranked,
       sessions: { [me.cookie]: me.session },
       content: edited,
       now,
@@ -868,6 +892,7 @@ describe.skipIf(!url)("recall routes against Postgres", () => {
       clock = NINE_AM;
       const api = await start({
         recall: spied,
+        ...ranked,
         sessions: { [me.cookie]: me.session },
         content,
         now,

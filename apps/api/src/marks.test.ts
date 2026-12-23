@@ -66,6 +66,7 @@ async function start(options: {
     marks: options.marks,
     dataExport: UNREACHABLE as never,
     record: UNREACHABLE as never,
+    ranks: UNREACHABLE as never,
     now: () => NOW,
   });
   return app;

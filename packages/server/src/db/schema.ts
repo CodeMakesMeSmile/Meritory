@@ -725,3 +725,24 @@ export const awayWeeks = pgTable(
     check("away_weeks_monday", sql`extract(isodow from ${table.week}) = 1`),
   ],
 );
+
+// The highest rank each learner has reached in a track, which never drops
+export const trackRanks = pgTable(
+  "track_ranks",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    trackId: text("track_id").notNull(),
+    // Draft is where every track starts, so it's never stored
+    rank: text("rank").notNull(),
+    reachedAt: timestamp("reached_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.trackId] }),
+    check(
+      "track_ranks_rank",
+      sql`${table.rank} in ('checked', 'approved', 'signed-off')`,
+    ),
+  ],
+);

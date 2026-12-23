@@ -154,6 +154,7 @@ async function start(
     mistakes: NO_RECALL as never,
     marks: NO_RECALL as never,
     record: NO_RECALL as never,
+    ranks: NO_RECALL as never,
   });
   return app;
 }
