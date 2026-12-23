@@ -1,23 +1,24 @@
 import type {
   InterviewDateResponse,
-  MistakesResponse,
   RecallDueResponse,
-  TransferChecksResponse,
+  TodayItem,
+  TodayResponse,
   WeekHoursResponse,
 } from "@meritory/contracts";
 import {
   cappedLine,
-  nothingDueLine,
+  isDue,
+  moreToday,
+  nothingLeftLine,
   plural,
-  type QueueRow,
   queueNote,
-  queueParts,
-  queueRows,
+  todayMeta,
+  todayReason,
 } from "@meritory/recall-client";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { unstable_rethrow } from "next/navigation";
-import { type ReactNode, Suspense, use } from "react";
+import { Suspense, use } from "react";
 import { AppShell } from "@/components/app-shell";
 import { buttonClass, linkClass } from "@/components/button";
 import { CountSquares } from "@/components/count-squares";
@@ -33,14 +34,12 @@ import {
 } from "@/lib/content";
 import { hoursText, weekMinutes } from "@/lib/hours";
 import { dayName } from "@/lib/interview";
-import { mistakeNames, recallsDue } from "@/lib/mistakes";
 import { exercisePath } from "@/lib/practice";
 import {
   getContent,
   getDue,
   getInterviewDate,
-  getMistakes,
-  getTransferChecks,
+  getToday,
   getWeekHours,
   requireMe,
 } from "@/lib/server-api";
@@ -51,124 +50,114 @@ import {
   RecallButton,
 } from "./home-parts";
 
-export const metadata: Metadata = { title: "Due for recall · Meritory" };
-
-// TODO: MER-38 replaces this with the Today screen
+export const metadata: Metadata = { title: "Today · Meritory" };
 
 type Chapters = { track: Track; chapter: Chapter }[];
 type DueLoad = Promise<RecallDueResponse | null>;
 type InterviewLoad = Promise<InterviewDateResponse | null>;
 type HoursLoad = Promise<WeekHoursResponse | null>;
-type ChecksLoad = Promise<TransferChecksResponse | null>;
-type MistakesLoad = Promise<MistakesResponse | null>;
+type TodayLoad = Promise<TodayResponse | null>;
 
-/** Something due that opens on its own, unlike the cards that Start recall covers */
-function DueLink({
-  href,
-  title,
-  note,
-  children,
-}: {
-  href: string;
-  title: string;
-  /** What it is or how many, after the DUE tag */
-  note: string;
-  children: ReactNode;
-}) {
-  return (
-    <Link
-      href={href}
-      className="focus-ring group flex flex-wrap items-center justify-between gap-4 border border-border bg-card px-5 py-4 sm:flex-nowrap"
-    >
-      <span className="flex min-w-0 flex-col gap-1">
-        <span className="text-body font-semibold group-hover:underline">
-          {title}
-        </span>
-        <span className="flex flex-wrap gap-x-3 text-small">{children}</span>
-      </span>
-      <span className="flex shrink-0 items-center gap-4">
-        <DueTag />
-        <span className="font-mono text-small text-secondary">{note}</span>
-      </span>
-    </Link>
-  );
+/** What an item shows, and where it opens when it opens on its own */
+function entryOf(item: TodayItem, chapters: Chapters) {
+  const find = (trackId: string, chapterId: string) =>
+    chapters.find((c) => c.track.id === trackId && c.chapter.id === chapterId);
+  switch (item.kind) {
+    case "check":
+      return {
+        title: item.title,
+        track: find(item.trackId, item.chapterId)?.track,
+        href: exercisePath(item.trackId, item.chapterId, item.exerciseId),
+      };
+    case "mistakes":
+      return { title: "Mistakes to recall", href: "/mistakes/recall" };
+    case "recall": {
+      const found = find(item.trackId, item.chapterId);
+      // Start recall covers every chapter's cards, so a chapter doesn't open alone
+      return { title: found?.chapter.title ?? "", track: found?.track };
+    }
+    case "mixed":
+      return { title: "Mixed practice", href: "/practice/mixed" };
+    case "priority": {
+      const found = find(item.trackId, item.chapterId);
+      const skill = found?.chapter.skills.find((s) => s.id === item.skillId);
+      return {
+        title: skill?.name ?? "",
+        track: found?.track,
+        href: exercisePath(item.trackId, item.chapterId, item.exerciseId),
+      };
+    }
+  }
 }
 
-/** Siblings due a few days after a Debrief, first in the queue, each opening its exercise */
-function TransferChecks({
-  load,
+const ENTRY =
+  "flex flex-wrap items-center justify-between gap-4 border border-border bg-card px-5 py-4 sm:flex-nowrap";
+
+/** One thing to do today, with its one plain reason */
+function TodayEntry({
+  item,
+  today,
   chapters,
 }: {
-  load: ChecksLoad;
+  item: TodayItem;
+  today: string;
   chapters: Chapters;
 }) {
-  const due = use(load);
-  if (!due || due.checks.length === 0) return null;
-  return (
-    <ul aria-label="Transfer checks due" className="flex flex-col gap-3">
-      {due.checks.map((check) => {
-        const track = chapters.find((c) => c.track.id === check.trackId)?.track;
-        return (
-          <li key={check.id}>
-            <DueLink
-              href={exercisePath(
-                check.trackId,
-                check.chapterId,
-                check.exerciseId,
-              )}
-              title={check.title}
-              note={check.kind === "coding" ? "Coding" : "Design"}
-            >
-              {track && (
-                <span className="whitespace-nowrap text-gold">
-                  {trackLabel(track)}
-                </span>
-              )}
-              <span className="text-secondary">
-                Transfer check for {check.forTitle}
-              </span>
-            </DueLink>
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
-
-/** One row for every mistake to recall today. Their transfer checks have rows of their own. */
-function MistakesToRecall({ load }: { load: MistakesLoad }) {
-  const due = recallsDue(use(load)?.mistakes ?? []);
-  if (due.length === 0) return null;
-  return (
-    <DueLink
-      href="/mistakes/recall"
-      title="Mistakes to recall"
-      note={plural(due.length, "mistake")}
-    >
-      <span className="text-secondary">{mistakeNames(due)}</span>
-    </DueLink>
-  );
-}
-
-function QueueItem({ row }: { row: QueueRow }) {
-  return (
-    <li className="flex flex-wrap items-center justify-between gap-4 border border-border bg-card px-5 py-4">
-      <div className="flex flex-col gap-1">
-        <span className="text-body font-semibold">{row.chapter.title}</span>
-        <span className="flex gap-3 text-small">
-          <span className="text-gold">{trackLabel(row.track)}</span>
-          <span className="text-secondary">{queueParts(row)}</span>
+  const { title, track, href } = entryOf(item, chapters);
+  const meta = todayMeta(item);
+  const body = (
+    <>
+      <span className="flex min-w-0 flex-col gap-1">
+        <span
+          className={`text-body font-semibold ${href ? "group-hover:underline" : ""}`}
+        >
+          {title}
         </span>
-      </div>
-      <span className="flex items-center gap-4">
-        <DueTag />
-        <span className="font-mono text-small text-secondary">
-          {plural(row.due + row.offered, "card")}
+        {/* Inline, so a long reason wraps under the track instead of below it */}
+        <span className="text-small">
+          {track && (
+            <span className="mr-3 whitespace-nowrap text-gold">
+              {trackLabel(track)}
+            </span>
+          )}
+          <span className="text-secondary">{todayReason(item, today)}</span>
         </span>
       </span>
+      {(isDue(item) || meta) && (
+        <span className="flex shrink-0 items-center gap-4">
+          {isDue(item) && <DueTag />}
+          {meta && (
+            <span className="font-mono text-small text-secondary">{meta}</span>
+          )}
+        </span>
+      )}
+    </>
+  );
+  return (
+    <li>
+      {href ? (
+        <Link href={href} className={`focus-ring group ${ENTRY}`}>
+          {body}
+        </Link>
+      ) : (
+        <div className={ENTRY}>{body}</div>
+      )}
     </li>
   );
 }
+
+const keyOf = (item: TodayItem) => {
+  switch (item.kind) {
+    case "check":
+      return `check/${item.id}`;
+    case "recall":
+      return `recall/${item.trackId}/${item.chapterId}`;
+    case "priority":
+      return `priority/${item.trackId}/${item.skillId}`;
+    default:
+      return item.kind;
+  }
+};
 
 type Counts = RecallDueResponse["chapters"][number];
 
@@ -309,22 +298,32 @@ function ChaptersCard({
   );
 }
 
-/** What the counts say, worked out the same way for the header and the queue */
+/** What the counts say, worked out the same way for the header and the list */
 function homeState(due: RecallDueResponse | null, chapters: Chapters) {
-  const rows = due ? queueRows(due, chapters) : [];
   const started = (due?.chapters.length ?? 0) > 0;
   const next = chapters.find(
     ({ track, chapter }) => !countsFor(due, track, chapter),
   );
-  return { rows, started, first: chapters[0], next };
+  return { started, first: chapters[0], next };
 }
 
+const hasRecall = (today: TodayResponse) =>
+  [...today.top, ...today.more].some((item) => item.kind === "recall");
+
 /** Start recall when cards are due, since Start here holds the first chapter's button */
-function HomeAction({ load, chapters }: { load: DueLoad; chapters: Chapters }) {
+function HomeAction({
+  load,
+  todayLoad,
+  chapters,
+}: {
+  load: DueLoad;
+  todayLoad: TodayLoad;
+  chapters: Chapters;
+}) {
   const due = use(load);
-  const { rows, started } = homeState(due, chapters);
-  if (!due || !started) return null;
-  return rows.length > 0 ? <RecallButton /> : null;
+  const today = use(todayLoad);
+  if (!due || !today || !homeState(due, chapters).started) return null;
+  return hasRecall(today) ? <RecallButton /> : null;
 }
 
 /** The first chapter for a new learner, with what it teaches */
@@ -444,38 +443,22 @@ function ThisWeek({ load }: { load: HoursLoad }) {
   );
 }
 
-interface OtherLoads {
-  checks: ChecksLoad;
-  mistakes: MistakesLoad;
-}
-
-/** The heading over an empty queue, which can sit under a check or a mistake that's due */
-function NothingDue({ checks, mistakes }: OtherLoads) {
-  const others =
-    (use(checks)?.checks.length ?? 0) +
-    recallsDue(use(mistakes)?.mistakes ?? []).length;
-  return (
-    <h2 className={`text-body font-semibold ${others > 0 ? "pt-3" : ""}`}>
-      {others > 0 ? "No cards due right now" : "Nothing due right now"}
-    </h2>
-  );
-}
-
 function HomeBody({
   load,
-  others,
+  todayLoad,
   chapters,
 }: {
   load: DueLoad;
-  others: OtherLoads;
+  todayLoad: TodayLoad;
   chapters: Chapters;
 }) {
   const due = use(load);
-  const { rows, started, first, next } = homeState(due, chapters);
-  if (!due) {
+  const today = use(todayLoad);
+  const { started, first, next } = homeState(due, chapters);
+  if (!due || !today) {
     return (
       <div role="alert" className="flex flex-col gap-3">
-        <h2 className="text-body font-semibold">Your cards didn't load</h2>
+        <h2 className="text-body font-semibold">Today didn't load</h2>
         <p className="text-small text-secondary">
           Check your connection, then try again. Nothing you've done is lost.
         </p>
@@ -487,57 +470,92 @@ function HomeBody({
   }
   if (!started) {
     if (!first) return null;
+    // A check or a mistake can come before any chapter's cards
     return (
-      <StartHere
-        track={first.track}
-        chapter={first.chapter}
-        newCardsPerDay={due.newCardsPerDay}
-      />
+      <div className="flex flex-col gap-3">
+        {today.top.length > 0 && (
+          <TodayList today={today} due={due} chapters={chapters} />
+        )}
+        <StartHere
+          track={first.track}
+          chapter={first.chapter}
+          newCardsPerDay={due.newCardsPerDay}
+        />
+      </div>
     );
   }
   return (
     <div className="flex flex-col gap-3">
-      <Queue due={due} rows={rows} others={others} />
+      <TodayList today={today} due={due} chapters={chapters} />
       {next && <NextUp track={next.track} chapter={next.chapter} />}
     </div>
   );
 }
 
-/** Today's queue, or why it's empty */
-function Queue({
+/** Today's three, the rest folded under "N more today", or why there's nothing */
+function TodayList({
+  today,
   due,
-  rows,
-  others,
+  chapters,
 }: {
+  today: TodayResponse;
   due: RecallDueResponse;
-  rows: QueueRow[];
-  others: OtherLoads;
+  chapters: Chapters;
 }) {
-  const capped = cappedLine(due);
-  if (rows.length === 0 && capped) {
+  if (today.top.length === 0) {
+    const capped = cappedLine(due);
     return (
       <div className="flex flex-col gap-1">
-        <h2 className="text-body font-semibold">Done for today</h2>
-        <p className="text-small text-secondary">{capped}</p>
+        <h2 className="text-body font-semibold">
+          {capped ? "Done for today" : "That's everything for today"}
+        </h2>
+        <p className="text-small text-secondary">
+          {capped ?? nothingLeftLine(due)}
+        </p>
       </div>
     );
   }
-  if (rows.length === 0) {
-    return (
-      <div className="flex flex-col gap-1">
-        <NothingDue {...others} />
-        <p className="text-small text-secondary">{nothingDueLine(due)}</p>
-      </div>
-    );
-  }
+  const entries = (items: TodayItem[]) =>
+    items.map((item) => (
+      <TodayEntry
+        key={keyOf(item)}
+        item={item}
+        today={today.today}
+        chapters={chapters}
+      />
+    ));
   return (
     <div className="flex flex-col gap-3">
-      <ul className="flex flex-col gap-3">
-        {rows.map((row) => (
-          <QueueItem key={`${row.track.id}/${row.chapter.id}`} row={row} />
-        ))}
+      <ul aria-label="Today" className="flex flex-col gap-3">
+        {entries(today.top)}
       </ul>
-      <QueueNote fallback={queueNote(due)} />
+      {today.more.length > 0 && (
+        <details className="group">
+          <summary className="focus-ring flex h-control w-fit cursor-pointer list-none items-center gap-2 [&::-webkit-details-marker]:hidden">
+            <svg
+              width="12"
+              height="12"
+              viewBox="0 0 12 12"
+              aria-hidden="true"
+              className="shrink-0 text-primary group-open:rotate-90"
+            >
+              <path
+                d="M4 2 8 6 4 10"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+              />
+            </svg>
+            <span className="text-small font-semibold text-gold">
+              {moreToday(today.more.length)}
+            </span>
+          </summary>
+          <ul aria-label="More today" className="flex flex-col gap-3 pt-1">
+            {entries(today.more)}
+          </ul>
+        </details>
+      )}
+      {hasRecall(today) && <QueueNote fallback={queueNote(due)} />}
     </div>
   );
 }
@@ -583,13 +601,8 @@ export default async function Home({
     unstable_rethrow(error);
     return null;
   });
-  // Extra to the queue, so a failed read only leaves the checks out
-  const checks: ChecksLoad = getTransferChecks("/").catch((error: unknown) => {
-    unstable_rethrow(error);
-    return null;
-  });
-  // Left out the same way, since the Mistakes page says when they didn't load
-  const mistakes: MistakesLoad = getMistakes("/").catch((error: unknown) => {
+  // The ranked list, which says when it didn't load
+  const todayLoad: TodayLoad = getToday("/").catch((error: unknown) => {
     unstable_rethrow(error);
     return null;
   });
@@ -611,28 +624,18 @@ export default async function Home({
       <div className="mx-auto flex max-w-281 flex-col gap-6">
         <header className="flex flex-wrap items-end justify-between gap-4">
           <div className="flex flex-col gap-1">
-            <h1 className="text-display">Due for recall</h1>
+            <h1 className="text-display">Today</h1>
             <LocalDate />
           </div>
           <Suspense fallback={null}>
-            <HomeAction load={load} chapters={chapters} />
+            <HomeAction load={load} todayLoad={todayLoad} chapters={chapters} />
           </Suspense>
         </header>
         <LinkedNotice linked={linked} />
         <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_23rem]">
           <div className="flex min-w-0 flex-col gap-3">
-            <Suspense fallback={null}>
-              <TransferChecks load={checks} chapters={chapters} />
-            </Suspense>
-            <Suspense fallback={null}>
-              <MistakesToRecall load={mistakes} />
-            </Suspense>
-            <Suspense fallback={<StepsLoader label="Loading your cards" />}>
-              <HomeBody
-                load={load}
-                others={{ checks, mistakes }}
-                chapters={chapters}
-              />
+            <Suspense fallback={<StepsLoader label="Loading today's work" />}>
+              <HomeBody load={load} todayLoad={todayLoad} chapters={chapters} />
             </Suspense>
             <Suspense fallback={null}>
               <ThisWeek load={hours} />

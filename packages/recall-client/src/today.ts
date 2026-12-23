@@ -1,4 +1,4 @@
-import type { TodayItem } from "@meritory/contracts";
+import type { RecallDueResponse, TodayItem } from "@meritory/contracts";
 import { plural } from "./home.ts";
 import { dayName } from "./interview.ts";
 
@@ -65,9 +65,27 @@ export function todayMeta(item: TodayItem): string | null {
     case "mistakes":
       return plural(item.titles.length, "mistake");
     case "recall":
+      return plural(item.due + item.offered, "card");
     case "mixed":
       return null;
   }
+}
+
+/** Whether an item is due work, which gets the DUE tag */
+export const isDue = (item: TodayItem) =>
+  item.kind === "check" || item.kind === "mistakes" || item.kind === "recall";
+
+/** The line under "That's everything for today" */
+export function nothingLeftLine(due: RecallDueResponse): string {
+  const newLater =
+    due.newCardsPerDay > 0 && due.chapters.some((c) => c.new > 0);
+  const tomorrow =
+    due.dueTomorrow > 0
+      ? ` ${plural(due.dueTomorrow, "card")} ${due.dueTomorrow === 1 ? "comes" : "come"} back tomorrow${newLater ? `, plus up to ${due.newCardsPerDay} new.` : "."}`
+      : newLater
+        ? ` Up to ${due.newCardsPerDay} new cards arrive tomorrow.`
+        : "";
+  return `You've done today's work.${tomorrow}`;
 }
 
 /** The line over the items after the top 3, such as "3 more today" */
