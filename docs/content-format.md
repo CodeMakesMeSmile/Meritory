@@ -780,6 +780,8 @@ The lock also records the chapter each card is in, because learners' recall prog
 
 `content/sample/` is a small track for running the app and its tests without any lessons. `pnpm content:build` always checks it, but leaves it out of the bundle when there's another track, so learners only see it when it's all there is.
 
+The build also writes the sample track on its own to `packages/content/dist/sample.json`. With `LESSONS_FOR=approved` in `.env`, an account the owner hasn't approved gets that file, and approved accounts get the lessons. See [decision 0010](architecture/decisions/0010-lessons-for-approved-accounts.md).
+
 ## Private tracks
 
 A track whose folder starts with `private-`, like `content/private-notes/`, is ignored by git. It follows every rule above and loads in the app like any other track, but only on the machine that has it. Use one for material that mustn't be public. CI never sees private tracks, so the content check there passes without them.

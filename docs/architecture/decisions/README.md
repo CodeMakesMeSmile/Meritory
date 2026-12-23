@@ -13,3 +13,4 @@ One short file per decision that would be expensive to reverse. Each follows the
 | [0007](0007-durable-jobs-on-pg-boss.md) | Durable jobs on pg-boss | Accepted |
 | [0008](0008-staging-on-one-lightsail-server.md) | Staging on one Lightsail server | Accepted |
 | [0009](0009-lessons-in-a-private-repo.md) | Lessons in a private repo | Accepted |
+| [0010](0010-lessons-for-approved-accounts.md) | Lessons for approved accounts | Accepted |
