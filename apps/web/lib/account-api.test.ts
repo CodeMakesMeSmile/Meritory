@@ -66,6 +66,7 @@ describe("account api", () => {
       { "retry-after": "42" },
       { reason: "rate_limited", retryAfter: "42" },
     ],
+    [409, { code: "owner_account" }, {}, { reason: "owner_account" }],
     [404, { code: "not_found" }, {}, { reason: "gone" }],
     [401, { code: "unauthorized" }, {}, { reason: "signed_out" }],
     [403, { code: "forbidden" }, {}, { reason: "failed" }],

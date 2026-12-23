@@ -53,6 +53,7 @@ async function start(ai?: Pick<AiService, "status">) {
     accountSessions: UNREACHABLE as never,
     signInMethods: UNREACHABLE as never,
     accountDeletion: UNREACHABLE as never,
+    dataExport: UNREACHABLE as never,
     mistakes: UNREACHABLE as never,
     recall: UNREACHABLE as never,
     practice: UNREACHABLE as never,

@@ -12,6 +12,7 @@ export const SESSION_ERRORS = {
   currentSession: "current_session",
   wrongPassword: "wrong_password",
   lastMethod: "last_sign_in_method",
+  ownerAccount: "owner_account",
 } as const;
 
 /** What a session request came back with, in terms the page acts on */
@@ -22,6 +23,7 @@ export type AccountResult<T = undefined> =
   | { ok: false; reason: "rate_limited"; retryAfter: string | null }
   | { ok: false; reason: "gone" }
   | { ok: false; reason: "last_method" }
+  | { ok: false; reason: "owner_account" }
   | { ok: false; reason: "signed_out" }
   | { ok: false; reason: "failed" };
 
@@ -59,6 +61,9 @@ async function call<T>(
   }
   if (body?.code === SESSION_ERRORS.lastMethod) {
     return { ok: false, reason: "last_method" };
+  }
+  if (body?.code === SESSION_ERRORS.ownerAccount) {
+    return { ok: false, reason: "owner_account" };
   }
   return { ok: false, reason: "failed" };
 }
