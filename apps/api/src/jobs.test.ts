@@ -565,6 +565,47 @@ describe.skipIf(!url)("job routes against Postgres", () => {
     expect(none.json().daysLeft).toBeNull();
   });
 
+  it("switches the plan and the date to the job made active", async () => {
+    const fake = fakeAi();
+    const sessions = await learner();
+    const userId = sessions["session=good"]?.user.id ?? "";
+    const api = await start({ jobs: store, ai: fake.ai, sessions, stores });
+    const first = await confirmed(api, fake);
+    const second = await confirmed(api, fake);
+    await api.inject({
+      method: "PUT",
+      url: `/v1/jobs/${second}/interview`,
+      headers: headers(),
+      payload: { interviewOn: "2027-03-01" },
+    });
+    const plan = async (id: string) =>
+      (
+        await api.inject({
+          method: "GET",
+          url: `/v1/jobs/${id}/plan`,
+          headers: headers(),
+        })
+      ).json();
+    // The first confirmed job stays active until another is chosen
+    expect((await plan(first)).next).not.toBeNull();
+    expect((await plan(second)).next).toBeNull();
+    expect((await stores.recall.settings(userId)).interviewDate).toBe(
+      "2027-01-12",
+    );
+
+    const res = await api.inject({
+      method: "POST",
+      url: `/v1/jobs/${second}/active`,
+      headers: headers(),
+    });
+    expect(res.statusCode).toBe(204);
+    expect((await plan(first)).next).toBeNull();
+    expect((await plan(second)).next).not.toBeNull();
+    expect((await stores.recall.settings(userId)).interviewDate).toBe(
+      "2027-03-01",
+    );
+  });
+
   it("points Today at the active job's next chapter and moves nothing due", async () => {
     const fake = fakeAi();
     const { ai } = fake;
