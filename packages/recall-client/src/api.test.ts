@@ -287,6 +287,23 @@ describe("recall api on another origin", () => {
     );
   });
 
+  it("asks for company cards and a job's plan by escaped paths", async () => {
+    const fetch = reply(200, { jobs: [] });
+    vi.stubGlobal("fetch", fetch);
+    const api = createRecallApi({ baseUrl: "https://app.example/api/v1" });
+    await api.loadSession({ company: true });
+    await api.loadJobs();
+    await api.loadPlan("../me");
+    const urls = (fetch.mock.calls as unknown as [string][]).map(
+      ([url]) => url,
+    );
+    expect(urls).toEqual([
+      "https://app.example/api/v1/recall/session?company=true",
+      "https://app.example/api/v1/jobs",
+      "https://app.example/api/v1/jobs/..%2Fme/plan",
+    ]);
+  });
+
   it("keeps the content type next to the given headers", async () => {
     const fetch = reply(204);
     vi.stubGlobal("fetch", fetch);
