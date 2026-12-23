@@ -610,3 +610,62 @@ export const aiCalls = pgTable(
     index("ai_calls_created_idx").on(table.createdAt),
   ],
 );
+
+// Marks earned from checked work, each tied to the evidence that earned it
+export const marks = pgTable(
+  "marks",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    reason: text("reason").notNull(),
+    // Sets the limit for the reason, so a retried save adds nothing
+    key: text("key").notNull(),
+    // Kept as earned, so a later change to the table leaves the record alone
+    points: smallint("points").notNull(),
+    earnedAt: timestamp("earned_at", { withTimezone: true }).notNull(),
+    // The evidence, so deleting it takes its marks along
+    reviewId: uuid("review_id").references(() => recallReviews.id, {
+      onDelete: "cascade",
+    }),
+    sessionId: uuid("session_id").references(() => practiceSessions.id, {
+      onDelete: "cascade",
+    }),
+    runId: uuid("run_id").references(() => practiceRuns.id, {
+      onDelete: "cascade",
+    }),
+    mistakeId: uuid("mistake_id").references(() => mistakes.id, {
+      onDelete: "cascade",
+    }),
+  },
+  (table) => [
+    uniqueIndex("marks_key_idx").on(table.userId, table.reason, table.key),
+    index("marks_user_time_idx").on(table.userId, table.earnedAt),
+    index("marks_review_idx").on(table.reviewId),
+    index("marks_session_idx").on(table.sessionId),
+    index("marks_run_idx").on(table.runId),
+    index("marks_mistake_idx").on(table.mistakeId),
+    check(
+      "marks_reason",
+      sql`${table.reason} in ('recall-review', 'mistake-corrected', 'debrief', 'coding-revision', 'story', 'mock-loop')`,
+    ),
+    check("marks_points", sql`${table.points} > 0`),
+    check(
+      "marks_review_evidence",
+      sql`(${table.reason} = 'recall-review') = (${table.reviewId} is not null)`,
+    ),
+    check(
+      "marks_run_evidence",
+      sql`(${table.reason} = 'coding-revision') = (${table.runId} is not null)`,
+    ),
+    check(
+      "marks_mistake_evidence",
+      sql`(${table.reason} = 'mistake-corrected') = (${table.mistakeId} is not null)`,
+    ),
+    check(
+      "marks_session_evidence",
+      sql`(${table.reason} in ('mistake-corrected', 'debrief', 'story')) = (${table.sessionId} is not null)`,
+    ),
+  ],
+);

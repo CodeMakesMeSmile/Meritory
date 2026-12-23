@@ -121,6 +121,7 @@ async function start(
     content: await builtContent(),
     recall: UNREACHABLE,
     mistakes: UNREACHABLE as never,
+    marks: UNREACHABLE as never,
     practice,
     codeRunner,
   });

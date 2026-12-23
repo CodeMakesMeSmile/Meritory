@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { weekStart } from "./week.ts";
+import { recentWeeks, weekStart } from "./week.ts";
 
 const at = (iso: string) => new Date(iso);
 const TORONTO = "America/Toronto";
@@ -50,5 +50,37 @@ describe("weekStart", () => {
     const now = at("2026-12-07T00:00:00Z");
     expect(weekStart(now, "Asia/Tokyo")).toEqual(at("2026-12-06T19:00:00Z"));
     expect(weekStart(now, TORONTO)).toEqual(at("2026-11-30T09:00:00Z"));
+  });
+});
+
+describe("recentWeeks", () => {
+  it("names each week for its Monday, oldest first and ending with this one", () => {
+    // Wednesday 2026-12-02 at 3 p.m. in Toronto
+    const weeks = recentWeeks(at("2026-12-02T20:00:00Z"), 3, TORONTO);
+    expect(weeks).toEqual([
+      { date: "2026-11-16", start: at("2026-11-16T09:00:00Z") },
+      { date: "2026-11-23", start: at("2026-11-23T09:00:00Z") },
+      { date: "2026-11-30", start: at("2026-11-30T09:00:00Z") },
+    ]);
+  });
+
+  it("starts weeks before the fall clock change an hour earlier in UTC", () => {
+    // Clocks go back on Sunday 2026-11-01
+    const weeks = recentWeeks(at("2026-11-04T20:00:00Z"), 2, TORONTO);
+    expect(weeks).toEqual([
+      { date: "2026-10-26", start: at("2026-10-26T08:00:00Z") },
+      { date: "2026-11-02", start: at("2026-11-02T09:00:00Z") },
+    ]);
+  });
+
+  it("uses the day start from Settings", () => {
+    // Monday 2026-12-07 at 1 a.m. is still last week with days starting at 4 a.m.
+    const now = at("2026-12-07T06:00:00Z");
+    expect(recentWeeks(now, 1, TORONTO, 0)).toEqual([
+      { date: "2026-12-07", start: at("2026-12-07T05:00:00Z") },
+    ]);
+    expect(recentWeeks(now, 1, TORONTO, 4)).toEqual([
+      { date: "2026-11-30", start: at("2026-11-30T09:00:00Z") },
+    ]);
   });
 });

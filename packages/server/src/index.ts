@@ -71,6 +71,14 @@ export {
   type SmtpConfig,
 } from "./mail/mailer.ts";
 export {
+  createMarkStore,
+  MARK_POINTS,
+  type MarkReason,
+  type MarkStore,
+  REVISION_LIMIT,
+  STORY_RUBRIC,
+} from "./marks/mark-store.ts";
+export {
   createMistakeStore,
   type MistakeRecallInput,
   type MistakeRecallResult,
