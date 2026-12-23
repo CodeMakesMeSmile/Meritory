@@ -1,0 +1,71 @@
+import { JOB_ERRORS, type JobSummary } from "@meritory/contracts";
+import type { JobOutcome } from "./jobs-api";
+
+/** An interview day the way the Jobs table shows it, such as Tuesday, January 12 */
+export function interviewDay(day: string | null): string {
+  if (day === null) return "No date yet";
+  // Noon UTC, so the date doesn't move with the reader's time zone
+  return new Intl.DateTimeFormat("en-US", {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(`${day}T12:00:00Z`));
+}
+
+export function savedLine(count: number): string {
+  if (count === 0) return "Nothing saved yet";
+  const saved = count === 1 ? "1 saved" : `${count} saved`;
+  return `${saved}. The active job sets the order of new lessons.`;
+}
+
+/** What the Match column says for one job */
+export function matchLine(job: JobSummary): string {
+  switch (job.status) {
+    case "reading":
+      return "Reading the posting";
+    case "read_failed":
+      return "Couldn't read the posting";
+    case "checking":
+      return "Match not checked yet";
+    default:
+      return `${job.covered} of ${job.total} ${
+        job.total === 1 ? "requirement" : "requirements"
+      } covered`;
+  }
+}
+
+export function foundLine(total: number, covered: number): string {
+  const found =
+    total === 1 ? "1 requirement found" : `${total} requirements found`;
+  if (total === 0) return `${found}. Add any it missed.`;
+  const missing = total - covered;
+  const match =
+    covered === 1 ? "1 matches a lesson" : `${covered} match a lesson`;
+  const notCovered =
+    missing === 1 ? "1 isn't covered yet" : `${missing} aren't covered yet`;
+  return `${found}. ${match}, and ${notCovered}.`;
+}
+
+/** The message for a request that failed, in the page's own words */
+export function jobProblem(
+  outcome: Extract<JobOutcome<unknown>, { ok: false }>,
+) {
+  if (outcome.reason === "offline") {
+    return "You're offline. Your text is still here, so try again once you're connected.";
+  }
+  if (outcome.reason === "signed_out") {
+    return "You were signed out. Sign in again, then try once more.";
+  }
+  switch (outcome.code) {
+    case JOB_ERRORS.aiCapReached:
+      return "This month's AI budget is used up, so the posting wasn't sent. It resets on the 1st.";
+    case JOB_ERRORS.aiNotAllowed:
+    case JOB_ERRORS.aiOff:
+      return "Job prep isn't open to your account yet.";
+    case JOB_ERRORS.unknownSkill:
+      return "One of those skills isn't in the lessons anymore. Pick another.";
+    default:
+      return "The posting couldn't be read just now. Your text is still here, so try again in a minute.";
+  }
+}
