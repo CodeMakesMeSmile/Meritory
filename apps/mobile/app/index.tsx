@@ -320,6 +320,7 @@ export default function Home() {
 
       {ready && (
         <View style={styles.links}>
+          <TextLink label="Progress" onPress={() => router.push("/progress")} />
           <TextLink label="Mistakes" onPress={() => router.push("/mistakes")} />
           <TextLink label="Settings" onPress={() => router.push("/settings")} />
         </View>
