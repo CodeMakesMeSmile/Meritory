@@ -10,5 +10,8 @@
   },
   "scripts": {
     "typecheck": "tsc"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "1.24.0"
   }
 }

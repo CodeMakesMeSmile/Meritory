@@ -1,0 +1,192 @@
+import { randomUUID } from "node:crypto";
+import {
+  type AiProvider,
+  AiReplyError,
+  createMockProvider,
+  type FeedbackRequest,
+} from "@meritory/ai";
+import type { Job, PgBoss } from "pg-boss";
+import { describe, expect, it } from "vitest";
+import type { AiCallRow, AiLedger } from "./ai-ledger.ts";
+import type { AiJob } from "./ai-queue.ts";
+import { createAiHandler } from "./ai-worker.ts";
+
+const SECRET_ANSWER = "My private answer about sharding the ledger";
+const NOW = new Date("2026-12-23T12:00:00Z");
+const PRICES = { input: 0.1, output: 0.5 };
+
+const request = (): FeedbackRequest => ({
+  requestId: randomUUID(),
+  promptVersion: "p1",
+  rubricVersion: "r1",
+  submission: SECRET_ANSWER,
+});
+
+const job = (retryCount = 0, req = request()): Job<AiJob> =>
+  ({
+    id: req.requestId,
+    retryCount,
+    data: { kind: "feedback", userId: randomUUID(), request: req },
+  }) as Job<AiJob>;
+
+function fakeLedger(spent = 0, done = false) {
+  const rows: AiCallRow[] = [];
+  const ledger: AiLedger = {
+    spentSince: async () =>
+      spent + rows.reduce((sum, row) => sum + row.costMicroUsd, 0),
+    finished: async () => done,
+    record: async (row) => {
+      rows.push(row);
+    },
+    latest: async () => null,
+  };
+  return { ledger, rows };
+}
+
+function fakeLog() {
+  const lines: { details: object; message: string }[] = [];
+  const keep = (details: object, message: string) => {
+    lines.push({ details, message });
+  };
+  return { log: { info: keep, warn: keep, error: keep }, lines };
+}
+
+/** A provider that fails with the error given, and counts its calls */
+function failing(err: unknown) {
+  let calls = 0;
+  const provider: AiProvider = {
+    name: "anthropic",
+    model: "claude-haiku-5-5",
+    feedback: async () => {
+      calls++;
+      throw err;
+    },
+  };
+  return { provider, calls: () => calls };
+}
+
+function handler(
+  provider: AiProvider,
+  ledger: AiLedger,
+  log: ReturnType<typeof fakeLog>["log"],
+  capMicroUsd = 2_000_000,
+) {
+  return createAiHandler({
+    boss: {} as PgBoss,
+    provider,
+    prices: PRICES,
+    ledger,
+    settings: {
+      ownerEmail: "rowan@meritory.test",
+      monthlyCapMicroUsd: capMicroUsd,
+    },
+    log,
+    now: () => NOW,
+  });
+}
+
+describe("AI worker", () => {
+  it("records a done reply with its tokens and cost", async () => {
+    const { ledger, rows } = fakeLedger();
+    const { log, lines } = fakeLog();
+    const one = job();
+    const [result] = await handler(createMockProvider(), ledger, log)([one]);
+    expect(result).toEqual({ id: one.id, status: "completed" });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      jobId: one.id,
+      attempt: 1,
+      outcome: "done",
+    });
+    expect(lines[0]?.details).toMatchObject({
+      jobId: one.id,
+      inputTokens: expect.any(Number),
+      outputTokens: expect.any(Number),
+      costMicroUsd: expect.any(Number),
+    });
+  });
+
+  it("doesn't call the model again for a job that's already done", async () => {
+    const { ledger, rows } = fakeLedger(0, true);
+    const { provider, calls } = failing(new Error("should not be called"));
+    const [result] = await handler(provider, ledger, fakeLog().log)([job(1)]);
+    expect(result?.status).toBe("completed");
+    expect(calls()).toBe(0);
+    expect(rows).toHaveLength(0);
+  });
+
+  it("sends nothing once the month's cap is used up", async () => {
+    const { ledger, rows } = fakeLedger(2_000_000);
+    const { provider, calls } = failing(new Error("should not be called"));
+    const { log, lines } = fakeLog();
+    const [result] = await handler(provider, ledger, log)([job()]);
+    expect(result).toMatchObject({
+      status: "deadletter",
+      output: { failure: "cap_reached" },
+    });
+    expect(calls()).toBe(0);
+    expect(rows).toHaveLength(0);
+    expect(lines[0]?.message).toBe("AI cap reached, job not sent");
+  });
+
+  it("counts a refused reply toward the cap and doesn't retry it", async () => {
+    const { ledger, rows } = fakeLedger();
+    const usage = { inputTokens: 1000, outputTokens: 10 };
+    const { provider } = failing(
+      new AiReplyError("refused", usage, false, "cyber"),
+    );
+    const [result] = await handler(provider, ledger, fakeLog().log)([job()]);
+    expect(result).toMatchObject({
+      status: "deadletter",
+      output: { failure: "refused" },
+    });
+    expect(rows[0]).toMatchObject({ outcome: "refused", costMicroUsd: 105 });
+  });
+
+  it("retries a timeout and records nothing, since nothing was billed", async () => {
+    const { ledger, rows } = fakeLedger();
+    const { provider } = failing(new AiReplyError("timed_out", null, true));
+    const [result] = await handler(provider, ledger, fakeLog().log)([job()]);
+    expect(result).toMatchObject({
+      status: "failed",
+      output: { failure: "timed_out" },
+    });
+    expect(rows).toHaveLength(0);
+  });
+
+  it("gives up at once on an error retrying can't fix", async () => {
+    const { ledger } = fakeLedger();
+    const bad = Object.assign(new Error(`401 ${SECRET_ANSWER}`), {
+      name: "AuthenticationError",
+      status: 401,
+    });
+    const { provider } = failing(bad);
+    const { log, lines } = fakeLog();
+    const [result] = await handler(provider, ledger, log)([job()]);
+    expect(result).toMatchObject({
+      status: "deadletter",
+      output: { failure: "rejected" },
+    });
+    expect(lines[0]?.details).toMatchObject({
+      error: "AuthenticationError",
+      status: 401,
+    });
+  });
+
+  it("never puts the submission in a log line", async () => {
+    const { log, lines } = fakeLog();
+    const cases: AiProvider[] = [
+      createMockProvider(),
+      failing(
+        new AiReplyError("cut_off", { inputTokens: 1, outputTokens: 1 }, false),
+      ).provider,
+      failing(Object.assign(new Error(SECRET_ANSWER), { name: "Error" }))
+        .provider,
+    ];
+    for (const provider of cases) {
+      await handler(provider, fakeLedger().ledger, log)([job()]);
+    }
+    expect(lines.length).toBeGreaterThanOrEqual(3);
+    expect(JSON.stringify(lines)).not.toContain(SECRET_ANSWER);
+  });
+});

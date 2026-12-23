@@ -17,6 +17,7 @@ import type {
   RecallStore,
 } from "@meritory/server";
 import type { FastifyInstance, FastifyReply } from "fastify";
+import { type AiDependencies, registerAiRoutes } from "./ai.ts";
 import { toFetchHeaders } from "./auth-routes.ts";
 import { type CodeRunner, registerCodeRoutes } from "./code.ts";
 import { registerContentRoutes, type ServedContent } from "./content.ts";
@@ -91,6 +92,8 @@ export interface SessionDependencies {
   mistakes: MistakeStore;
   /** Checks coding answers, unset until the runner is set up */
   codeRunner?: CodeRunner;
+  /** Says whether AI is open to an account. Only the worker calls the model. */
+  ai?: AiDependencies["ai"];
   /** The server's clock, which tests replace */
   now?: () => Date;
 }
@@ -196,6 +199,8 @@ export async function registerSignedInRoutes(
         today,
       }),
     );
+
+    await scope.register((ai) => registerAiRoutes(ai, { ai: deps.ai }));
 
     await scope.register((hours) =>
       registerHoursRoutes(hours, {

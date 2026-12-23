@@ -4,6 +4,7 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import { PgBoss } from "pg-boss";
 import postgres from "postgres";
+import { setUpAiQueues } from "../ai/ai-queue.ts";
 import { setUpMailQueues } from "../mail/mail-queue.ts";
 
 const migrationsFolder = fileURLToPath(
@@ -36,5 +37,6 @@ const boss = new PgBoss({
 boss.on("error", (err) => console.error(err));
 await boss.start();
 await setUpMailQueues(boss);
+await setUpAiQueues(boss);
 await boss.stop({ graceful: false });
 console.log("Queues ready.");

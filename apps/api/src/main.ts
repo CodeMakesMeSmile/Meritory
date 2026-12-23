@@ -7,6 +7,8 @@ import {
 import {
   createAccountDeletion,
   createAccountSessions,
+  createAiLedger,
+  createAiService,
   createAuth,
   createBoss,
   createBreachCheck,
@@ -17,6 +19,7 @@ import {
   createRecallStore,
   createSessionLookup,
   createSignInMethods,
+  readAiSettings,
 } from "@meritory/server";
 import { buildApp } from "./app.ts";
 import { createCodeRunner } from "./code.ts";
@@ -94,6 +97,13 @@ const app = await buildApp(
     }),
     mistakes: createMistakeStore(database.db),
     codeRunner: config.runner && createCodeRunner(config.runner),
+    // The API only adds AI jobs, and never holds the provider key
+    ai: createAiService({
+      boss,
+      ledger: createAiLedger(database.db),
+      settings: readAiSettings(process.env),
+      now: () => new Date(),
+    }),
   },
   { logger: loggerOptions(config.logLevel) },
 );

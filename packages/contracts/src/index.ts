@@ -11,6 +11,7 @@ export {
 
 /** Prefix for every versioned route */
 export const API_PREFIX = "/v1";
+export { AiStatusResponse } from "./ai.ts";
 export {
   CODE_ERRORS,
   CODE_LANGUAGES,
