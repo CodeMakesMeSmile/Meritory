@@ -122,6 +122,7 @@ async function start(
     recall: UNREACHABLE,
     mistakes: UNREACHABLE as never,
     marks: UNREACHABLE as never,
+    record: UNREACHABLE as never,
     practice,
     codeRunner,
   });

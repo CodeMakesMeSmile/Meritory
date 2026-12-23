@@ -38,6 +38,7 @@ import {
   users,
 } from "../db/schema.ts";
 import { awardReview, removeReviewMark } from "../marks/mark-store.ts";
+import { keepingRecordHistory } from "../record/record-store.ts";
 import { type CardChecks, clockOf, syncCardMistake } from "./card-mistakes.ts";
 
 /** How long after a review Undo still works, past WCAG's 20-hour time limit exception */
@@ -425,26 +426,34 @@ export function createRecallStore(db: Database["db"]) {
     },
 
     /** Saves the device's time zone, unless the learner picked one of their own */
-    async setDeviceTimeZone(userId: string, timeZone: string): Promise<void> {
-      await db
-        .update(users)
-        .set({ timeZone })
-        .where(
-          and(
-            eq(users.id, userId),
-            notExists(
-              db
-                .select({ userId: learnerSettings.userId })
-                .from(learnerSettings)
-                .where(
-                  and(
-                    eq(learnerSettings.userId, userId),
-                    eq(learnerSettings.followDeviceTimeZone, false),
-                  ),
+    async setDeviceTimeZone(
+      userId: string,
+      timeZone: string,
+      now = new Date(),
+    ): Promise<void> {
+      await db.transaction((tx) =>
+        keepingRecordHistory(tx, userId, now, () =>
+          tx
+            .update(users)
+            .set({ timeZone })
+            .where(
+              and(
+                eq(users.id, userId),
+                notExists(
+                  db
+                    .select({ userId: learnerSettings.userId })
+                    .from(learnerSettings)
+                    .where(
+                      and(
+                        eq(learnerSettings.userId, userId),
+                        eq(learnerSettings.followDeviceTimeZone, false),
+                      ),
+                    ),
                 ),
+              ),
             ),
-          ),
-        );
+        ),
+      );
     },
 
     /** Study settings, with suggested values filling any the learner left alone */
@@ -466,34 +475,42 @@ export function createRecallStore(db: Database["db"]) {
     },
 
     /** Saves checked settings together, so a refusal changes nothing */
-    async saveSettings(userId: string, change: SettingsChange): Promise<void> {
-      await db.transaction(async (tx) => {
-        const profile: Partial<typeof users.$inferInsert> = {};
-        if (change.timeZone !== undefined) profile.timeZone = change.timeZone;
-        if (change.interviewDate !== undefined) {
-          profile.interviewDate = change.interviewDate;
-        }
-        if (Object.keys(profile).length) {
-          await tx.update(users).set(profile).where(eq(users.id, userId));
-        }
-        if (change.learner) {
-          const columns = settingsColumns(change.learner);
-          await tx
-            .insert(learnerSettings)
-            .values({ userId, ...columns })
-            .onConflictDoUpdate({
-              target: learnerSettings.userId,
-              set: columns,
-            });
-        }
-      });
+    async saveSettings(
+      userId: string,
+      change: SettingsChange,
+      now = new Date(),
+    ): Promise<void> {
+      await db.transaction((tx) =>
+        keepingRecordHistory(tx, userId, now, async () => {
+          const profile: Partial<typeof users.$inferInsert> = {};
+          if (change.timeZone !== undefined) profile.timeZone = change.timeZone;
+          if (change.interviewDate !== undefined) {
+            profile.interviewDate = change.interviewDate;
+          }
+          if (Object.keys(profile).length) {
+            await tx.update(users).set(profile).where(eq(users.id, userId));
+          }
+          if (change.learner) {
+            const columns = settingsColumns(change.learner);
+            await tx
+              .insert(learnerSettings)
+              .values({ userId, ...columns })
+              .onConflictDoUpdate({
+                target: learnerSettings.userId,
+                set: columns,
+              });
+          }
+        }),
+      );
     },
 
     /** Puts every study setting back to its suggested value */
-    async resetSettings(userId: string): Promise<void> {
-      await db
-        .delete(learnerSettings)
-        .where(eq(learnerSettings.userId, userId));
+    async resetSettings(userId: string, now = new Date()): Promise<void> {
+      await db.transaction((tx) =>
+        keepingRecordHistory(tx, userId, now, () =>
+          tx.delete(learnerSettings).where(eq(learnerSettings.userId, userId)),
+        ),
+      );
     },
 
     start,

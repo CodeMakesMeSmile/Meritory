@@ -68,6 +68,7 @@ async function start(options: {
     practice: UNREACHABLE as never,
     mistakes: UNREACHABLE as never,
     marks: UNREACHABLE as never,
+    record: UNREACHABLE as never,
     now: options.now,
   });
   return app;

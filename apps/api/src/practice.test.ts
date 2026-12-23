@@ -94,6 +94,7 @@ async function start(options: {
     practice: options.practice,
     mistakes: options.mistakes ?? (UNREACHABLE as unknown as MistakeStore),
     marks: UNREACHABLE as never,
+    record: UNREACHABLE as never,
     now: options.now,
   });
   return app;

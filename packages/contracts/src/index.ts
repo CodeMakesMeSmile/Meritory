@@ -75,6 +75,12 @@ export {
   UndoReviewResponse,
 } from "./recall.ts";
 export {
+  AwayWeekBody,
+  PracticeGoalBody,
+  RECORD_ERRORS,
+  RecordResponse,
+} from "./record.ts";
+export {
   AccountSession,
   ConfirmPasswordBody,
   EndOthersResponse,
