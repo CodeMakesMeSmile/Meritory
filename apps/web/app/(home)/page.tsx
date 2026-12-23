@@ -285,12 +285,25 @@ function ChaptersCard({
 }
 
 /** What the counts say, worked out the same way for the header and the list */
-function homeState(due: RecallDueResponse | null, chapters: Chapters) {
+function homeState(
+  due: RecallDueResponse | null,
+  chapters: Chapters,
+  today?: TodayResponse | null,
+) {
   const started = (due?.chapters.length ?? 0) > 0;
-  const next = chapters.find(
-    ({ track, chapter }) => !countsFor(due, track, chapter),
-  );
-  return { started, first: chapters[0], next };
+  // The active job can pick the next chapter, and Today says which
+  const picked = today?.next
+    ? chapters.find(
+        ({ track, chapter }) =>
+          track.id === today.next?.trackId &&
+          chapter.id === today.next?.chapterId,
+      )
+    : undefined;
+  const next =
+    picked ??
+    chapters.find(({ track, chapter }) => !countsFor(due, track, chapter));
+  // A new learner starts where the active job's plan does
+  return { started, first: picked ?? chapters[0], next };
 }
 
 const hasRecall = (today: TodayResponse) =>
@@ -440,7 +453,7 @@ function HomeBody({
 }) {
   const due = use(load);
   const today = use(todayLoad);
-  const { started, first, next } = homeState(due, chapters);
+  const { started, first, next } = homeState(due, chapters, today);
   if (!due || !today) {
     return (
       <div role="alert" className="flex flex-col gap-3">

@@ -355,7 +355,7 @@ export function CheckMatch({ job }: { job: JobResponse }) {
       })),
     });
     if (saved.ok) {
-      router.push("/jobs");
+      router.push(`/jobs/${encodeURIComponent(job.id)}/plan`);
       router.refresh();
       return;
     }

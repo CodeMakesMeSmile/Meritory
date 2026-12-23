@@ -1,10 +1,12 @@
 import { JOB_ERRORS, type JobSummary } from "@meritory/contracts";
 import { describe, expect, it } from "vitest";
 import {
+  askedLine,
   foundLine,
   interviewDay,
   jobProblem,
   matchLine,
+  planIntro,
   savedLine,
 } from "./jobs";
 
@@ -62,6 +64,40 @@ describe("job words", () => {
     expect(jobProblem({ ok: false, reason: "offline" })).toContain("offline");
     expect(jobProblem({ ok: false, reason: "failed" })).toBe(
       "The posting couldn't be read just now. Your text is still here, so try again in a minute.",
+    );
+  });
+});
+
+describe("plan words", () => {
+  const dated = job({ interviewOn: "2027-01-12" });
+
+  it("says how long until the interview, or that it has passed", () => {
+    expect(planIntro(dated, 20)).toBe(
+      "Backend Developer at Larkspur Payments. Interview on Tuesday, January 12, in 20 days.",
+    );
+    expect(planIntro(dated, 1)).toContain("tomorrow.");
+    expect(planIntro(dated, 0)).toContain("Interview today.");
+    expect(planIntro(dated, -3)).toContain("has passed.");
+    expect(planIntro(job(), null)).toContain("No interview date yet.");
+  });
+
+  it("says why a skill is where it is", () => {
+    const skill = {
+      trackId: "design",
+      chapterId: "apis",
+      skillId: "idempotency",
+      name: "Idempotency keys",
+      track: "System design",
+      level: "unseen" as const,
+      asked: 2,
+      required: true,
+    };
+    expect(askedLine(skill)).toBe("Asked for twice. Unseen.");
+    expect(askedLine({ ...skill, asked: 3, required: false })).toBe(
+      "Asked for 3 times. Nice to have. Unseen.",
+    );
+    expect(askedLine({ ...skill, asked: 1, level: "independent" })).toBe(
+      "Asked for once. Already Independent, so it stays in your reviews.",
     );
   });
 });

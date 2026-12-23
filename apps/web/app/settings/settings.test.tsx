@@ -151,6 +151,29 @@ describe("Settings", () => {
     expect(html).toContain("Remove date");
   });
 
+  it("shows the active job's date, changed on its plan, with no date field", async () => {
+    api.settings = response({
+      interview: {
+        date: "2027-01-12",
+        startsOn: "2026-12-15",
+        status: "on",
+        target: 0.95,
+        job: {
+          id: "j1",
+          title: "Backend Developer",
+          company: "Larkspur Payments",
+        },
+      },
+    });
+    const html = await page();
+    expect(html).toContain(
+      "January 12, 2027, from your active job, Backend Developer at Larkspur Payments.",
+    );
+    expect(html).toContain('href="/jobs/j1/plan"');
+    expect(html).not.toContain('id="interview-date"');
+    expect(html).not.toContain("Remove date");
+  });
+
   it("offers the learner's data as a file, just before Reset all", async () => {
     const html = await page();
     const card = html.indexOf(">Your data</h2>");

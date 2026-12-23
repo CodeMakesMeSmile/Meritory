@@ -230,6 +230,32 @@ describe("Home", () => {
     expect(html).not.toContain("Start with");
   });
 
+  it("offers the active job's next chapter when Today names one", async () => {
+    const book = content();
+    book.tracks[0]?.chapters.push(
+      chapter("graphs", "Graph basics", 3) as never,
+    );
+    api.content = book;
+    api.due = due({ chapters: [counts("pointers", 3, 0)] });
+    api.today = {
+      ...recallToday(api.due as RecallDueResponse),
+      next: { trackId: "dsa", chapterId: "graphs" },
+    };
+    const html = await home();
+    expect(html).toContain("Read Graph basics");
+    expect(html).not.toContain("Read Array basics");
+  });
+
+  it("starts a new learner where the active job's plan does", async () => {
+    api.due = due({ chapters: [] });
+    api.today = {
+      ...recallToday(api.due as RecallDueResponse),
+      next: { trackId: "dsa", chapterId: "arrays" },
+    };
+    const html = await home();
+    expect(html).toContain("Start with Array basics");
+  });
+
   it("has no Next up once every chapter is started", async () => {
     api.due = due({
       chapters: [counts("arrays", 3, 0), counts("pointers", 0, 0)],
