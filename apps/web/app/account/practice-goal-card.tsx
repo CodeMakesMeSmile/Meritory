@@ -3,7 +3,7 @@
 import type { RecordResponse, Weekday } from "@meritory/contracts";
 import { awayLine, SAVE_OFFLINE } from "@meritory/recall-client";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Alert } from "@/components/alert";
 import { Button } from "@/components/button";
 import { Dialog } from "@/components/dialog";
@@ -93,6 +93,7 @@ export function PracticeGoalCard({
     "goal" | "away" | "summary" | "reminder" | null
   >(null);
   const [askAway, setAskAway] = useState(false);
+  const awayHeading = useRef<HTMLHeadingElement>(null);
   const summaryId = useId();
   const reminderId = useId();
 
@@ -118,12 +119,12 @@ export function PracticeGoalCard({
   /** Keeps the new record, or says why the change didn't go through */
   function settle(
     result: RecordResult<RecordResponse>,
-    saved: (next: RecordResponse) => string,
+    saved: ((next: RecordResponse) => string) | null,
     failed: string,
   ) {
     if (result.ok) {
       setRecord(result.data);
-      setNotice({ tone: "success", text: saved(result.data) });
+      if (saved) setNotice({ tone: "success", text: saved(result.data) });
     } else if (result.reason === "signed_out") {
       toSignIn();
     } else if (result.reason === "offline") {
@@ -157,6 +158,8 @@ export function PracticeGoalCard({
     const result = await addAwayWeek(week);
     setSaving(null);
     settle(result, () => "Done. This week counts neither way.", AWAY_FAILED);
+    // The button goes once the week is Away, so focus moves to what it changed
+    if (result.ok) awayHeading.current?.focus();
   }
 
   async function changeEmails(
@@ -168,7 +171,8 @@ export function PracticeGoalCard({
     setSaving(part);
     const result = await setPracticeEmails(change);
     setSaving(null);
-    settle(result, () => "Saved.", EMAIL_FAILED);
+    // The row's own line says the new state, so no notice repeats it
+    settle(result, null, EMAIL_FAILED);
   }
 
   const picked = record ? String(record.nextGoal ?? record.goal) : "3";
@@ -202,17 +206,24 @@ export function PracticeGoalCard({
           />
           <Row className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <h3 className="text-body font-semibold">Away weeks</h3>
+              <h3
+                ref={awayHeading}
+                tabIndex={-1}
+                className="focus-ring text-body font-semibold"
+              >
+                Away weeks
+              </h3>
               <p className="text-small text-secondary">{awayLine(record)}</p>
             </div>
             {canMarkAway && (
               <Button
                 variant="secondary"
                 className="w-full sm:w-50"
-                disabled={saving !== null}
                 waiting={saving === "away"}
                 aria-busy={saving === "away"}
-                onClick={() => setAskAway(true)}
+                onClick={() => {
+                  if (!saving) setAskAway(true);
+                }}
               >
                 {saving === "away" ? "Marking" : "Mark this week away"}
               </Button>
@@ -223,14 +234,15 @@ export function PracticeGoalCard({
               <h3 id={summaryId} className="text-body font-semibold">
                 Monday summary
               </h3>
-              <p className="text-small text-secondary">
+              <p className="text-small text-secondary" aria-live="polite">
                 {summaryLine(record.weeklySummary)}
               </p>
             </div>
             <Button
               variant="secondary"
               className="w-full sm:w-50"
-              disabled={saving !== null}
+              // Not disabled while saving, which would drop keyboard focus
+              aria-disabled={saving !== null || undefined}
               aria-busy={saving === "summary"}
               aria-describedby={summaryId}
               onClick={() =>
@@ -248,14 +260,14 @@ export function PracticeGoalCard({
                 <h3 id={reminderId} className="text-body font-semibold">
                   Goal reminder
                 </h3>
-                <p className="text-small text-secondary">
+                <p className="text-small text-secondary" aria-live="polite">
                   {reminderLine(record.reminderDay)}
                 </p>
               </div>
               <Button
                 variant="secondary"
                 className="w-full sm:w-50"
-                disabled={saving !== null}
+                aria-disabled={saving !== null || undefined}
                 aria-busy={saving === "reminder"}
                 aria-describedby={reminderId}
                 onClick={() =>
