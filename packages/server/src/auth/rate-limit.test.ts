@@ -4,6 +4,7 @@ import { eq, inArray, like, or } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createDatabase } from "../db/client.ts";
 import { rateLimits, users } from "../db/schema.ts";
+import type { Mail } from "../mail/mailer.ts";
 import { SIGN_IN_FAILURE_LIMIT, signInFailureKey } from "./account-limits.ts";
 import { APP_SESSION_LIMIT, createAuth } from "./auth.ts";
 
@@ -19,13 +20,14 @@ const freshIp = () =>
 describe.skipIf(!url)("sign-in rate limit against Postgres", () => {
   const database = createDatabase(url ?? "");
   const { db } = database;
+  const sent: Mail[] = [];
   const auth = createAuth({
     db,
     secret: "x".repeat(32),
     baseUrl: `${ORIGIN}/api/v1/auth`,
     webOrigin: ORIGIN,
     appScheme: "app.meritory.mobile://",
-    mailer: { send: async () => {} },
+    mailer: { send: async (mail) => void sent.push(mail) },
     log: { error: () => {} },
     ipAddressHeaders: ["x-forwarded-for"],
   });
@@ -189,6 +191,50 @@ describe.skipIf(!url)("sign-in rate limit against Postgres", () => {
     const res = await signIn(nextIp(), "wrong password guess", email);
     expect([400, 401]).toContain(res.status);
     counted.push(email);
+  });
+
+  it("lets a locked-out owner back in through a password reset", async () => {
+    const email = `rate-limit-reset-${randomUUID()}@meritory.test`;
+    counted.push(email);
+    const post = (path: string, body: object) =>
+      auth.handler(
+        new Request(`${ORIGIN}/api/v1/auth${path}`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            origin: ORIGIN,
+            "x-forwarded-for": nextIp(),
+          },
+          body: JSON.stringify(body),
+        }),
+      );
+    const signedUp = await post("/sign-up/email", {
+      name: "Locked",
+      email,
+      password: PASSWORD,
+    });
+    expect(signedUp.status).toBe(200);
+    for (let i = 0; i < SIGN_IN_FAILURE_LIMIT.max; i++) {
+      expect(
+        (await signIn(nextIp(), "wrong password guess", email)).status,
+      ).toBe(401);
+    }
+    expect((await signIn(nextIp(), PASSWORD, email)).status).toBe(429);
+
+    // Anyone can lock the password out, so the inbox is the way back in
+    await post("/request-password-reset", { email });
+    const reset = () =>
+      sent.find(
+        (mail) =>
+          mail.to === email && mail.subject === "Reset your Meritory password",
+      );
+    await expect.poll(() => reset()).toBeDefined();
+    const token = reset()?.text.match(/\/reset-password\/([^?\s]+)/)?.[1];
+    const newPassword = "copper lantern meadow balloon";
+    expect((await post("/reset-password", { token, newPassword })).status).toBe(
+      200,
+    );
+    expect((await signIn(nextIp(), newPassword, email)).status).toBe(200);
   });
 
   it("refuses the eleventh code trade from the app in a minute", async () => {
