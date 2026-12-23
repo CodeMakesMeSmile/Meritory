@@ -245,6 +245,8 @@ Each type adds its own fields.
 | `matching` | `pairs`: 2 to 6, each an `item` and its `match`. Optional `extraMatches`: up to 4 wrong matches. `matchHeading`: the name above the matches, up to 40 characters. `matchName`: one match with its article, as it reads mid-sentence, such as `a cost` or `an approach`, up to 40 characters. It must start with `a` or `an`. The hints use it, as in "Now pick a cost" and "Tap a box, then the cost that goes in it." No item or match can repeat. |
 | `pick-one` | `options`: 2 to 6, each with `text`, a `reason` shown after the answer, and `correct: true` on exactly one. No option can repeat. |
 
+Keep the options about the same length, and put extra detail in the reason. The build warns, without stopping, when the right option is more than 1.5 times as long as every wrong one, since a learner could pick it by its length alone.
+
 ## Rubrics
 
 Rubrics live in the track's `rubrics/` folder, and each exercise names one. Every criterion is scored from 1 to 4.

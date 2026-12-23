@@ -105,6 +105,32 @@ export function checkChapterCards(
   }
 }
 
+/** A right option longer than this many times every wrong one gives itself away */
+export const LONG_ANSWER = 1.5;
+
+/** Warns about pick-one cards whose right option stands out by its length */
+export function longAnswerWarnings(
+  file: string,
+  loaded: LoadedCards,
+): Problem[] {
+  return loaded.cards.flatMap(({ card, index }) => {
+    if (card.type !== "pick-one") return [];
+    const right = card.options.find((option) => option.correct);
+    const wrong = card.options.filter((option) => !option.correct);
+    if (!right || wrong.length === 0) return [];
+    const longest = Math.max(...wrong.map((option) => option.text.length));
+    if (right.text.length <= LONG_ANSWER * longest) return [];
+    const times = (right.text.length / longest).toFixed(1);
+    return [
+      {
+        file,
+        line: loaded.lineAt(`/${index}/options`),
+        message: `card ${card.id} has a right option ${times} times as long as the longest wrong one, so its length gives it away`,
+      },
+    ];
+  });
+}
+
 function checkCard(
   file: string,
   card: Card,

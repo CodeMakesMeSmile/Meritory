@@ -406,3 +406,52 @@ describe("cards", () => {
     ]);
   });
 });
+
+describe("long right options", () => {
+  const options = (right: string, wrong: string[]) =>
+    `  options:
+    - text: ${right}
+      correct: true
+      reason: It's right.
+${wrong.map((text) => `    - text: ${text}\n      reason: It's wrong.\n`).join("")}`;
+
+  async function warningLines() {
+    const { problems, warnings } = await loadTrackChapters(
+      path.join(root, "dsa"),
+    );
+    expect(problems).toEqual([]);
+    return warnings.map((warning) => formatProblem(warning, chapterDir));
+  }
+
+  it("warns when the right option is over 1.5 times every wrong one, without a problem", async () => {
+    await writeCards(
+      card(
+        "gives-away",
+        "pick-one",
+        options("Constant, since the address is worked out directly", [
+          "Linear time",
+          "Log time",
+        ]),
+      ),
+    );
+    expect(await warningLines()).toEqual([
+      "cards.yaml:7 card gives-away has a right option 4.5 times as long as the longest wrong one, so its length gives it away",
+    ]);
+  });
+
+  it("stays quiet at 1.5 times, or when one wrong option is as long", async () => {
+    await writeCards(
+      card("at-limit", "pick-one", options("abcdefghijklmno", ["abcdefghij"])) +
+        card(
+          "long-wrong",
+          "pick-one",
+          options("Constant, since the address is worked out directly", [
+            "Linear, since every item before it is read first",
+            "Log time",
+          ]),
+        ) +
+        card("best-cost", "pick-one", OPTIONS),
+    );
+    expect(await warningLines()).toEqual([]);
+  });
+});

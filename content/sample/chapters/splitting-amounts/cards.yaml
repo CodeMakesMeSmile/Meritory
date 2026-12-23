@@ -105,9 +105,9 @@
   prompt: Why compare `(total * weight) % sum` instead of the decimal part of each share?
   reworded: What's the advantage of working out remainders as whole numbers?
   options:
-    - text: Equal remainders compare as equal, so ties are always found
+    - text: Ties between remainders are always found
       correct: true
-      reason: Whole numbers are exact, so two remainders of a third really are the same number.
+      reason: Whole numbers are exact, so equal remainders compare as equal. Two remainders of a third really are the same number.
     - text: It skips the sort, so it's faster
       reason: You still sort the remainders. Only the way you compare them changes.
     - text: The results can never overflow
