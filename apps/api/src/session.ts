@@ -52,6 +52,8 @@ export interface CurrentSession {
   sessionId: string;
   /** Signed in, or typed the password, within the last day */
   fresh: boolean;
+  /** Whether the account's own address was confirmed. An approval only counts for one that was. */
+  emailVerified?: boolean;
 }
 
 declare module "fastify" {
@@ -196,7 +198,8 @@ export async function registerSignedInRoutes(
       request.lessons =
         !approval ||
         isOwner(current.user.email) ||
-        (await approval.approvals.has(current.user.email));
+        (current.emailVerified === true &&
+          (await approval.approvals.has(current.user.email)));
     });
 
     const now = deps.now ?? (() => new Date());

@@ -83,10 +83,14 @@ describe.skipIf(!url)("lessons for approved accounts", () => {
     await database.close();
   });
 
-  const session = (who: keyof typeof ids): CurrentSession => ({
+  const session = (
+    who: keyof typeof ids,
+    emailVerified = true,
+  ): CurrentSession => ({
     user: { id: ids[who], name: "Test learner", email: emails[who] },
     sessionId: randomUUID(),
     fresh: true,
+    emailVerified,
   });
 
   /** With held, lessons are for approved accounts. Without, every account gets them. */
@@ -95,6 +99,8 @@ describe.skipIf(!url)("lessons for approved accounts", () => {
       "session=owner": session("owner"),
       "session=approved": session("approved"),
       "session=plain": session("plain"),
+      // The approved address, on an account that never confirmed it
+      "session=unverified": session("approved", false),
     };
     app = await buildApp({
       pingDatabase: async () => true,
@@ -282,6 +288,19 @@ describe.skipIf(!url)("lessons for approved accounts", () => {
     expect((await startChapter(api, "approved", LESSON_TRACK)).statusCode).toBe(
       200,
     );
+  });
+
+  it("doesn't count an approval for an address the account never confirmed", async () => {
+    const api = await start();
+    const headers = { cookie: "session=unverified", origin: ORIGIN };
+    const me = await api.inject({ method: "GET", url: "/v1/me", headers });
+    expect((me.json() as MeResponse).lessons).toBe(false);
+    const content = await api.inject({
+      method: "GET",
+      url: "/v1/content",
+      headers,
+    });
+    expect(content.headers.etag).toBe(`"${sample.hash}"`);
   });
 
   it("shows the lessons as soon as an address is approved, and keeps progress when it's taken back", async () => {

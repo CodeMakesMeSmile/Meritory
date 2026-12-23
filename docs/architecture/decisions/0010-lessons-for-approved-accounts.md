@@ -16,7 +16,7 @@ Sign-up is open, and the lessons are the part of the project that isn't publishe
 
 Serving a whole request from one bundle means a route can't leak a lesson by its address or id. An account that isn't approved is in the same position as a copy of the app with no lessons installed, which the code already handles. A check on each route would have to be remembered for every new route.
 
-Approval is by email address because it needs no invite links that could be passed on or expire, and the owner never needs a list of everyone who signed up. An address can be approved before it signs up. Sign-in already requires a verified email.
+Approval is by email address because it needs no invite links that could be passed on or expire, and the owner never needs a list of everyone who signed up. An address can be approved before it signs up. Sign-in already requires a verified email, and the check for the lessons asks for one again, so an approval never counts for an address its account hasn't confirmed.
 
 ## Consequences
 
