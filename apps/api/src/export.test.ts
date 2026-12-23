@@ -106,6 +106,7 @@ async function start(
     recall: UNREACHABLE as never,
     practice: UNREACHABLE as never,
     mistakes: UNREACHABLE as never,
+    marks: UNREACHABLE as never,
     now: () => NOW,
   });
   return app;

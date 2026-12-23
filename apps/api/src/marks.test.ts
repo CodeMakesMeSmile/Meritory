@@ -64,6 +64,7 @@ async function start(options: {
     content: { chapters: [] } as unknown as ServedContent,
     recall: options.recall,
     marks: options.marks,
+    dataExport: UNREACHABLE as never,
     now: () => NOW,
   });
   return app;

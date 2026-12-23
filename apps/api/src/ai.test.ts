@@ -55,6 +55,7 @@ async function start(ai?: Pick<AiService, "status">) {
     accountDeletion: UNREACHABLE as never,
     dataExport: UNREACHABLE as never,
     mistakes: UNREACHABLE as never,
+    marks: UNREACHABLE as never,
     recall: UNREACHABLE as never,
     practice: UNREACHABLE as never,
     content: { chapters: [] } as unknown as ServedContent,
