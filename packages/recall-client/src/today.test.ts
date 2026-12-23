@@ -1,6 +1,12 @@
-import type { TodayItem } from "@meritory/contracts";
+import type { RecallDueResponse, TodayItem } from "@meritory/contracts";
 import { describe, expect, it } from "vitest";
-import { moreToday, todayMeta, todayReason } from "./today.ts";
+import {
+  isDue,
+  moreToday,
+  nothingLeftLine,
+  todayMeta,
+  todayReason,
+} from "./today.ts";
 
 // A Thursday
 const TODAY = "2026-12-17";
@@ -119,12 +125,52 @@ describe("todayMeta", () => {
     expect(todayMeta(check)).toBe("Coding");
     expect(todayMeta({ ...check, exerciseKind: "design" })).toBe("Design");
     expect(todayMeta(mistakes(["A", "B"], "2026-12-15"))).toBe("2 mistakes");
-    expect(todayMeta(recall(4, 0))).toBeNull();
+    expect(todayMeta(recall(4, 0))).toBe("4 cards");
+    expect(todayMeta(recall(1, 2))).toBe("3 cards");
   });
 });
 
 describe("moreToday", () => {
   it("counts the items under the top 3", () => {
     expect(moreToday(3)).toBe("3 more today");
+  });
+});
+
+describe("isDue", () => {
+  it("tags due work, not mixed practice or priority work", () => {
+    expect(isDue(check)).toBe(true);
+    expect(isDue(recall(1, 0))).toBe(true);
+    expect(isDue(mistakes(["A"], "2026-12-15"))).toBe(true);
+    expect(isDue({ kind: "mixed", patterns: 2 })).toBe(false);
+  });
+});
+
+describe("nothingLeftLine", () => {
+  const due = {
+    chapters: [
+      {
+        trackId: "sample",
+        chapterId: "splitting-amounts",
+        due: 0,
+        new: 5,
+        offered: 0,
+        learned: 3,
+        total: 8,
+      },
+    ],
+    dueTomorrow: 4,
+    newCardsPerDay: 10,
+  } as unknown as RecallDueResponse;
+
+  it("says today's work is done and what comes back tomorrow", () => {
+    expect(nothingLeftLine(due)).toBe(
+      "You've done today's work. 4 cards come back tomorrow, plus up to 10 new.",
+    );
+    expect(nothingLeftLine({ ...due, dueTomorrow: 1, newCardsPerDay: 0 })).toBe(
+      "You've done today's work. 1 card comes back tomorrow.",
+    );
+    expect(nothingLeftLine({ ...due, dueTomorrow: 0 })).toBe(
+      "You've done today's work. Up to 10 new cards arrive tomorrow.",
+    );
   });
 });

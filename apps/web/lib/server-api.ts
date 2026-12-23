@@ -10,6 +10,7 @@ import type {
   RecallSessionResponse,
   SettingsResponse,
   SkillsResponse,
+  TodayResponse,
   TransferChecksResponse,
   WeekHoursResponse,
 } from "@meritory/contracts";
@@ -87,6 +88,10 @@ export function getTransferChecks(
     "/v1/practice/transfer-checks",
     path,
   );
+}
+
+export function getToday(path: string): Promise<TodayResponse> {
+  return serverGet<TodayResponse>("/v1/today", path);
 }
 
 export function getMixedPractice(path: string): Promise<MixedPracticeResponse> {
