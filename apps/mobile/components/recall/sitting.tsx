@@ -28,6 +28,7 @@ import { AccessibilityInfo, AppState, StyleSheet, View } from "react-native";
 import { recallApi } from "../../lib/api";
 import { clockMs, moveClock, startClock } from "../../lib/card-clock";
 import { useTheme } from "../../lib/theme";
+import { waitingReviews } from "../../lib/waiting-files";
 import { AppText } from "../app-text";
 import { Button } from "../button";
 import { CountSquares } from "../count-squares";
@@ -201,6 +202,9 @@ export function Sitting({
           onSignedOut();
           return;
         }
+        // Kept on the phone, so leaving the sitting doesn't lose it
+        if (result.refused) void waitingReviews.settle(review, false);
+        else void waitingReviews.hold(review);
         setSaving({
           state: "failed",
           review,
@@ -210,6 +214,7 @@ export function Sitting({
         if (result.refused) setChecked((now) => now && { ...now, wait: null });
         return;
       }
+      void waitingReviews.settle(review, result.data !== null);
       // Undone since it was sent, so it doesn't count and the sitting moves on
       if (result.data === null) {
         setSaving({ state: "idle" });
@@ -408,7 +413,7 @@ export function Sitting({
         !refused &&
         failedBox(
           "That rating didn't save",
-          `The connection dropped before ${RATING_LABELS[failed.rating]} reached us. Your answer is still here.`,
+          `The connection dropped before ${RATING_LABELS[failed.rating]} reached us. Your answer is kept on this phone until it saves.`,
           <Button
             label="Save again"
             variant="secondary"

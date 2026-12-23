@@ -1,6 +1,7 @@
 import type {
   ContentResponse,
   RecallDueResponse,
+  RecordResponse,
   TodayItem,
   TodayResponse,
 } from "@meritory/contracts";
@@ -29,12 +30,15 @@ import { CountSquares } from "../components/count-squares";
 import { Heading } from "../components/heading";
 import { Screen } from "../components/screen";
 import { TextLink } from "../components/text-link";
-import { fetchContent, recallApi } from "../lib/api";
+import { fetchContent, recallApi, recordApi } from "../lib/api";
 import { webOrigin } from "../lib/auth-client";
 import { useProviderSignIn } from "../lib/provider-sign-in";
+import { todayRecordLine, weekWithPending } from "../lib/record";
 import { useSession } from "../lib/session";
 import { useTheme } from "../lib/theme";
 import { onPhone, WEB_ONLY } from "../lib/today";
+import { heldReviews, waitingReviews } from "../lib/waiting-files";
+import { waitingLine } from "../lib/waiting-reviews";
 
 type Load =
   | { state: "loading" }
@@ -44,6 +48,10 @@ type Load =
       content: ContentResponse;
       due: RecallDueResponse;
       today: TodayResponse;
+      /** Today still works when the record didn't load */
+      record: RecordResponse | null;
+      pending: boolean;
+      waiting: number;
     };
 
 function today() {
@@ -136,6 +144,46 @@ function TodayList({
   );
 }
 
+/** This week's squares and days on record, with any reviews still held */
+function ThisWeek({
+  record,
+  pending,
+  waiting,
+}: {
+  record: RecordResponse | null;
+  pending: boolean;
+  waiting: number;
+}) {
+  const squares = record ? weekWithPending(record.thisWeek, pending) : null;
+  return (
+    <View style={styles.tight}>
+      {record && (
+        <View style={styles.week}>
+          {squares && (
+            <CountSquares
+              filled={squares.filled}
+              pending={squares.pending}
+              total={squares.total}
+            />
+          )}
+          <AppText variant="small" color="textSecondary" style={styles.fill}>
+            {todayRecordLine(record)}
+          </AppText>
+        </View>
+      )}
+      {waiting > 0 && (
+        <AppText
+          variant="small"
+          color="textSecondary"
+          accessibilityLiveRegion="polite"
+        >
+          {waitingLine(waiting)}
+        </AppText>
+      )}
+    </View>
+  );
+}
+
 function Chapters({
   content,
   due,
@@ -192,12 +240,18 @@ export default function Home() {
   useEffect(() => clear, [clear]);
 
   const refresh = useCallback(async () => {
-    const [content, due, today, jobs, me] = await Promise.all([
+    // Held reviews go first, so the record counts every one that can be saved
+    if ((await waitingReviews.send(recallApi.saveReview)) === "signed_out") {
+      signOut();
+      return;
+    }
+    const [content, due, today, jobs, me, record] = await Promise.all([
       fetchContent(),
       recallApi.loadDue(),
       recallApi.loadToday(),
       recallApi.loadJobs(),
       recallApi.loadMe(),
+      recordApi.readRecord(),
     ]);
     // Extra, so Home still works when it doesn't load
     setSampleOnly(me.ok && me.data.lessons === false);
@@ -212,11 +266,15 @@ export default function Home() {
       else setLoad({ state: "failed" });
       return;
     }
+    const { waiting, pending } = await heldReviews(due.data.dayEndsAt);
     setLoad({
       state: "ready",
       content: content.content,
       due: due.data,
       today: today.data,
+      record: record.ok ? record.data : null,
+      pending,
+      waiting,
     });
   }, [signOut]);
 
@@ -248,6 +306,13 @@ export default function Home() {
         )}
       </Heading>
       {linked && <Alert tone="success" text={linked} />}
+      {ready && (ready.record || ready.waiting > 0) && (
+        <ThisWeek
+          record={ready.record}
+          pending={ready.pending}
+          waiting={ready.waiting}
+        />
+      )}
 
       {load.state === "loading" && (
         <View style={styles.block}>
@@ -368,6 +433,7 @@ const styles = StyleSheet.create({
   holder: { height: 80 },
   queueItem: { gap: space[1] },
   titleRow: { flexDirection: "row", alignItems: "baseline", gap: space[3] },
+  week: { flexDirection: "row", alignItems: "center", gap: space[2] },
   rule: { borderTopWidth: 1, paddingTop: space[5] },
   // Keeps the tap area to the words, not the whole row
   links: { minHeight: touchTarget, alignItems: "flex-start" },

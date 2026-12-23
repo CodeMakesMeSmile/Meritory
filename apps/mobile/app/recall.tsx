@@ -8,6 +8,7 @@ import { Sitting } from "../components/recall/sitting";
 import { Screen } from "../components/screen";
 import { fetchContent, recallApi } from "../lib/api";
 import { useSession } from "../lib/session";
+import { waitingReviews } from "../lib/waiting-files";
 
 type Load =
   | { state: "loading" }
@@ -21,6 +22,11 @@ export default function Recall() {
 
   const start = useCallback(async () => {
     setLoad({ state: "loading" });
+    // Answers held from before go first, so the cards they rated aren't served again
+    if ((await waitingReviews.send(recallApi.saveReview)) === "signed_out") {
+      signOut();
+      return;
+    }
     const [content, session] = await Promise.all([
       fetchContent(),
       recallApi.loadSession({ company: true }),
