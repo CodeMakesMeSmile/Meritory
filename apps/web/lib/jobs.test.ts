@@ -2,12 +2,16 @@ import { JOB_ERRORS, type JobSummary } from "@meritory/contracts";
 import { describe, expect, it } from "vitest";
 import {
   askedLine,
+  companyProblem,
+  factsShownLine,
   foundLine,
   interviewDay,
   jobProblem,
   matchLine,
   planIntro,
   savedLine,
+  saveFactsLabel,
+  sourceLabel,
 } from "./jobs";
 
 const job = (change: Partial<JobSummary> = {}): JobSummary => ({
@@ -98,6 +102,45 @@ describe("plan words", () => {
     );
     expect(askedLine({ ...skill, asked: 1, level: "independent" })).toBe(
       "Asked for once. Already Independent, so it stays in your reviews.",
+    );
+  });
+});
+
+describe("company facts copy", () => {
+  it("shows a source as host and path", () => {
+    expect(sourceLabel("https://www.larkspur.example/blog/stack/")).toBe(
+      "larkspur.example/blog/stack",
+    );
+    expect(sourceLabel("https://larkspur.example/")).toBe("larkspur.example");
+    expect(sourceLabel("not a link")).toBe("not a link");
+  });
+
+  it("counts the ticked facts on the Save button", () => {
+    expect(saveFactsLabel(0)).toBe("Save");
+    expect(saveFactsLabel(1)).toBe("Save 1 fact");
+    expect(saveFactsLabel(3)).toBe("Save 3 facts");
+    expect(factsShownLine(1)).toBe(
+      "1 fact. Facts start unticked, and nothing is used until you tick it.",
+    );
+  });
+
+  it("explains a refused look-up in its own words", () => {
+    expect(
+      companyProblem({
+        ok: false,
+        reason: "failed",
+        code: JOB_ERRORS.badWebsite,
+      }),
+    ).toContain("starting with https://");
+    expect(
+      companyProblem({
+        ok: false,
+        reason: "failed",
+        code: JOB_ERRORS.notesFull,
+      }),
+    ).toContain("20 notes");
+    expect(companyProblem({ ok: false, reason: "offline" })).toContain(
+      "offline",
     );
   });
 });

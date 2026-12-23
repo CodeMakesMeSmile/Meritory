@@ -143,3 +143,52 @@ export function requestProblem(
   }
   return "That didn't save. Try again in a minute.";
 }
+
+/** A source link the way a fact shows it, host and path without https:// */
+export function sourceLabel(url: string): string {
+  try {
+    const link = new URL(url);
+    const path = link.pathname === "/" ? "" : link.pathname.replace(/\/$/, "");
+    return `${link.hostname.replace(/^www\./, "")}${path}`;
+  } catch {
+    return url;
+  }
+}
+
+/** The page's own words for the Save button, which counts the ticked facts */
+export function saveFactsLabel(kept: number): string {
+  if (kept === 0) return "Save";
+  return kept === 1 ? "Save 1 fact" : `Save ${kept} facts`;
+}
+
+export function factsShownLine(count: number): string {
+  const shown = count === 1 ? "1 fact" : `${count} facts`;
+  return `${shown}. Facts start unticked, and nothing is used until you tick it.`;
+}
+
+/** The message for a company request that failed */
+export function companyProblem(
+  outcome: Extract<JobOutcome<unknown>, { ok: false }>,
+): string {
+  if (outcome.reason === "offline") {
+    return "You're offline. Try again once you're connected.";
+  }
+  if (outcome.reason === "signed_out") {
+    return "You were signed out. Sign in again, then try once more.";
+  }
+  switch (outcome.code) {
+    case JOB_ERRORS.badWebsite:
+      return "Use the company's own website, starting with https://, like https://example.com.";
+    case JOB_ERRORS.aiCapReached:
+      return "This month's AI budget is used up, so nothing was looked up. It resets on the 1st.";
+    case JOB_ERRORS.aiNotAllowed:
+    case JOB_ERRORS.aiOff:
+      return "Job prep isn't open to your account yet.";
+    case JOB_ERRORS.notesFull:
+      return "This job has 20 notes already. Drop one to add another.";
+    case JOB_ERRORS.unknownFact:
+      return "One of those facts changed. Reload the page and try again.";
+    default:
+      return "That didn't go through. Try again in a minute.";
+  }
+}

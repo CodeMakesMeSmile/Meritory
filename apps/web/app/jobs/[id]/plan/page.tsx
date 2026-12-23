@@ -180,6 +180,12 @@ export default async function PlanPage({
             >
               Check the match again
             </Link>
+            <Link
+              href={`${jobPath}/company`}
+              className={`${linkClass} flex min-h-control items-center self-start`}
+            >
+              Company facts
+            </Link>
           </div>
         </div>
       </div>
