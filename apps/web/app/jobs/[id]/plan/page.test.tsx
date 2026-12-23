@@ -68,7 +68,14 @@ function plan(change: Partial<PlanResponse> = {}): PlanResponse {
         required: true,
       },
     ],
-    notCovered: [{ quote: "Kotlin services on the JVM", required: false }],
+    notCovered: [
+      { quote: "Kotlin services on the JVM", required: false, request: null },
+      {
+        quote: "GraphQL schema design",
+        required: true,
+        request: { status: "planned", requestedOn: "2026-12-23" },
+      },
+    ],
     next: { trackId: "design", chapterId: "apis" },
     ...change,
   };
@@ -100,6 +107,10 @@ describe("Your plan", () => {
     expect(html).toContain(">Unseen<");
     expect(html).toContain("Kotlin services on the JVM");
     expect(html).toContain("Nice to have");
+    expect(html).toContain("Request it");
+    expect(html).toContain("You asked for this on December 23.");
+    expect(html).toContain(">Planned<");
+    expect(html).toContain("are counted, without your name");
     expect(html).toContain('href="/tracks/design/chapters/apis"');
     expect(html).toContain("Start the next lesson");
     expect(html).toContain("Reviews already due stay where they are.");
@@ -146,7 +157,7 @@ describe("Your plan", () => {
     for (const attack of ATTACKS) {
       api.plan = plan({
         job: { ...plan().job, title: attack, company: attack },
-        notCovered: [{ quote: attack, required: true }],
+        notCovered: [{ quote: attack, required: true, request: null }],
       });
       const html = await page();
       expect(html).toContain(escapeHtml(attack));

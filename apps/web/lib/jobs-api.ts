@@ -2,6 +2,7 @@ import type {
   ConfirmMatchBody,
   CreateJobBody,
   JobResponse,
+  SetRequestBody,
 } from "@meritory/contracts";
 
 export type JobOutcome<T> =
@@ -11,10 +12,18 @@ export type JobOutcome<T> =
 async function send<T>(
   path: string,
   init: { method: "GET" | "POST" | "PUT" | "DELETE"; body?: unknown },
+  base = "/api/v1/jobs",
+): Promise<JobOutcome<T>> {
+  return call<T>(`${base}${path}`, init);
+}
+
+async function call<T>(
+  url: string,
+  init: { method: "GET" | "POST" | "PUT" | "DELETE"; body?: unknown },
 ): Promise<JobOutcome<T>> {
   let res: Response;
   try {
-    res = await fetch(`/api/v1/jobs${path}`, {
+    res = await fetch(url, {
       method: init.method,
       cache: "no-store",
       headers:
@@ -67,3 +76,16 @@ export const deleteJob = (id: string) =>
 
 export const setInterviewDate = (id: string, interviewOn: string | null) =>
   send<null>(`${one(id)}/interview`, { method: "PUT", body: { interviewOn } });
+
+export const requestSkill = (id: string, quote: string) =>
+  send<null>(`${one(id)}/requests`, { method: "POST", body: { quote } });
+
+export const setRequestStatus = (id: string, body: SetRequestBody) =>
+  send<null>(one(id), { method: "PUT", body }, "/api/v1/skill-requests");
+
+export const mergeRequest = (id: string, into: string) =>
+  send<null>(
+    `${one(id)}/merge`,
+    { method: "POST", body: { into } },
+    "/api/v1/skill-requests",
+  );

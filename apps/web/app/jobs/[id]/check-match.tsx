@@ -1,29 +1,18 @@
 "use client";
 
-import type {
-  JobResponse,
-  JobSkillChoice,
-  JobSkillRef,
-} from "@meritory/contracts";
+import type { JobResponse, JobSkillChoice } from "@meritory/contracts";
 import { MAX_JOB_REQUIREMENTS, MAX_REQUIREMENT } from "@meritory/contracts";
 import { useRouter } from "next/navigation";
-import {
-  type FormEvent,
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { type FormEvent, useEffect, useId, useState } from "react";
 import { Alert } from "@/components/alert";
 import { Button, linkClass } from "@/components/button";
 import { StepsLoader } from "@/components/steps-loader";
 import { TextField } from "@/components/text-field";
 import { foundLine, jobProblem } from "@/lib/jobs";
 import { confirmMatch, getJob, readJobAgain } from "@/lib/jobs-api";
+import { SkillSelect } from "../skill-select";
 
 const POLL_MS = 2000;
-const NONE = "none";
 
 const actionClass = `${linkClass} flex min-h-control items-center`;
 
@@ -33,75 +22,6 @@ interface Line {
   required: boolean;
   skill: JobSkillChoice | null;
   added: boolean;
-}
-
-const keyOf = (skill: JobSkillRef) =>
-  `${skill.trackId}/${skill.chapterId}/${skill.skillId}`;
-
-/** Picks a skill from the lessons, grouped by track, or none */
-function SkillSelect({
-  id,
-  label,
-  choices,
-  value,
-  onChange,
-  autoFocus,
-  showLabel,
-}: {
-  id: string;
-  label: string;
-  choices: JobSkillChoice[];
-  value: JobSkillChoice | null;
-  onChange: (skill: JobSkillChoice | null) => void;
-  autoFocus?: boolean;
-  showLabel?: boolean;
-}) {
-  const select = useRef<HTMLSelectElement>(null);
-  // Opened by Change, so focus follows the person's own click
-  useEffect(() => {
-    if (autoFocus) select.current?.focus();
-  }, [autoFocus]);
-  const tracks = useMemo(() => {
-    const grouped = new Map<string, JobSkillChoice[]>();
-    for (const choice of choices) {
-      grouped.set(choice.track, [...(grouped.get(choice.track) ?? []), choice]);
-    }
-    return [...grouped];
-  }, [choices]);
-  const byKey = useMemo(
-    () => new Map(choices.map((choice) => [keyOf(choice), choice])),
-    [choices],
-  );
-  return (
-    <div className="flex flex-col gap-2">
-      <label
-        htmlFor={id}
-        className={showLabel ? "text-small font-semibold" : "sr-only"}
-      >
-        {label}
-      </label>
-      <div className="field-box">
-        <select
-          id={id}
-          value={value ? keyOf(value) : NONE}
-          ref={select}
-          onChange={(event) => onChange(byKey.get(event.target.value) ?? null)}
-          className="text-body text-primary"
-        >
-          <option value={NONE}>Not covered yet</option>
-          {tracks.map(([track, skills]) => (
-            <optgroup key={track} label={track}>
-              {skills.map((skill) => (
-                <option key={keyOf(skill)} value={keyOf(skill)}>
-                  {skill.name}
-                </option>
-              ))}
-            </optgroup>
-          ))}
-        </select>
-      </div>
-    </div>
-  );
 }
 
 function Match({ skill }: { skill: JobSkillChoice | null }) {

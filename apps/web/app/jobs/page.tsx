@@ -4,7 +4,7 @@ import Link from "next/link";
 import { unstable_rethrow } from "next/navigation";
 import { Suspense, use } from "react";
 import { AppShell } from "@/components/app-shell";
-import { buttonClass } from "@/components/button";
+import { buttonClass, linkClass } from "@/components/button";
 import { StepsLoader } from "@/components/steps-loader";
 import { savedLine } from "@/lib/jobs";
 import { getJobs, requireMe } from "@/lib/server-api";
@@ -86,6 +86,12 @@ function Jobs({ load }: { load: Promise<JobSummary[] | null> }) {
         Only the active job changes your plan. Reviews already due stay where
         they are.
       </p>
+      <Link
+        href={`${PATH}/requests`}
+        className={`${linkClass} flex min-h-control items-center self-start`}
+      >
+        Requested skills
+      </Link>
     </>
   );
 }

@@ -7,10 +7,16 @@ import { AppShell } from "@/components/app-shell";
 import { buttonClass, linkClass } from "@/components/button";
 import { CountSquares } from "@/components/count-squares";
 import { chapterPath } from "@/lib/content";
-import { askedLine, planIntro } from "@/lib/jobs";
+import {
+  askedLine,
+  planIntro,
+  REQUEST_STATUS,
+  requestedLine,
+} from "@/lib/jobs";
 import { getJobPlan, requireMe } from "@/lib/server-api";
 import { NotOpen } from "../../parts";
 import { InterviewDate } from "./interview-date";
+import { RequestSkill } from "./request-skill";
 
 export const metadata: Metadata = { title: "Your plan · Meritory" };
 
@@ -73,20 +79,34 @@ function NotCovered({ plan }: { plan: PlanResponse }) {
           <li
             // Two lines can quote the same words
             key={`${index}-${item.quote}`}
-            className="flex flex-col gap-1 border-b border-border-subtle py-4"
+            className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 border-b border-border-subtle py-4"
           >
-            <span className="text-body font-semibold wrap-break-word">
-              {item.quote}
-            </span>
-            <span className="text-small text-secondary">
-              {item.required ? "Required" : "Nice to have"}
-            </span>
+            <div className="flex flex-col gap-1">
+              <span className="text-body font-semibold wrap-break-word">
+                {item.quote}
+              </span>
+              <span className="text-small text-secondary">
+                {item.request
+                  ? requestedLine(item.request.requestedOn)
+                  : item.required
+                    ? "Required"
+                    : "Nice to have"}
+              </span>
+            </div>
+            {item.request ? (
+              <span className="flex min-h-control items-start pt-0.5 text-small font-semibold text-secondary">
+                {REQUEST_STATUS[item.request.status]}
+              </span>
+            ) : (
+              <RequestSkill id={plan.job.id} quote={item.quote} />
+            )}
           </li>
         ))}
       </ul>
       <p className="mt-4 text-small text-secondary">
-        Meritory doesn't write lessons with AI. A person writes each one, so
-        these may take a while.
+        Missing skills you request are counted, without your name, so the next
+        lessons written are the ones people need. Meritory doesn't write lessons
+        with AI. A person writes each one, so a request may take a while.
       </p>
     </section>
   );
