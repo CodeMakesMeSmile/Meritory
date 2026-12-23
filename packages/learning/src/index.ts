@@ -90,4 +90,4 @@ export {
   type SkillStanding,
   skillStanding,
 } from "./skills.ts";
-export { weekStart } from "./week.ts";
+export { type LearnerWeek, recentWeeks, weekStart } from "./week.ts";

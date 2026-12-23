@@ -36,6 +36,7 @@ import {
   recallReviews,
   users,
 } from "../db/schema.ts";
+import { awardReview, removeReviewMark } from "../marks/mark-store.ts";
 import { type CardChecks, syncCardMistake } from "./card-mistakes.ts";
 
 /** How long after a review Undo still works, past WCAG's 20-hour time limit exception */
@@ -387,6 +388,10 @@ export function createRecallStore(db: Database["db"]) {
           acceptedAt: now,
         })
         .returning();
+      // A new card is due from the moment it's added, so its first review counts
+      if (before.dueAt.getTime() <= reviewTime.getTime()) {
+        await awardReview(tx, userId, input.id, reviewTime);
+      }
       await tx
         .update(recallCards)
         .set({
@@ -799,6 +804,7 @@ export function createRecallStore(db: Database["db"]) {
           undoes: reviewId,
           acceptedAt: now,
         });
+        await removeReviewMark(tx, reviewId);
         const undo = alias(recallReviews, "undo");
         const [counted] = await tx
           .select({ id: recallReviews.id })

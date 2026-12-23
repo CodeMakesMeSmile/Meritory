@@ -152,6 +152,7 @@ async function start(
     recall: NO_RECALL,
     practice: NO_RECALL as never,
     mistakes: NO_RECALL as never,
+    marks: NO_RECALL as never,
   });
   return app;
 }

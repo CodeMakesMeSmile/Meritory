@@ -23,6 +23,7 @@ export {
   MAX_CODE_LENGTH,
 } from "./code.ts";
 export { WeekHoursResponse } from "./hours.ts";
+export { MARK_AVERAGE_WEEKS, MarksResponse, MarkWeek } from "./marks.ts";
 export {
   MISTAKE_ERRORS,
   Mistake,

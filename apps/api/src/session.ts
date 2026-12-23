@@ -13,6 +13,7 @@ import {
 import { recallDate } from "@meritory/learning";
 import type {
   DataExport,
+  MarkStore,
   MistakeStore,
   PracticeStore,
   RecallStore,
@@ -24,6 +25,7 @@ import { type CodeRunner, registerCodeRoutes } from "./code.ts";
 import { registerContentRoutes, type ServedContent } from "./content.ts";
 import { registerExportRoutes } from "./export.ts";
 import { registerHoursRoutes } from "./hours.ts";
+import { registerMarkRoutes } from "./marks.ts";
 import { registerMistakeRoutes } from "./mistakes.ts";
 import { registerPracticeRoutes } from "./practice.ts";
 import { registerProgressRoutes } from "./progress.ts";
@@ -96,6 +98,7 @@ export interface SessionDependencies {
   recall: RecallStore;
   practice: PracticeStore;
   mistakes: MistakeStore;
+  marks: MarkStore;
   /** Checks coding answers, unset until the runner is set up */
   codeRunner?: CodeRunner;
   /** Says whether AI is open to an account. Only the worker calls the model. */
@@ -211,6 +214,14 @@ export async function registerSignedInRoutes(
     await scope.register((hours) =>
       registerHoursRoutes(hours, {
         practice: deps.practice,
+        recall: deps.recall,
+        now,
+      }),
+    );
+
+    await scope.register((marks) =>
+      registerMarkRoutes(marks, {
+        marks: deps.marks,
         recall: deps.recall,
         now,
       }),

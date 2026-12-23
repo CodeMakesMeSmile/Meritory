@@ -67,6 +67,7 @@ async function start(options: {
     recall: options.recall,
     practice: UNREACHABLE as never,
     mistakes: UNREACHABLE as never,
+    marks: UNREACHABLE as never,
     now: options.now,
   });
   return app;

@@ -247,6 +247,7 @@ describe.skipIf(!url)("mixed practice routes against Postgres", () => {
       recall,
       practice,
       mistakes,
+      marks: {} as never,
       now: () => new Date("2026-12-02T20:00:00Z"),
     });
     const api = app;
