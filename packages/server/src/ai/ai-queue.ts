@@ -1,4 +1,8 @@
-import type { FeedbackRequest, RequirementsRequest } from "@meritory/ai";
+import type {
+  CompanyRequest,
+  FeedbackRequest,
+  RequirementsRequest,
+} from "@meritory/ai";
 import type { PgBoss, Queue } from "pg-boss";
 import type { AiLedger } from "./ai-ledger.ts";
 import { type AiSettings, isOwner, monthStart } from "./ai-settings.ts";
@@ -26,7 +30,8 @@ const NAMES: AiQueueNames = { queue: AI_QUEUE, deadLetter: AI_DEAD_QUEUE };
 /** A queued AI job. Its text stays in Postgres and never goes in a log. */
 export type AiJob =
   | { kind: "feedback"; userId: string; request: FeedbackRequest }
-  | { kind: "requirements"; userId: string; request: RequirementsRequest };
+  | { kind: "requirements"; userId: string; request: RequirementsRequest }
+  | { kind: "company"; userId: string; request: CompanyRequest };
 
 /** What the app tells the person about AI */
 export type AiStatus = "ready" | "not_allowed" | "cap_reached" | "off";
@@ -102,6 +107,8 @@ export function createAiService({
       send(user, { kind: "feedback", userId: user.id, request }),
     requestRequirements: (user: AiUser, request: RequirementsRequest) =>
       send(user, { kind: "requirements", userId: user.id, request }),
+    requestCompany: (user: AiUser, request: CompanyRequest) =>
+      send(user, { kind: "company", userId: user.id, request }),
     /** Removes a job and its reply, so text the learner deleted isn't kept */
     async forget(jobId: string) {
       await boss.deleteJob(names.queue, jobId);

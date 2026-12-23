@@ -597,6 +597,8 @@ export const aiCalls = pgTable(
     model: text("model").notNull(),
     inputTokens: integer("input_tokens").notNull(),
     outputTokens: integer("output_tokens").notNull(),
+    // Billed on top of tokens, and already in the cost
+    webSearches: integer("web_searches").notNull().default(0),
     // Millionths of a dollar
     costMicroUsd: bigint("cost_micro_usd", { mode: "number" }).notNull(),
     result: jsonb("result"),
@@ -863,6 +865,61 @@ export const jobs = pgTable(
     check(
       "jobs_status",
       sql`${table.status} in ('reading', 'read_failed', 'checking', 'confirmed')`,
+    ),
+  ],
+);
+
+// The latest look-up of a job's company, from the website the learner gave
+export const companyLookups = pgTable(
+  "company_lookups",
+  {
+    jobId: uuid("job_id")
+      .primaryKey()
+      .references(() => jobs.id, { onDelete: "cascade" }),
+    // https only, so a common name finds the right company
+    website: text("website").notNull(),
+    // looking, failed, or found
+    status: text("status").notNull(),
+    // The AI job looking now
+    requestId: uuid("request_id").notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    check(
+      "company_lookups_status",
+      sql`${table.status} in ('looking', 'failed', 'found')`,
+    ),
+  ],
+);
+
+// A fact about a job's company, found with its source or written by the learner
+export const companyFacts = pgTable(
+  "company_facts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    jobId: uuid("job_id")
+      .notNull()
+      .references(() => jobs.id, { onDelete: "cascade" }),
+    position: integer("position").notNull(),
+    // Untrusted page text, shown only as text
+    fact: text("fact").notNull(),
+    quote: text("quote"),
+    url: text("url"),
+    fromCompany: boolean("from_company").notNull().default(false),
+    foundOn: date("found_on", { mode: "string" }),
+    // Ticked by the learner, so nothing found is used until then
+    kept: boolean("kept").notNull().default(false),
+    edited: boolean("edited").notNull().default(false),
+    // Written by the learner rather than found
+    mine: boolean("mine").notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    index("company_facts_job_idx").on(table.jobId, table.position),
+    // A found fact always has its source
+    check(
+      "company_facts_sourced",
+      sql`${table.mine} or (${table.quote} is not null and ${table.url} is not null and ${table.foundOn} is not null)`,
     ),
   ],
 );

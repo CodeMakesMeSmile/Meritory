@@ -66,6 +66,10 @@ function failing(err: unknown) {
       calls++;
       throw err;
     },
+    company: async () => {
+      calls++;
+      throw err;
+    },
   };
   return { provider, calls: () => calls };
 }
@@ -223,6 +227,45 @@ describe("AI worker", () => {
             skill: "design/apis/api-design",
           },
         ],
+      },
+    });
+  });
+
+  it("looks up a company, and counts its searches in the cost", async () => {
+    const { ledger, rows } = fakeLedger();
+    const requestId = randomUUID();
+    const provider = createMockProvider();
+    const searching: AiProvider = {
+      ...provider,
+      company: async (request) => ({
+        ...(await provider.company(request)),
+        usage: { inputTokens: 0, outputTokens: 0, webSearches: 5 },
+      }),
+    };
+    const one = {
+      id: requestId,
+      retryCount: 0,
+      data: {
+        kind: "company",
+        userId: randomUUID(),
+        request: {
+          requestId,
+          company: "Larkspur Payments",
+          website: "https://larkspur.example",
+        },
+      },
+    } as Job<AiJob>;
+    const [result] = await handler(searching, ledger, fakeLog().log)([one]);
+    expect(result?.status).toBe("completed");
+    expect(rows[0]).toMatchObject({
+      kind: "company",
+      webSearches: 5,
+      // Five searches at one cent each
+      costMicroUsd: 50_000,
+      result: {
+        facts: expect.arrayContaining([
+          expect.objectContaining({ url: "https://larkspur.example/" }),
+        ]),
       },
     });
   });

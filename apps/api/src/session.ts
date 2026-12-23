@@ -12,6 +12,7 @@ import {
 } from "@meritory/contracts";
 import { recallDate } from "@meritory/learning";
 import type {
+  CompanyStore,
   DataExport,
   JobStore,
   MarkStore,
@@ -119,6 +120,7 @@ export interface SessionDependencies {
   jobs?: JobStore;
   /** Requests for skills no lesson covers, set along with jobs */
   skillRequests?: SkillRequestStore;
+  companyFacts?: CompanyStore;
   /** The server's clock, which tests replace */
   now?: () => Date;
 }
@@ -260,6 +262,7 @@ export async function registerSignedInRoutes(
           skillLevels,
           recall: deps.recall,
           requests: skillRequests,
+          company: deps.companyFacts,
           isOwner: deps.isOwner,
         }),
       );

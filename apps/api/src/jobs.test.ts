@@ -1,10 +1,16 @@
 import { randomUUID } from "node:crypto";
-import type { RequirementsRequest } from "@meritory/ai";
-import { JOB_ERRORS, type JobResponse } from "@meritory/contracts";
+import type { CompanyRequest, RequirementsRequest } from "@meritory/ai";
+import {
+  type CompanyResponse,
+  JOB_ERRORS,
+  type JobResponse,
+} from "@meritory/contracts";
 import { HTML_ATTACKS } from "@meritory/security-testing";
 import {
   type AiOutcome,
   type AiStatus,
+  type CompanyStore,
+  createCompanyStore,
   createDatabase,
   createJobStore,
   createMistakeStore,
@@ -66,6 +72,7 @@ const signedIn = (id: string): CurrentSession => ({
 /** An AI service that answers from what the test sets, and remembers what it was asked */
 function fakeAi(status: AiStatus = "ready") {
   const sent: RequirementsRequest[] = [];
+  const lookups: CompanyRequest[] = [];
   const replies = new Map<string, AiOutcome>();
   const forgotten: string[] = [];
   const ai: NonNullable<SessionDependencies["ai"]> = {
@@ -75,12 +82,17 @@ function fakeAi(status: AiStatus = "ready") {
       sent.push(request);
       return { status, jobId: request.requestId };
     },
+    requestCompany: async (_user, request) => {
+      if (status !== "ready") return { status, jobId: null };
+      lookups.push(request);
+      return { status, jobId: request.requestId };
+    },
     result: async (_user, jobId) => replies.get(jobId) ?? null,
     forget: async (jobId) => {
       forgotten.push(jobId);
     },
   };
-  return { ai, sent, replies, forgotten };
+  return { ai, sent, lookups, replies, forgotten };
 }
 
 async function start(options: {
@@ -91,6 +103,7 @@ async function start(options: {
   /** Real stores for the plan and Today, which read levels and started chapters */
   stores?: Pick<SessionDependencies, "recall" | "practice" | "mistakes">;
   requests?: SkillRequestStore;
+  company?: CompanyStore;
   /** The owner's email, who alone sees requested skills */
   owner?: string;
 }) {
@@ -120,6 +133,7 @@ async function start(options: {
     jobs: options.jobs,
     skillRequests:
       options.requests ?? (UNREACHABLE as unknown as SkillRequestStore),
+    companyFacts: options.company,
     ai: options.ai,
     now: options.now ?? (() => NOW),
     isOwner: (email) => email === options.owner,
@@ -208,6 +222,7 @@ describe.skipIf(!url)("job routes against Postgres", () => {
   const database = createDatabase(url ?? "");
   const store = createJobStore(database.db);
   const requests = createSkillRequestStore(database.db);
+  const company = createCompanyStore(database.db);
   const users = testUsers(database.db);
   const stores = {
     recall: createRecallStore(database.db),
@@ -853,6 +868,7 @@ describe.skipIf(!url)("job routes against Postgres", () => {
     const api = await start({
       jobs: store,
       requests,
+      company,
       ai,
       sessions: await learner(),
     });
@@ -877,6 +893,26 @@ describe.skipIf(!url)("job routes against Postgres", () => {
         url: `/v1/jobs/${id}/interview`,
         payload: { interviewOn: null },
       },
+      { method: "GET" as const, url: `/v1/jobs/${id}/company` },
+      {
+        method: "POST" as const,
+        url: `/v1/jobs/${id}/company`,
+        payload: { website: "https://larkspur.example" },
+      },
+      {
+        method: "PUT" as const,
+        url: `/v1/jobs/${id}/company/facts`,
+        payload: { facts: [] },
+      },
+      {
+        method: "POST" as const,
+        url: `/v1/jobs/${id}/company/notes`,
+        payload: { fact: "Note" },
+      },
+      {
+        method: "DELETE" as const,
+        url: `/v1/jobs/${id}/company/facts/${randomUUID()}`,
+      },
       { method: "DELETE" as const, url: `/v1/jobs/${id}` },
     ]) {
       const res = await api.inject({ ...route, headers: headers() });
@@ -887,15 +923,231 @@ describe.skipIf(!url)("job routes against Postgres", () => {
     expect(taken.res.statusCode).toBe(422);
   });
 
-  it("deletes a job and its queued text", async () => {
-    const { ai, sent, forgotten } = fakeAi();
+  it("looks up the company from its website, and uses nothing until it's kept", async () => {
+    const { ai, lookups, replies, forgotten } = fakeAi();
     const api = await start({
       jobs: store,
       requests,
+      company,
+      stores,
       ai,
       sessions: await learner(),
     });
     const { body } = await create(api);
+    const url = `/v1/jobs/${body.id}/company`;
+    const none = await api.inject({ method: "GET", url, headers: headers() });
+    expect(none.json()).toEqual({
+      company: "Larkspur Payments",
+      status: "none",
+      website: null,
+      facts: [],
+    });
+    const bad = await api.inject({
+      method: "POST",
+      url,
+      headers: headers(),
+      payload: { website: "https://localhost" },
+    });
+    expect(bad.statusCode).toBe(422);
+    expect(bad.json().code).toBe(JOB_ERRORS.badWebsite);
+    const started = await api.inject({
+      method: "POST",
+      url,
+      headers: headers(),
+      payload: { website: "https://www.larkspur.example/about" },
+    });
+    expect(started.statusCode).toBe(202);
+    expect(started.json()).toMatchObject({
+      status: "looking",
+      website: "https://larkspur.example",
+    });
+    // A common name is looked up by its website
+    expect(lookups[0]).toMatchObject({
+      company: "Larkspur Payments",
+      website: "https://larkspur.example",
+    });
+    const requestId = lookups[0]?.requestId ?? "";
+    replies.set(requestId, {
+      outcome: "done",
+      final: true,
+      result: {
+        facts: [
+          {
+            fact: "<img src=x onerror=alert(1)> Founded in 2014.",
+            quote: "Since 2014, our team has helped small shops.",
+            url: "https://larkspur.example/about",
+          },
+          {
+            fact: "Third round is system design.",
+            quote: "Third round was system design.",
+            url: "https://interviewnotes.example/larkspur",
+          },
+          { fact: "Unsourced.", quote: "", url: "https://larkspur.example" },
+        ],
+      },
+    });
+    const found = await api.inject({ method: "GET", url, headers: headers() });
+    const facts = (found.json() as CompanyResponse).facts;
+    expect(found.json().status).toBe("found");
+    expect(
+      facts.map((item) => [
+        item.fact,
+        item.fromCompany,
+        item.kept,
+        item.foundOn,
+      ]),
+    ).toEqual([
+      [
+        "<img src=x onerror=alert(1)> Founded in 2014.",
+        true,
+        false,
+        "2026-12-23",
+      ],
+      ["Third round is system design.", false, false, "2026-12-23"],
+    ]);
+    expect(forgotten).toContain(requestId);
+    const [first, second] = facts;
+    if (!first || !second) throw new Error("missing facts");
+    const saved = await api.inject({
+      method: "PUT",
+      url: `${url}/facts`,
+      headers: headers(),
+      payload: {
+        facts: [
+          { id: first.id, kept: true, fact: first.fact },
+          { id: second.id, kept: true, fact: "Round three is system design." },
+        ],
+      },
+    });
+    expect(saved.statusCode).toBe(200);
+    expect(
+      (saved.json() as CompanyResponse).facts.map((item) => [
+        item.kept,
+        item.edited,
+      ]),
+    ).toEqual([
+      [true, false],
+      [true, true],
+    ]);
+    const note = await api.inject({
+      method: "POST",
+      url: `${url}/notes`,
+      headers: headers(),
+      payload: { fact: "My recruiter is Sam." },
+    });
+    expect(note.statusCode).toBe(201);
+    expect((note.json() as CompanyResponse).facts.at(-1)).toMatchObject({
+      fact: "My recruiter is Sam.",
+      mine: true,
+      kept: true,
+      url: null,
+    });
+    const dropped = await api.inject({
+      method: "DELETE",
+      url: `${url}/facts/${second.id}`,
+      headers: headers(),
+    });
+    expect(dropped.statusCode).toBe(204);
+    const unknown = await api.inject({
+      method: "PUT",
+      url: `${url}/facts`,
+      headers: headers(),
+      payload: { facts: [{ id: second.id, kept: true, fact: "x" }] },
+    });
+    expect(unknown.statusCode).toBe(422);
+  });
+
+  it("says why a company can't be looked up, and shows a failed look-up", async () => {
+    const cases: [AiStatus, number, string][] = [
+      ["off", 403, JOB_ERRORS.aiOff],
+      ["not_allowed", 403, JOB_ERRORS.aiNotAllowed],
+      ["cap_reached", 409, JOB_ERRORS.aiCapReached],
+    ];
+    const sessions = await learner();
+    const { ai: ready, lookups, replies } = fakeAi();
+    const owner = await start({
+      jobs: store,
+      requests,
+      company,
+      stores,
+      ai: ready,
+      sessions,
+    });
+    const { body } = await create(owner);
+    await owner.close();
+    const url = `/v1/jobs/${body.id}/company`;
+    for (const [status, code, error] of cases) {
+      const api = await start({
+        jobs: store,
+        requests,
+        company,
+        ai: fakeAi(status).ai,
+        sessions,
+      });
+      const res = await api.inject({
+        method: "POST",
+        url,
+        headers: headers(),
+        payload: { website: "https://larkspur.example" },
+      });
+      expect(res.statusCode).toBe(code);
+      expect(res.json().code).toBe(error);
+      await api.close();
+    }
+    const api = await start({
+      jobs: store,
+      requests,
+      company,
+      stores,
+      ai: ready,
+      sessions,
+    });
+    const none = await api.inject({ method: "GET", url, headers: headers() });
+    expect(none.json().status).toBe("none");
+    await api.inject({
+      method: "POST",
+      url,
+      headers: headers(),
+      payload: { website: "https://larkspur.example" },
+    });
+    replies.set(lookups[0]?.requestId ?? "", {
+      outcome: "refused",
+      final: true,
+      result: null,
+    });
+    const failed = await api.inject({ method: "GET", url, headers: headers() });
+    expect(failed.json()).toMatchObject({ status: "failed", facts: [] });
+    for (const payload of [
+      { website: "http://larkspur.example" },
+      { website: "https://larkspur.example", extra: 1 },
+      { website: `https://${"a".repeat(300)}.example` },
+    ]) {
+      const res = await api.inject({
+        method: "POST",
+        url,
+        headers: headers(),
+        payload,
+      });
+      expect(res.statusCode).toBe(400);
+    }
+  });
+
+  it("deletes a job and its queued text", async () => {
+    const { ai, sent, lookups, forgotten } = fakeAi();
+    const api = await start({
+      jobs: store,
+      requests,
+      company,
+      ai,
+      sessions: await learner(),
+    });
+    const { body } = await create(api);
+    await api.inject({
+      method: "POST",
+      url: `/v1/jobs/${body.id}/company`,
+      headers: headers(),
+      payload: { website: "https://larkspur.example" },
+    });
     const res = await api.inject({
       method: "DELETE",
       url: `/v1/jobs/${body.id}`,
@@ -903,6 +1155,7 @@ describe.skipIf(!url)("job routes against Postgres", () => {
     });
     expect(res.statusCode).toBe(204);
     expect(forgotten).toContain(sent[0]?.requestId);
+    expect(forgotten).toContain(lookups[0]?.requestId);
     const after = await api.inject({
       method: "GET",
       url: `/v1/jobs/${body.id}`,

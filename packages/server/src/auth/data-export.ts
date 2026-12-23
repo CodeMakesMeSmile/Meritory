@@ -9,6 +9,8 @@ import { asc, eq, inArray } from "drizzle-orm";
 import type { Database } from "../db/client.ts";
 import {
   awayWeeks,
+  companyFacts,
+  companyLookups,
   jobRequirements,
   jobs,
   learnerSettings,
@@ -172,6 +174,18 @@ export interface ExportedJob {
   }[];
   /** Skills the learner asked for from this job, and where each stands */
   requests: { quote: string; status: string; requestedAt: Time }[];
+  /** The website the company was looked up from, if it was */
+  companyWebsite: string | null;
+  companyFacts: {
+    fact: string;
+    quote: string | null;
+    url: string | null;
+    fromCompany: boolean;
+    foundOn: string | null;
+    kept: boolean;
+    edited: boolean;
+    mine: boolean;
+  }[];
 }
 
 export interface LearnerExport {
@@ -253,6 +267,8 @@ export function createDataExport(db: Database["db"]): DataExport {
             [emails],
             requirements,
             asked,
+            lookups,
+            facts,
           ] = await Promise.all([
             ids.length
               ? tx
@@ -360,6 +376,19 @@ export function createDataExport(db: Database["db"]): DataExport {
               )
               .where(eq(skillRequestLinks.userId, userId))
               .orderBy(asc(skillRequestLinks.createdAt)),
+            jobIds.length
+              ? tx
+                  .select()
+                  .from(companyLookups)
+                  .where(inArray(companyLookups.jobId, jobIds))
+              : [],
+            jobIds.length
+              ? tx
+                  .select()
+                  .from(companyFacts)
+                  .where(inArray(companyFacts.jobId, jobIds))
+                  .orderBy(asc(companyFacts.position))
+              : [],
           ]);
 
           const undone = new Set(reviews.flatMap((row) => row.undoes ?? []));
@@ -523,6 +552,20 @@ export function createDataExport(db: Database["db"]): DataExport {
                   quote: item.quote,
                   status: item.status,
                   requestedAt: item.requestedAt.toISOString(),
+                })),
+              companyWebsite:
+                lookups.find((item) => item.jobId === row.id)?.website ?? null,
+              companyFacts: facts
+                .filter((item) => item.jobId === row.id)
+                .map((item) => ({
+                  fact: item.fact,
+                  quote: item.quote,
+                  url: item.url,
+                  fromCompany: item.fromCompany,
+                  foundOn: item.foundOn,
+                  kept: item.kept,
+                  edited: item.edited,
+                  mine: item.mine,
                 })),
             })),
           };

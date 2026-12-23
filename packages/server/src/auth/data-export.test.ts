@@ -7,6 +7,8 @@ import { createDatabase } from "../db/client.ts";
 import {
   accounts,
   awayWeeks,
+  companyFacts,
+  companyLookups,
   jobRequirements,
   jobs,
   learnerSettings,
@@ -667,6 +669,35 @@ describe.skipIf(!url)("data export against Postgres", () => {
         quote: "bryn line",
       },
     ]);
+    await db.insert(companyLookups).values([
+      {
+        jobId: job,
+        website: "https://larkspur.example",
+        status: "found",
+        requestId: randomUUID(),
+        startedAt: NOW,
+      },
+    ]);
+    await db.insert(companyFacts).values([
+      {
+        jobId: job,
+        position: 0,
+        fact: "Founded in 2014.",
+        quote: "Since 2014.",
+        url: "https://larkspur.example/about",
+        fromCompany: true,
+        foundOn: "2026-12-23",
+        kept: true,
+      },
+      {
+        jobId: job,
+        position: 1,
+        fact: "My recruiter is Sam.",
+        mine: true,
+        kept: true,
+      },
+      { jobId: theirs, position: 0, fact: "bryn fact", mine: true },
+    ]);
 
     const data = await store.export(anna, NOW);
     expect(data?.jobs).toEqual([
@@ -694,6 +725,29 @@ describe.skipIf(!url)("data export against Postgres", () => {
             quote: "Kotlin",
             status: "requested",
             requestedAt: NOW.toISOString(),
+          },
+        ],
+        companyWebsite: "https://larkspur.example",
+        companyFacts: [
+          {
+            fact: "Founded in 2014.",
+            quote: "Since 2014.",
+            url: "https://larkspur.example/about",
+            fromCompany: true,
+            foundOn: "2026-12-23",
+            kept: true,
+            edited: false,
+            mine: false,
+          },
+          {
+            fact: "My recruiter is Sam.",
+            quote: null,
+            url: null,
+            fromCompany: false,
+            foundOn: null,
+            kept: true,
+            edited: false,
+            mine: true,
           },
         ],
       },

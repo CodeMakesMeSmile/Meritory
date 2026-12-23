@@ -24,8 +24,13 @@ export {
 } from "./code.ts";
 export { WeekHoursResponse } from "./hours.ts";
 export {
+  AddNoteBody,
+  CompanyFact,
+  CompanyLookupBody,
+  CompanyResponse,
   ConfirmMatchBody,
   CreateJobBody,
+  FactParams,
   JOB_ERRORS,
   JobInterviewBody,
   JobParams,
@@ -36,6 +41,7 @@ export {
   JobStatus,
   JobSummary,
   JobsResponse,
+  MAX_FACT,
   MAX_JOB_REQUIREMENTS,
   MAX_POSTING,
   MAX_REQUIREMENT,
@@ -44,6 +50,7 @@ export {
   PlanSkill,
   RequestSkillBody,
   RequestStatus,
+  SaveFactsBody,
   SetRequestBody,
   SkillRequestParams,
   SkillRequestSummary,
