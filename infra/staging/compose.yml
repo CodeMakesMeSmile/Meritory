@@ -110,6 +110,8 @@ services:
     environment:
       # Where server-rendered pages call the API
       API_ORIGIN: http://api:4000
+      # The site's own address, for link preview images
+      WEB_ORIGIN: ${WEB_ORIGIN:?set it in .env}
       NODE_OPTIONS: --max-old-space-size=128
     # Only on the server itself, for the Tunnel
     ports:

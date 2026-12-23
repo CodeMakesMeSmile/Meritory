@@ -9,6 +9,8 @@ import { FONT_CLASSES } from "./fonts";
 import "./globals.css";
 
 export const metadata: Metadata = {
+  // Link previews need absolute image addresses
+  metadataBase: new URL(process.env.WEB_ORIGIN ?? "http://localhost:3000"),
   title: "Meritory",
   description: "Practice for senior engineering interviews.",
 };
