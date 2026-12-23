@@ -16,5 +16,15 @@ export type {
   AiProvider,
   FeedbackRequest,
   FeedbackResult,
+  ReadRequirement,
+  RequirementsRequest,
+  RequirementsResult,
+  SkillChoice,
   Usage,
 } from "./provider.ts";
+export {
+  checkedRequirements,
+  MAX_QUOTE,
+  MAX_REQUIREMENTS,
+  quotedFrom,
+} from "./requirements.ts";

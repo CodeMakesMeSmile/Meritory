@@ -20,9 +20,41 @@ export interface FeedbackResult {
   usage: Usage;
 }
 
+/** A skill the model may pick, by its key */
+export interface SkillChoice {
+  /** track/chapter/skill */
+  key: string;
+  name: string;
+  track: string;
+}
+
+export interface RequirementsRequest {
+  /** Idempotency key for the job that asked */
+  requestId: string;
+  /** Untrusted text the learner pasted */
+  posting: string;
+  skills: SkillChoice[];
+}
+
+/** One thing the posting asks for, as the model read it, before any check */
+export interface ReadRequirement {
+  quote: string;
+  required: boolean;
+  /** A skill key, or null when no skill fits */
+  skill: string | null;
+}
+
+export interface RequirementsResult {
+  provider: string;
+  model: string;
+  requirements: ReadRequirement[];
+  usage: Usage;
+}
+
 /** Every model call goes through this, so providers can be swapped */
 export interface AiProvider {
   readonly name: string;
   readonly model: string;
   feedback(request: FeedbackRequest): Promise<FeedbackResult>;
+  requirements(request: RequirementsRequest): Promise<RequirementsResult>;
 }
