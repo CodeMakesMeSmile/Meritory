@@ -30,6 +30,8 @@ function Routes() {
       <Stack.Protected guard={user !== null}>
         <Stack.Screen name="index" />
         <Stack.Screen name="recall" />
+        <Stack.Screen name="mistakes" />
+        <Stack.Screen name="mistake-recall" />
         <Stack.Screen name="settings" />
       </Stack.Protected>
       <Stack.Protected guard={user === null}>

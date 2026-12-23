@@ -40,7 +40,10 @@ const items: TodayItem[] = [
 ];
 
 describe("onPhone", () => {
-  it("opens only recall, and sends the rest to the website", () => {
-    expect(items.filter(onPhone).map((item) => item.kind)).toEqual(["recall"]);
+  it("opens recall and mistakes, and sends the rest to the website", () => {
+    expect(items.filter(onPhone).map((item) => item.kind)).toEqual([
+      "mistakes",
+      "recall",
+    ]);
   });
 });

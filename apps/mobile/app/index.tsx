@@ -220,6 +220,7 @@ export default function Home() {
   const ready = load.state === "ready" ? load : null;
   const items = ready ? [...ready.today.top, ...ready.today.more] : [];
   const recall = items.some((item) => item.kind === "recall");
+  const mistakes = items.some((item) => item.kind === "mistakes");
   const started = (ready?.due.chapters.length ?? 0) > 0;
   const capped = ready ? cappedLine(ready.due) : null;
 
@@ -279,6 +280,13 @@ export default function Home() {
               />
             </>
           )}
+          {mistakes && (
+            <Button
+              label="Recall mistakes"
+              variant={recall ? "secondary" : "primary"}
+              onPress={() => router.push("/mistake-recall")}
+            />
+          )}
         </View>
       )}
 
@@ -312,6 +320,7 @@ export default function Home() {
 
       {ready && (
         <View style={styles.links}>
+          <TextLink label="Mistakes" onPress={() => router.push("/mistakes")} />
           <TextLink label="Settings" onPress={() => router.push("/settings")} />
         </View>
       )}
