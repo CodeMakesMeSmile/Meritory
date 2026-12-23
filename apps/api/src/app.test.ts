@@ -145,6 +145,7 @@ async function start(
     accountSessions,
     signInMethods,
     accountDeletion,
+    dataExport: NO_RECALL as never,
     content: content ?? (await builtContent()),
     recall: NO_RECALL,
     practice: NO_RECALL as never,

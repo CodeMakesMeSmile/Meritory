@@ -78,6 +78,7 @@ describe("Settings", () => {
       "Interview date",
       "Practice",
       "On this device",
+      "Your data",
       "Reset all",
     ]) {
       expect(html).toContain(`>${title}</h2>`);
@@ -148,6 +149,19 @@ describe("Settings", () => {
       "On now. Until December 14, cards come back a bit sooner, aiming for 92% recall instead of 85%.",
     );
     expect(html).toContain("Remove date");
+  });
+
+  it("offers the learner's data as a file, just before Reset all", async () => {
+    const html = await page();
+    const card = html.indexOf(">Your data</h2>");
+    expect(card).toBeGreaterThan(html.indexOf(">On this device</h2>"));
+    expect(card).toBeLessThan(html.indexOf(">Reset all</h2>"));
+    expect(html).toContain(
+      '<p class="text-small text-secondary">Download a copy of your practice sessions, Debriefs, and recall history as a JSON file.</p>',
+    );
+    expect(html).toMatch(
+      /<button type="button" class="focus-ring text-link text-gold hover:underline flex h-control items-center self-start disabled:cursor-progress">Download your data<\/button>/,
+    );
   });
 
   it("shows the theme this browser picked", async () => {

@@ -111,16 +111,21 @@ export function NumberField({
 /** A gold text button under a field, like Use suggested */
 export function TextButton({
   onClick,
+  pending = false,
   children,
 }: {
   onClick: () => void;
+  /** Loading keeps the gold look, like Button */
+  pending?: boolean;
   children: ReactNode;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className={`${linkClass} flex h-control items-center self-start`}
+      disabled={pending || undefined}
+      aria-busy={pending || undefined}
+      className={`${linkClass} flex h-control items-center self-start disabled:cursor-progress`}
     >
       {children}
     </button>

@@ -115,6 +115,7 @@ async function start(
     signInMethods: UNREACHABLE as never,
     mistakes: UNREACHABLE as never,
     accountDeletion: UNREACHABLE as never,
+    dataExport: UNREACHABLE as never,
     content: { chapters: CHAPTERS } as ServedContent,
     ...stores,
     now: () => NOW,

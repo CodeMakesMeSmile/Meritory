@@ -293,6 +293,7 @@ async function start(
     accountSessions: UNREACHABLE as never,
     signInMethods: UNREACHABLE as never,
     accountDeletion: UNREACHABLE as never,
+    dataExport: UNREACHABLE as never,
     content,
     recall: stores.recall as never,
     practice: stores.practice as never,

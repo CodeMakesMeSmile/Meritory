@@ -91,3 +91,34 @@ export function confirmPassword(password: string) {
     body: JSON.stringify({ password }),
   });
 }
+
+/** The name the API gives, kept only when it looks like one of ours */
+const EXPORT_NAME = /filename="(meritory-export-\d{4}-\d{2}-\d{2}\.json)"/;
+
+/** A copy of the learner's practice and recall data, as a file to save */
+export async function downloadData(): Promise<
+  AccountResult<{ file: Blob; name: string }>
+> {
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}/export`, { cache: "no-store" });
+  } catch {
+    return { ok: false, reason: "failed" };
+  }
+  if (res.status === 401) return { ok: false, reason: "signed_out" };
+  if (res.status === 429) {
+    return {
+      ok: false,
+      reason: "rate_limited",
+      retryAfter: res.headers.get("retry-after"),
+    };
+  }
+  if (!res.ok) return { ok: false, reason: "failed" };
+  const disposition = res.headers.get("content-disposition") ?? "";
+  const name = EXPORT_NAME.exec(disposition)?.[1] ?? "meritory-export.json";
+  try {
+    return { ok: true, data: { file: await res.blob(), name } };
+  } catch {
+    return { ok: false, reason: "failed" };
+  }
+}

@@ -886,6 +886,7 @@ export default function Settings() {
               ]}
             />
           </Section>
+          {/* TODO: MER-218 phone */}
           <Section title="Reset all" description={RESET_DESCRIPTION}>
             <NoticeLine notice={resetNotice} />
             <Button
