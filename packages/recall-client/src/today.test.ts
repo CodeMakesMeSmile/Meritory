@@ -1,11 +1,13 @@
 import type { RecallDueResponse, TodayItem } from "@meritory/contracts";
 import { describe, expect, it } from "vitest";
+import type { Chapter, Track } from "./content.ts";
 import {
   isDue,
   moreToday,
   nothingLeftLine,
   todayMeta,
   todayReason,
+  todayTitle,
 } from "./today.ts";
 
 // A Thursday
@@ -172,5 +174,45 @@ describe("nothingLeftLine", () => {
     expect(nothingLeftLine({ ...due, dueTomorrow: 0 })).toBe(
       "You've done today's work. Up to 10 new cards arrive tomorrow.",
     );
+  });
+});
+
+describe("todayTitle", () => {
+  const track = { id: "sample", title: "Sample track" } as Track;
+  const chapter = {
+    id: "splitting-amounts",
+    title: "Splitting amounts",
+    skills: [{ id: "shares", name: "Split a total into fair shares" }],
+  } as unknown as Chapter;
+  const chapters = [{ track, chapter }];
+
+  it("names each item, with its track when it has one", () => {
+    expect(todayTitle(check, chapters)).toEqual({
+      title: "Enough tiles",
+      track,
+    });
+    expect(todayTitle(recall(4, 0), chapters)).toEqual({
+      title: "Splitting amounts",
+      track,
+    });
+    expect(
+      todayTitle(
+        {
+          kind: "priority",
+          trackId: "sample",
+          chapterId: "splitting-amounts",
+          skillId: "shares",
+          exerciseId: "share-the-bill",
+          exerciseKind: "coding",
+        },
+        chapters,
+      ),
+    ).toEqual({ title: "Split a total into fair shares", track });
+    expect(todayTitle(mistakes(["A"], "2026-12-15"), chapters)).toEqual({
+      title: "Mistakes to recall",
+    });
+    expect(todayTitle({ kind: "mixed", patterns: 2 }, chapters)).toEqual({
+      title: "Mixed practice",
+    });
   });
 });
