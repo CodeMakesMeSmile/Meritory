@@ -99,6 +99,20 @@ describe("suggestRehearsal", () => {
     });
   });
 
+  it("leaves out an exercise a due check is waiting on", () => {
+    const check = {
+      trackId: "design",
+      chapterId: "caching",
+      exerciseId: "feed-cache",
+    };
+    const pick = suggest({ owed: [check] });
+    expect(pick?.exerciseId).not.toBe("feed-cache");
+    // A check on another track's exercise of the same name changes nothing
+    expect(
+      suggest({ owed: [{ ...check, trackId: "other" }] })?.exerciseId,
+    ).toBe("feed-cache");
+  });
+
   it("suggests nothing without an interview date", () => {
     expect(suggest({ interviewDate: null })).toBeNull();
   });

@@ -230,6 +230,7 @@ export async function registerTodayRoutes(
           settings: learner,
           today,
           weekStart: weekStart(now(), timeZone, learner.dayStartsAt),
+          owed: checks,
         }),
         mixed: mixedToday ? 0 : mixedPool(chapters, finished).length,
         priority: pickPriority({ chapters, levels, finished, today, dayOf }),

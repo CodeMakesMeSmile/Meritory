@@ -32,6 +32,7 @@ export function suggestRehearsal({
   settings,
   today,
   weekStart,
+  owed = [],
 }: {
   chapters: readonly ServedChapter[];
   finished: readonly Finished[];
@@ -41,6 +42,8 @@ export function suggestRehearsal({
   today: string;
   /** Monday at the start of the learner's day */
   weekStart: Date;
+  /** Exercises a due check is waiting on, which a rehearsal would spoil */
+  owed?: readonly ExerciseKey[];
 }): RehearsalPick | null {
   const finishedThisWeek = finished.some(
     ({ mode, finishedAt }) => mode === "rehearsal" && finishedAt >= weekStart,
@@ -62,7 +65,13 @@ export function suggestRehearsal({
         exercise.kind === "design"
           ? rehearsalLength(exercise.rubric.id, settings.rehearsalMinutes)
           : null;
-      return minutes === null
+      const kept = owed.some(
+        (check) =>
+          check.trackId === trackId &&
+          check.chapterId === chapterId &&
+          check.exerciseId === exercise.id,
+      );
+      return minutes === null || kept
         ? []
         : [{ trackId, chapterId, exerciseId: exercise.id, minutes }];
     }),
