@@ -54,12 +54,17 @@ export function goalHint(record: RecordResponse): string | null {
 }
 
 /** What marking this week away uses up, said before it's done */
-export function awayAsk(left: number): string {
+export function awayAsk(left: number, practiceDays = 0): string {
   const uses =
     left === 1
       ? "It's your last Away week this quarter"
       : `It uses 1 of the ${left} Away weeks you have left this quarter`;
-  return `This week will count neither way on your record. ${uses}, and it can't be taken back.`;
+  // Days already practised this week stop counting too, so the ask says so
+  const done =
+    practiceDays === 0
+      ? ""
+      : ` Your ${practiceDays === 1 ? "practice day" : `${practiceDays} practice days`} from this week won't count either.`;
+  return `This week will count neither way on your record.${done} ${uses}, and it can't be taken back.`;
 }
 
 /** What the Monday summary row says about itself */
@@ -298,7 +303,7 @@ export function PracticeGoalCard({
             onClose={() => setAskAway(false)}
           >
             <p className="text-small text-secondary">
-              {awayAsk(record.awayWeeksLeft)}
+              {awayAsk(record.awayWeeksLeft, record.thisWeek.practiceDays)}
             </p>
             <div className="grid gap-3 sm:grid-cols-2">
               <Button variant="secondary" onClick={() => setAskAway(false)}>
