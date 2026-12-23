@@ -169,6 +169,13 @@
       "when": 1798057244761,
       "tag": "0023_company_cards",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1798057443818,
+      "tag": "0024_approved_emails",
+      "breakpoints": true
     }
   ]
 }
