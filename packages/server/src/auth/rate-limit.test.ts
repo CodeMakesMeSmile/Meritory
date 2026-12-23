@@ -244,4 +244,36 @@ describe.skipIf(!url)("sign-in rate limit against Postgres", () => {
     }
     expect((await attempt()).status).toBe(429);
   });
+
+  it("counts a forged X-Forwarded-For against the edge's address, as staging is set up", async () => {
+    const edged = createAuth({
+      db,
+      secret: "x".repeat(32),
+      baseUrl: `${ORIGIN}/api/v1/auth`,
+      webOrigin: ORIGIN,
+      appScheme: "app.meritory.mobile://",
+      mailer: { send: async () => {} },
+      log: { error: () => {} },
+      ipAddressHeaders: ["cf-connecting-ip"],
+    });
+    const client = nextIp();
+    // A new forged address on every try, so only the edge's header can tie them together
+    const attempt = () =>
+      edged.handler(
+        new Request(`${ORIGIN}/api/v1/auth/sign-in/email`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            origin: ORIGIN,
+            "cf-connecting-ip": client,
+            "x-forwarded-for": freshIp(),
+          },
+          body: JSON.stringify({ email: owner, password: "wrong guess" }),
+        }),
+      );
+    for (let i = 0; i < 3; i++) {
+      expect((await attempt()).status).toBe(401);
+    }
+    expect((await attempt()).status).toBe(429);
+  });
 });
