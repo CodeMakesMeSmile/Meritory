@@ -4,7 +4,12 @@ import { describe, expect, it } from "vitest";
 import { StampNamesProvider } from "@/components/stamp-names";
 import { checkAnswers, type DebriefAnswers, NO_ANSWERS } from "@/lib/debrief";
 import type { Rubric } from "@/lib/practice";
-import { Debrief, type DebriefProps, type DebriefRun } from "./debrief";
+import {
+  Debrief,
+  type DebriefProps,
+  type DebriefRun,
+  StampsEarned,
+} from "./debrief";
 
 const coding = {
   id: "coding-practice",
@@ -468,6 +473,28 @@ describe("Debrief", () => {
       words.indexOf("+5 marks"),
     );
     expect(words).not.toContain("Recorded");
+  });
+
+  it("gives each of several stamps its own date, and no date for the Debrief", () => {
+    const words = text(
+      renderToStaticMarkup(
+        <StampsEarned
+          open
+          onClose={() => {}}
+          stamps={[
+            {
+              kind: "on-record",
+              weeks: 12,
+              earnedAt: "2026-12-14T15:00:00.000Z",
+            },
+            { kind: "first-entry", earnedAt: "2026-12-23T15:00:00.000Z" },
+          ]}
+        />,
+      ),
+    );
+    expect(words).toContain("From this Debrief. They stay on Progress");
+    expect(words).toContain("On record for 12 weeks , 14 Dec 2026");
+    expect(words).toContain("First entry , 23 Dec 2026");
   });
 
   it("names a rank stamp with the track from the page", () => {

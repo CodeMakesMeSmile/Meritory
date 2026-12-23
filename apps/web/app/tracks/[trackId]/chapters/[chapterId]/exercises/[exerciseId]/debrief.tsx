@@ -345,7 +345,7 @@ function Earned({ gains }: { gains: Gains }) {
 }
 
 /** Opens once when the save earned a stamp, with the seal at full size */
-function StampsEarned({
+export function StampsEarned({
   stamps,
   open,
   onClose,
@@ -387,12 +387,15 @@ function StampsEarned({
       <p className="text-small text-secondary">
         {one
           ? `${first.reason} It stays on Progress with the rest of your stamps.`
-          : `From this Debrief, on ${first.date}. They stay on Progress with the rest of your stamps.`}
+          : "From this Debrief. They stay on Progress with the rest of your stamps."}
       </p>
       {!one && (
-        <ul className="flex flex-col gap-1 text-small font-semibold">
-          {named.map(({ key, name }) => (
-            <li key={key}>{name}</li>
+        // Each stamp has its own date, which can be earlier than today
+        <ul className="flex flex-col gap-1 text-small">
+          {named.map(({ key, name, date }) => (
+            <li key={key}>
+              <span className="font-semibold">{name}</span>, {date}
+            </li>
           ))}
         </ul>
       )}
