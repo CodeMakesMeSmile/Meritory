@@ -1,6 +1,7 @@
 import Type, { type Static } from "typebox";
 import { Nullable } from "./practice.ts";
 import { CalendarDate as Day } from "./recall.ts";
+import { Weekday } from "./record.ts";
 import { LearnerSettingsValues } from "./settings.ts";
 
 const Time = Type.String({ format: "date-time" });
@@ -107,6 +108,66 @@ const ExportedReview = Type.Object(
   { additionalProperties: false },
 );
 
+const ExportedMark = Type.Object(
+  {
+    reason: Type.String(),
+    points: Type.Integer(),
+    earnedAt: Time,
+  },
+  { additionalProperties: false },
+);
+
+const ExportedPracticeGoal = Type.Object(
+  {
+    /** Practice days a week, or null until the learner picks one */
+    current: Nullable(Type.Integer()),
+    /** The settings each earlier week was judged by, oldest first */
+    history: Type.Array(
+      Type.Object(
+        {
+          /** In effect until this moment */
+          until: Time,
+          timeZone: Type.String(),
+          dayStartsAt: Type.Integer(),
+          goal: Type.Integer(),
+        },
+        { additionalProperties: false },
+      ),
+    ),
+  },
+  { additionalProperties: false },
+);
+
+const ExportedAwayWeek = Type.Object(
+  {
+    /** The Monday the week is named for */
+    week: Day,
+    createdAt: Time,
+  },
+  { additionalProperties: false },
+);
+
+const ExportedRank = Type.Object(
+  {
+    trackId: Type.String(),
+    rank: Type.String(),
+    reachedAt: Time,
+  },
+  { additionalProperties: false },
+);
+
+const ExportedStamp = Type.Object(
+  {
+    kind: Type.String(),
+    trackId: Nullable(Type.String()),
+    skillId: Nullable(Type.String()),
+    rank: Nullable(Type.String()),
+    weeks: Nullable(Type.Integer()),
+    earnedAt: Time,
+  },
+  { additionalProperties: false },
+);
+
 /** A copy of everything the learner made, in one file */
 export const DataExportResponse = Type.Object(
   {
@@ -127,6 +188,15 @@ export const DataExportResponse = Type.Object(
     practiceSessions: Type.Array(ExportedPracticeSession),
     mistakes: Type.Array(ExportedMistake),
     recallReviews: Type.Array(ExportedReview),
+    marks: Type.Array(ExportedMark),
+    practiceGoal: ExportedPracticeGoal,
+    awayWeeks: Type.Array(ExportedAwayWeek),
+    ranks: Type.Array(ExportedRank),
+    stamps: Type.Array(ExportedStamp),
+    practiceEmails: Type.Object(
+      { weeklySummary: Type.Boolean(), reminderDay: Nullable(Weekday) },
+      { additionalProperties: false },
+    ),
   },
   { $id: "DataExportResponse", additionalProperties: false },
 );
