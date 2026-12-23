@@ -318,7 +318,26 @@ describe("signed-in routes", () => {
       ...ANNA,
       signInMethods: SIGN_IN_METHODS,
       timeZone: TIME_ZONE,
+      owner: false,
     });
+  });
+
+  it("says when the user is the owner", async () => {
+    const app = await start(
+      true,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      (email) => email === ANNA.email,
+    );
+    const res = await app.inject({
+      url: "/v1/me",
+      headers: { cookie: "session=good" },
+    });
+    expect(res.json().owner).toBe(true);
   });
 
   it("returns 401 without a session", async () => {
@@ -348,6 +367,7 @@ describe("signed-in routes", () => {
       "email",
       "signInMethods",
       "timeZone",
+      "owner",
     ]);
   });
 

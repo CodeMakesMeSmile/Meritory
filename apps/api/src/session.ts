@@ -335,7 +335,8 @@ export async function registerSignedInRoutes(
           deps.signInMethods.list(user.id),
           deps.recall.timeZone(user.id),
         ]);
-        return { ...user, signInMethods, timeZone };
+        const owner = deps.isOwner?.(user.email) ?? false;
+        return { ...user, signInMethods, timeZone, owner };
       },
     );
 
