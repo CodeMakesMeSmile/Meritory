@@ -46,7 +46,7 @@ COPY packages/learning packages/learning
 COPY packages/password packages/password
 COPY packages/server packages/server
 COPY apps/api apps/api
-COPY --from=bundle /repo/packages/content/dist/bundle.json packages/content/dist/bundle.json
+COPY --from=bundle /repo/packages/content/dist/bundle.json /repo/packages/content/dist/sample.json packages/content/dist/
 USER node
 EXPOSE 4000
 CMD ["node", "apps/api/src/main.ts"]
