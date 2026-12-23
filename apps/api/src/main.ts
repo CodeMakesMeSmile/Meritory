@@ -9,6 +9,7 @@ import {
   createAccountSessions,
   createAiLedger,
   createAiService,
+  createApprovalStore,
   createAuth,
   createBoss,
   createBreachCheck,
@@ -44,6 +45,14 @@ const content = await loadContent(config.contentBundlePath).catch(
     process.exit(1);
   },
 );
+// Loaded only where lessons are held back, so nothing else needs the file
+const sample =
+  config.lessonsFor === "approved"
+    ? await loadContent(config.sampleBundlePath).catch((error: Error) => {
+        console.error(error.message);
+        process.exit(1);
+      })
+    : undefined;
 const database = createDatabase(config.databaseUrl);
 const boss = createBoss({
   url: config.databaseUrl,
@@ -101,6 +110,8 @@ const app = await buildApp(
     dataExport: createDataExport(database.db),
     currentSession: createSessionLookup(auth),
     content,
+    sample,
+    approvals: createApprovalStore(database.db),
     recall,
     practice: createPracticeStore(database.db, {
       maxRuns: MAX_RUNS,

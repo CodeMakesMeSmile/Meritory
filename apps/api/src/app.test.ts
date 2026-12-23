@@ -319,6 +319,7 @@ describe("signed-in routes", () => {
       signInMethods: SIGN_IN_METHODS,
       timeZone: TIME_ZONE,
       owner: false,
+      lessons: true,
     });
   });
 
@@ -368,6 +369,7 @@ describe("signed-in routes", () => {
       "signInMethods",
       "timeZone",
       "owner",
+      "lessons",
     ]);
   });
 

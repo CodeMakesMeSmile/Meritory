@@ -16,6 +16,7 @@ import { interviewAnswer } from "./learner-day.ts";
 import type { TrackRanks } from "./ranks.ts";
 import { servedCards } from "./served-cards.ts";
 import type { CurrentSession } from "./session.ts";
+import { perView, type View } from "./view.ts";
 
 export interface ProgressDependencies {
   practice: PracticeStore;
@@ -37,16 +38,18 @@ const gate = (passed: number, goal: number) => ({
 
 export async function registerProgressRoutes(
   scope: FastifyInstance,
-  deps: ProgressDependencies,
+  view: View<ProgressDependencies>,
 ) {
-  const trackIds = [...new Set(deps.chapters.map(({ trackId }) => trackId))];
-  const medium = new Set(
-    deps.chapters.flatMap(({ trackId, exercises = [] }) =>
-      exercises
-        .filter((exercise) => exercise.difficulty === "medium")
-        .map((exercise) => `${trackId}/${exercise.id}`),
+  const indexOf = perView((deps: ProgressDependencies) => ({
+    trackIds: [...new Set(deps.chapters.map(({ trackId }) => trackId))],
+    medium: new Set(
+      deps.chapters.flatMap(({ trackId, exercises = [] }) =>
+        exercises
+          .filter((exercise) => exercise.difficulty === "medium")
+          .map((exercise) => `${trackId}/${exercise.id}`),
+      ),
     ),
-  );
+  }));
 
   await scope.register(rateLimit, {
     global: false,
@@ -72,6 +75,8 @@ export async function registerProgressRoutes(
       },
     },
     async (request) => {
+      const deps = view(request);
+      const { trackIds, medium } = indexOf(deps);
       const { user } = request.current as CurrentSession;
       const now = deps.now();
       const { day, queue } = await servedCards(

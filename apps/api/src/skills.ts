@@ -14,6 +14,7 @@ import type {
 import type { FastifyInstance } from "fastify";
 import type { ServedChapter } from "./content.ts";
 import type { CurrentSession } from "./session.ts";
+import type { View } from "./view.ts";
 
 export interface SkillsDependencies {
   practice: PracticeStore;
@@ -149,7 +150,7 @@ export type SkillLevels = ReturnType<typeof createSkillLevels>;
 
 export async function registerSkillsRoutes(
   scope: FastifyInstance,
-  deps: Pick<SkillsDependencies, "chapters"> & { levels: SkillLevels },
+  view: View<Pick<SkillsDependencies, "chapters"> & { levels: SkillLevels }>,
 ) {
   await scope.register(rateLimit, {
     global: false,
@@ -176,6 +177,7 @@ export async function registerSkillsRoutes(
       },
     },
     async (request, reply) => {
+      const deps = view(request);
       const { user } = request.current as CurrentSession;
       const { trackId } = request.params;
       if (!deps.chapters.some((c) => c.trackId === trackId)) {

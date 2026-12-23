@@ -35,6 +35,7 @@ import { cardChecks } from "./mistakes.ts";
 import { chapterKey, servedCards } from "./served-cards.ts";
 import type { CurrentSession } from "./session.ts";
 import { registerSettingsRoutes } from "./settings.ts";
+import { perView, type View } from "./view.ts";
 
 /** The most cards one session answer holds, so a long gap can't make it huge */
 export const SESSION_LIMIT = 100;
@@ -202,7 +203,7 @@ const perMinute = (max: number, groupId: string) => ({
 
 export async function registerRecallRoutes(
   scope: FastifyInstance,
-  deps: RecallDependencies,
+  view: View<RecallDependencies>,
 ) {
   await scope.register(rateLimit, {
     global: false,
@@ -215,37 +216,41 @@ export async function registerRecallRoutes(
     }),
   });
 
-  // What could check a card's mistake, for the answer that takes it past Recall 2
-  const checks = cardChecks(deps.chapters);
+  const helpers = perView((deps: RecallDependencies) => {
+    // What could check a card's mistake, for the answer that takes it past Recall 2
+    const checks = cardChecks(deps.chapters);
 
-  const findChapter = (trackId: string, chapterId: string) =>
-    deps.chapters.find(
-      (chapter) =>
-        chapter.trackId === trackId && chapter.chapterId === chapterId,
-    );
+    const findChapter = (trackId: string, chapterId: string) =>
+      deps.chapters.find(
+        (chapter) =>
+          chapter.trackId === trackId && chapter.chapterId === chapterId,
+      );
 
-  /** Today's recall target from the learner's settings and interview date */
-  async function target(userId: string, now: Date) {
-    const stored = await deps.store.settings(userId);
-    return interviewAnswer(stored, now).answer.target;
-  }
+    /** Today's recall target from the learner's settings and interview date */
+    async function target(userId: string, now: Date) {
+      const stored = await deps.store.settings(userId);
+      return interviewAnswer(stored, now).answer.target;
+    }
 
-  const servedToday = (userId: string, now: Date, company: boolean) =>
-    servedCards(
-      deps.store,
-      deps.chapters,
-      userId,
-      now,
-      company ? deps.company : undefined,
-    );
+    const servedToday = (userId: string, now: Date, company: boolean) =>
+      servedCards(
+        deps.store,
+        deps.chapters,
+        userId,
+        now,
+        company ? deps.company : undefined,
+      );
 
-  /** The current version of a company card, or undefined once it's gone */
-  async function companyVersion(userId: string, key: string, now: Date) {
-    if (!deps.company) return undefined;
-    const { timeZone, learner } = await deps.store.settings(userId);
-    const today = recallDate(now, timeZone, learner.dayStartsAt);
-    return (await deps.company.liveCards(userId, today)).get(key)?.version;
-  }
+    /** The current version of a company card, or undefined once it's gone */
+    async function companyVersion(userId: string, key: string, now: Date) {
+      if (!deps.company) return undefined;
+      const { timeZone, learner } = await deps.store.settings(userId);
+      const today = recallDate(now, timeZone, learner.dayStartsAt);
+      return (await deps.company.liveCards(userId, today)).get(key)?.version;
+    }
+
+    return { checks, findChapter, target, servedToday, companyVersion };
+  });
 
   scope.post<{ Params: ChapterParams }>(
     "/recall/tracks/:trackId/chapters/:chapterId/start",
@@ -259,8 +264,9 @@ export async function registerRecallRoutes(
       config: perMinute(RECALL_LIMITS.starts, "recall-starts"),
     },
     async (request, reply) => {
+      const deps = view(request);
       const { user } = request.current as CurrentSession;
-      const chapter = findChapter(
+      const chapter = helpers(deps).findChapter(
         request.params.trackId,
         request.params.chapterId,
       );
@@ -286,6 +292,7 @@ export async function registerRecallRoutes(
       config: perMinute(RECALL_LIMITS.reads, "recall-reads"),
     },
     async (request) => {
+      const deps = view(request);
       const { user } = request.current as CurrentSession;
       return recallDue(
         { store: deps.store, chapters: deps.chapters },
@@ -308,9 +315,10 @@ export async function registerRecallRoutes(
       config: perMinute(RECALL_LIMITS.reads, "recall-reads"),
     },
     async (request) => {
+      const deps = view(request);
       const { user } = request.current as CurrentSession;
       const now = deps.now();
-      const { day, queue, company } = await servedToday(
+      const { day, queue, company } = await helpers(deps).servedToday(
         user.id,
         now,
         request.query.company === true,
@@ -358,6 +366,7 @@ export async function registerRecallRoutes(
       config: perMinute(RECALL_LIMITS.reviews, "recall-reviews"),
     },
     async (request, reply) => {
+      const deps = view(request);
       const { user } = request.current as CurrentSession;
       const body = request.body;
       const answeredAt = new Date(body.answeredAt);
@@ -370,14 +379,14 @@ export async function registerRecallRoutes(
       const now = deps.now();
       const version =
         body.trackId === COMPANY_TRACK
-          ? await companyVersion(
+          ? await helpers(deps).companyVersion(
               user.id,
               `${body.trackId}/${body.chapterId}/${body.cardId}`,
               now,
             )
-          : findChapter(body.trackId, body.chapterId)?.cards.find(
-              (card) => card.id === body.cardId,
-            )?.version;
+          : helpers(deps)
+              .findChapter(body.trackId, body.chapterId)
+              ?.cards.find((card) => card.id === body.cardId)?.version;
       if (version === undefined || body.cardVersion > version) {
         return refuse(reply, 404, {
           code: "not_found",
@@ -397,8 +406,8 @@ export async function registerRecallRoutes(
           durationMs: body.durationMs ?? null,
         },
         now,
-        await target(user.id, now),
-        checks,
+        await helpers(deps).target(user.id, now),
+        helpers(deps).checks,
       );
       if (result.kind === "not_found") {
         return refuse(reply, 404, {
@@ -439,12 +448,13 @@ export async function registerRecallRoutes(
       config: perMinute(RECALL_LIMITS.reviews, "recall-reviews"),
     },
     async (request, reply) => {
+      const deps = view(request);
       const { user } = request.current as CurrentSession;
       const result = await deps.store.undo(
         user.id,
         request.params.id,
         deps.now(),
-        checks,
+        helpers(deps).checks,
       );
       if (result.kind === "not_found") {
         return refuse(reply, 404, {
@@ -482,6 +492,7 @@ export async function registerRecallRoutes(
       config: perMinute(RECALL_LIMITS.timeZone, "time-zone"),
     },
     async (request, reply) => {
+      const deps = view(request);
       const { user } = request.current as CurrentSession;
       const { timeZone } = request.body;
       if (!isKnownTimeZone(timeZone)) {
@@ -507,11 +518,12 @@ export async function registerRecallRoutes(
       config: perMinute(RECALL_LIMITS.reads, "recall-reads"),
     },
     async (request) => {
+      const deps = view(request);
       const { user } = request.current as CurrentSession;
       const stored = await deps.store.settings(user.id);
       return interviewAnswer(stored, deps.now()).answer;
     },
   );
 
-  await registerSettingsRoutes(scope, deps);
+  await registerSettingsRoutes(scope, view);
 }

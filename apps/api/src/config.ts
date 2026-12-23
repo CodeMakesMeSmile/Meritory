@@ -22,12 +22,20 @@ export interface ApiConfig {
   breachCheck: boolean;
   /** The bundle `pnpm content:build` writes */
   contentBundlePath: string;
+  /** Who gets the lessons: every account, or only the ones the owner approved */
+  lessonsFor: "everyone" | "approved";
+  /** What an account gets until it's approved, the sample track `pnpm content:build` writes */
+  sampleBundlePath: string;
   /** The code runner inside WSL2, set only once both are, see docs/runner.md */
   runner?: { url: string; token: string };
 }
 
 const BUILT_BUNDLE = fileURLToPath(
   new URL("../../../packages/content/dist/bundle.json", import.meta.url),
+);
+
+const BUILT_SAMPLE = fileURLToPath(
+  new URL("../../../packages/content/dist/sample.json", import.meta.url),
 );
 
 const MIN_SECRET_LENGTH = 32;
@@ -117,8 +125,24 @@ export function readConfig(env: Record<string, string | undefined>): ApiConfig {
     },
     breachCheck: readBreachCheck(env),
     contentBundlePath: env.CONTENT_BUNDLE_PATH || BUILT_BUNDLE,
+    lessonsFor: readLessonsFor(env),
+    sampleBundlePath: env.SAMPLE_BUNDLE_PATH || BUILT_SAMPLE,
     runner: readRunner(env),
   };
+}
+
+// Open unless set, so a copy someone runs for themselves needs no approvals
+function readLessonsFor(env: Record<string, string | undefined>) {
+  const value = env.LESSONS_FOR?.trim() || "everyone";
+  if (value !== "everyone" && value !== "approved") {
+    throw new Error('LESSONS_FOR must be "everyone" or "approved".');
+  }
+  if (value === "approved" && !env.OWNER_EMAIL?.trim()) {
+    throw new Error(
+      "LESSONS_FOR=approved needs OWNER_EMAIL, since only the owner can approve an account.",
+    );
+  }
+  return value;
 }
 
 // Only on loopback, since the token and the code travel in plain HTTP

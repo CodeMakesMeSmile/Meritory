@@ -1,4 +1,5 @@
 import {
+  APPROVAL_ERRORS,
   ConfirmPasswordBody,
   EndOthersResponse,
   type ErrorResponse,
@@ -12,6 +13,7 @@ import {
 } from "@meritory/contracts";
 import { recallDate } from "@meritory/learning";
 import type {
+  ApprovalStore,
   CompanyStore,
   DataExport,
   JobStore,
@@ -26,6 +28,7 @@ import type {
 } from "@meritory/server";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { registerAiRoutes } from "./ai.ts";
+import { registerApprovalRoutes } from "./approvals.ts";
 import { toFetchHeaders } from "./auth-routes.ts";
 import { type CodeRunner, registerCodeRoutes } from "./code.ts";
 import { registerContentRoutes, type ServedContent } from "./content.ts";
@@ -42,6 +45,7 @@ import { registerRecordRoutes } from "./record.ts";
 import { createSkillLevels, registerSkillsRoutes } from "./skills.ts";
 import { createStampAwards, registerStampRoutes } from "./stamps.ts";
 import { registerTodayRoutes } from "./today.ts";
+import type { View } from "./view.ts";
 
 export interface CurrentSession {
   user: SignedInUser;
@@ -55,6 +59,8 @@ declare module "fastify" {
     /** Always set inside the signed-in scope, and null outside it */
     user: SignedInUser | null;
     current: CurrentSession | null;
+    /** Whether this account gets the lessons. False only where they're for approved accounts and it isn't one. */
+    lessons: boolean;
   }
 }
 
@@ -105,6 +111,10 @@ export interface SessionDependencies {
   /** The only site allowed to send changes */
   webOrigin: string;
   content: ServedContent;
+  /** What an account gets until it's approved. Unset, every account gets the lessons. */
+  sample?: ServedContent;
+  /** The email addresses the owner approved */
+  approvals?: ApprovalStore;
   recall: RecallStore;
   practice: PracticeStore;
   mistakes: MistakeStore;
@@ -140,6 +150,13 @@ export async function registerSignedInRoutes(
   await v1.register(async (scope) => {
     scope.decorateRequest("user", null);
     scope.decorateRequest("current", null);
+    scope.decorateRequest("lessons", false);
+    const isOwner = (email: string) => deps.isOwner?.(email) ?? false;
+    // Set where lessons are for approved accounts, with the store that says who is
+    const approval =
+      deps.sample && deps.approvals
+        ? { sample: deps.sample, approvals: deps.approvals }
+        : undefined;
 
     // Personal unless a route sets its own rule, so no cache may keep a copy
     scope.addHook("onSend", async (_request, reply, payload) => {
@@ -175,6 +192,11 @@ export async function registerSignedInRoutes(
       }
       request.current = current;
       request.user = current.user;
+      // Read on every request, so approving shows the lessons without signing in again
+      request.lessons =
+        !approval ||
+        isOwner(current.user.email) ||
+        (await approval.approvals.has(current.user.email));
     });
 
     const now = deps.now ?? (() => new Date());
@@ -183,90 +205,122 @@ export async function registerSignedInRoutes(
       return recallDate(now(), timeZone, learner.dayStartsAt);
     };
 
-    // One for the skill map and Today, so both reuse the same worked levels
-    const skillLevels = createSkillLevels({
-      practice: deps.practice,
-      recall: deps.recall,
-      chapters: deps.content.chapters,
-      now,
-    });
-    const trackRanks = createTrackRanks({
-      ranks: deps.ranks,
-      levels: skillLevels,
-      chapters: deps.content.chapters,
-      now,
-    });
-    const stampAwards = createStampAwards({
-      stamps: deps.stamps,
-      record: deps.record,
-      levels: skillLevels,
-      chapters: deps.content.chapters,
-      now,
-    });
-    // One after the other, so the awards reuse the levels the raise just worked out
-    const afterCheck = async (userId: string, trackId: string) => {
-      await trackRanks.raise(userId, trackId);
-      await stampAwards.award(userId, trackId);
+    /** Everything built from one bundle, so a route only ever holds the content its account gets */
+    const viewOf = (content: ServedContent) => {
+      const { chapters } = content;
+      const { recall, practice, mistakes } = deps;
+      // One for the skill map and Today, so both reuse the same worked levels
+      const skillLevels = createSkillLevels({
+        practice,
+        recall,
+        chapters,
+        now,
+      });
+      const trackRanks = createTrackRanks({
+        ranks: deps.ranks,
+        levels: skillLevels,
+        chapters,
+        now,
+      });
+      const stampAwards = createStampAwards({
+        stamps: deps.stamps,
+        record: deps.record,
+        levels: skillLevels,
+        chapters,
+        now,
+      });
+      // One after the other, so the awards reuse the levels the raise just worked out
+      const afterCheck = async (userId: string, trackId: string) => {
+        await trackRanks.raise(userId, trackId);
+        await stampAwards.award(userId, trackId);
+      };
+      return {
+        content,
+        recall: {
+          store: recall,
+          chapters,
+          now,
+          afterCheck,
+          company: deps.companyFacts,
+        },
+        code: {
+          runner: deps.codeRunner,
+          chapters,
+          practice,
+          now,
+          afterMark: (userId: string) => stampAwards.award(userId),
+        },
+        practice: {
+          store: practice,
+          mistakes,
+          chapters,
+          now,
+          today,
+          afterCheck,
+        },
+        mistakes: { store: mistakes, chapters, now, today },
+        skills: { chapters, levels: skillLevels },
+        progress: { practice, recall, chapters, ranks: trackRanks, now },
+        today: {
+          recall,
+          practice,
+          mistakes,
+          chapters,
+          now,
+          today,
+          skillLevels,
+          jobs: deps.jobs,
+          company: deps.companyFacts,
+        },
+      };
     };
+    const lessons = viewOf(deps.content);
+    const sample = approval ? viewOf(approval.sample) : lessons;
+    /** The lessons for an approved account, and the sample for everyone else */
+    const pick =
+      <K extends keyof typeof lessons>(part: K): View<(typeof lessons)[K]> =>
+      (request) =>
+        (request.lessons ? lessons : sample)[part];
 
-    registerContentRoutes(scope, deps.content);
+    registerContentRoutes(scope, pick("content"));
     // Its own scope, so its rate limits stay on recall routes
     await scope.register((recall) =>
-      registerRecallRoutes(recall, {
-        store: deps.recall,
-        chapters: deps.content.chapters,
-        now,
-        afterCheck,
-        company: deps.companyFacts,
-      }),
+      registerRecallRoutes(recall, pick("recall")),
     );
-    await scope.register((code) =>
-      registerCodeRoutes(code, {
-        runner: deps.codeRunner,
-        chapters: deps.content.chapters,
-        practice: deps.practice,
-        now,
-        afterMark: (userId) => stampAwards.award(userId),
-      }),
-    );
+    await scope.register((code) => registerCodeRoutes(code, pick("code")));
     await scope.register((practice) =>
-      registerPracticeRoutes(practice, {
-        store: deps.practice,
-        mistakes: deps.mistakes,
-        chapters: deps.content.chapters,
-        now,
-        today,
-        afterCheck,
-      }),
+      registerPracticeRoutes(practice, pick("practice")),
     );
-
     await scope.register((mistakes) =>
-      registerMistakeRoutes(mistakes, {
-        store: deps.mistakes,
-        chapters: deps.content.chapters,
-        now,
-        today,
-      }),
+      registerMistakeRoutes(mistakes, pick("mistakes")),
     );
 
     await scope.register((ai) => registerAiRoutes(ai, { ai: deps.ai }));
 
     const { jobs, skillRequests } = deps;
     if (jobs && skillRequests) {
-      await scope.register((scoped) =>
-        registerJobRoutes(scoped, {
+      await scope.register((scoped) => {
+        // Job prep is built from the lessons, so an account without them has none
+        scoped.addHook("onRequest", async (request, reply) => {
+          if (request.lessons) return;
+          return refuse(reply, 403, {
+            code: APPROVAL_ERRORS.lessonsNotOpen,
+            message: "Job prep opens with the lessons.",
+          });
+        });
+        return registerJobRoutes(scoped, {
           store: jobs,
           chapters: deps.content.chapters,
           ai: deps.ai,
           now,
           today,
-          skillLevels,
+          skillLevels: lessons.today.skillLevels,
           recall: deps.recall,
           requests: skillRequests,
           company: deps.companyFacts,
           isOwner: deps.isOwner,
-        }),
-      );
+        });
+      });
     }
 
     await scope.register((hours) =>
@@ -294,35 +348,29 @@ export async function registerSignedInRoutes(
     );
 
     await scope.register((skills) =>
-      registerSkillsRoutes(skills, {
-        chapters: deps.content.chapters,
-        levels: skillLevels,
-      }),
+      registerSkillsRoutes(skills, pick("skills")),
     );
-
     await scope.register((progress) =>
-      registerProgressRoutes(progress, {
-        practice: deps.practice,
-        recall: deps.recall,
-        chapters: deps.content.chapters,
-        ranks: trackRanks,
-        now,
-      }),
+      registerProgressRoutes(progress, pick("progress")),
+    );
+    await scope.register((todayScope) =>
+      registerTodayRoutes(todayScope, pick("today")),
     );
 
-    await scope.register((todayScope) =>
-      registerTodayRoutes(todayScope, {
-        recall: deps.recall,
-        practice: deps.practice,
-        mistakes: deps.mistakes,
-        chapters: deps.content.chapters,
-        now,
-        today,
-        skillLevels,
-        jobs: deps.jobs,
-        company: deps.companyFacts,
-      }),
-    );
+    const { approvals } = deps;
+    if (approvals) {
+      await scope.register((scoped) =>
+        registerApprovalRoutes(scoped, {
+          approvals,
+          isOwner,
+          on: approval !== undefined,
+          dayOf: async (userId, time) => {
+            const { learner, timeZone } = await deps.recall.settings(userId);
+            return recallDate(time, timeZone, learner.dayStartsAt);
+          },
+        }),
+      );
+    }
 
     await scope.register((exportScope) =>
       registerExportRoutes(exportScope, { store: deps.dataExport, now }),
@@ -349,8 +397,9 @@ export async function registerSignedInRoutes(
           deps.signInMethods.list(user.id),
           deps.recall.timeZone(user.id),
         ]);
-        const owner = deps.isOwner?.(user.email) ?? false;
-        return { ...user, signInMethods, timeZone, owner };
+        const owner = isOwner(user.email);
+        const { lessons } = request;
+        return { ...user, signInMethods, timeZone, owner, lessons };
       },
     );
 

@@ -15,6 +15,7 @@ import type { FastifyInstance, FastifyReply } from "fastify";
 import type { ServedChapter } from "./content.ts";
 import { runJson } from "./practice.ts";
 import type { CurrentSession } from "./session.ts";
+import type { View } from "./view.ts";
 
 /** What the runner said, in terms the route answers with */
 export type RunnerAnswer =
@@ -96,7 +97,7 @@ const TOO_LARGE = "Your code is over 64 KB. Shorten it, then run it again.";
 
 export async function registerCodeRoutes(
   scope: FastifyInstance,
-  deps: CodeDependencies,
+  view: View<CodeDependencies>,
 ) {
   await scope.register(rateLimit, {
     global: false,
@@ -129,6 +130,7 @@ export async function registerCodeRoutes(
       },
     },
     async (request, reply) => {
+      const deps = view(request);
       const { sessionId, trackId, chapterId, exerciseId, language, code } =
         request.body;
       const exercise = deps.chapters

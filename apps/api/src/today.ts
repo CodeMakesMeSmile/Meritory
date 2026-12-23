@@ -26,6 +26,7 @@ import { type PriorityPick, pickPriority } from "./priority.ts";
 import { companyDue, recallDue } from "./recall.ts";
 import type { CurrentSession } from "./session.ts";
 import type { SkillLevels } from "./skills.ts";
+import type { View } from "./view.ts";
 
 export interface TodayDependencies {
   recall: RecallStore;
@@ -140,7 +141,7 @@ const perMinute = (max: number, groupId: string) => ({
 
 export async function registerTodayRoutes(
   scope: FastifyInstance,
-  deps: TodayDependencies,
+  view: View<TodayDependencies>,
 ) {
   await scope.register(rateLimit, {
     global: false,
@@ -165,6 +166,7 @@ export async function registerTodayRoutes(
       config: perMinute(TODAY_LIMITS.reads, "today-reads"),
     },
     async (request) => {
+      const deps = view(request);
       const { user } = request.current as CurrentSession;
       const { chapters, now } = deps;
       const [today, { checks }, { mistakes }, due, finished, settings] =
