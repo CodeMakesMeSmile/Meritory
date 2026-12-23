@@ -51,6 +51,7 @@ describe("phone content copy", () => {
     expect(result).toEqual({ ok: true, content: { hash: HASH, tracks: [] } });
     expect(store.text).toBe(bundle(HASH));
     expect(fetch).toHaveBeenCalledWith("https://app.example/api/v1/content", {
+      cache: "no-store",
       credentials: "omit",
       headers: { Cookie: "session=abc" },
     });
@@ -68,6 +69,8 @@ describe("phone content copy", () => {
       Cookie: "session=abc",
       "If-None-Match": `"${HASH}"`,
     });
+    // The phone compares hashes itself, so the HTTP cache has nothing to add
+    expect(init.cache).toBe("no-store");
   });
 
   it("replaces the copy when the bundle changed", async () => {
@@ -153,6 +156,7 @@ describe("phone content copy", () => {
       content: { hash: NEWER },
     });
     expect(next).toHaveBeenCalledWith(expect.any(String), {
+      cache: "no-store",
       credentials: "omit",
       headers: { Cookie: "session=abc" },
     });
@@ -181,6 +185,7 @@ describe("phone content copy", () => {
     vi.stubGlobal("fetch", next);
     await loadContent(request(store));
     expect(next).toHaveBeenCalledWith(expect.any(String), {
+      cache: "no-store",
       credentials: "omit",
       headers: { Cookie: "session=abc" },
     });

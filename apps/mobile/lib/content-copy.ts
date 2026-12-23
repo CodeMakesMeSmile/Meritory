@@ -74,6 +74,8 @@ export async function loadContent(
   let res: Response;
   try {
     res = await fetch(request.url, {
+      // The kept copy is the only one, so sign-out can clear it
+      cache: "no-store",
       credentials: "omit",
       headers: {
         ...(await request.headers()),
