@@ -105,4 +105,5 @@ export {
   nothingLeftLine,
   todayMeta,
   todayReason,
+  todayTitle,
 } from "./today.ts";

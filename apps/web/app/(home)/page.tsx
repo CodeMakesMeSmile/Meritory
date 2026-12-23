@@ -14,6 +14,7 @@ import {
   queueNote,
   todayMeta,
   todayReason,
+  todayTitle,
 } from "@meritory/recall-client";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -58,35 +59,19 @@ type InterviewLoad = Promise<InterviewDateResponse | null>;
 type HoursLoad = Promise<WeekHoursResponse | null>;
 type TodayLoad = Promise<TodayResponse | null>;
 
-/** What an item shows, and where it opens when it opens on its own */
-function entryOf(item: TodayItem, chapters: Chapters) {
-  const find = (trackId: string, chapterId: string) =>
-    chapters.find((c) => c.track.id === trackId && c.chapter.id === chapterId);
+/** Where an item opens when it opens on its own */
+function hrefOf(item: TodayItem): string | undefined {
   switch (item.kind) {
     case "check":
-      return {
-        title: item.title,
-        track: find(item.trackId, item.chapterId)?.track,
-        href: exercisePath(item.trackId, item.chapterId, item.exerciseId),
-      };
+    case "priority":
+      return exercisePath(item.trackId, item.chapterId, item.exerciseId);
     case "mistakes":
-      return { title: "Mistakes to recall", href: "/mistakes/recall" };
-    case "recall": {
-      const found = find(item.trackId, item.chapterId);
-      // Start recall covers every chapter's cards, so a chapter doesn't open alone
-      return { title: found?.chapter.title ?? "", track: found?.track };
-    }
+      return "/mistakes/recall";
     case "mixed":
-      return { title: "Mixed practice", href: "/practice/mixed" };
-    case "priority": {
-      const found = find(item.trackId, item.chapterId);
-      const skill = found?.chapter.skills.find((s) => s.id === item.skillId);
-      return {
-        title: skill?.name ?? "",
-        track: found?.track,
-        href: exercisePath(item.trackId, item.chapterId, item.exerciseId),
-      };
-    }
+      return "/practice/mixed";
+    case "recall":
+      // Start recall covers every chapter's cards, so a chapter doesn't open alone
+      return undefined;
   }
 }
 
@@ -103,7 +88,8 @@ function TodayEntry({
   today: string;
   chapters: Chapters;
 }) {
-  const { title, track, href } = entryOf(item, chapters);
+  const { title, track } = todayTitle(item, chapters);
+  const href = hrefOf(item);
   const meta = todayMeta(item);
   const body = (
     <>

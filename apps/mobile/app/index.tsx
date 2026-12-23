@@ -1,20 +1,26 @@
-import type { ContentResponse, RecallDueResponse } from "@meritory/contracts";
+import type {
+  ContentResponse,
+  RecallDueResponse,
+  TodayItem,
+  TodayResponse,
+} from "@meritory/contracts";
 import { space, touchTarget } from "@meritory/design-tokens";
 import {
   allChapters,
   cappedLine,
-  nothingDueLine,
+  moreToday,
+  nothingLeftLine,
   plural,
-  type QueueRow,
   queueNote,
-  queueParts,
-  queueRows,
+  todayMeta,
+  todayReason,
+  todayTitle,
   trackLabel,
 } from "@meritory/recall-client";
 import * as Linking from "expo-linking";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
 import { Alert } from "../components/alert";
 import { AppText } from "../components/app-text";
 import { Button } from "../components/button";
@@ -27,6 +33,7 @@ import { webOrigin } from "../lib/auth-client";
 import { useProviderSignIn } from "../lib/provider-sign-in";
 import { useSession } from "../lib/session";
 import { useTheme } from "../lib/theme";
+import { onPhone, WEB_ONLY } from "../lib/today";
 
 type Load =
   | { state: "loading" }
@@ -35,6 +42,7 @@ type Load =
       state: "ready";
       content: ContentResponse;
       due: RecallDueResponse;
+      today: TodayResponse;
     };
 
 function today() {
@@ -45,25 +53,84 @@ function today() {
   }).format(new Date());
 }
 
-function QueueItem({ row }: { row: QueueRow }) {
+type Placed = ReturnType<typeof allChapters>;
+
+/** One thing to do today, with its reason, the same as on the website */
+function TodayEntry({
+  item,
+  today,
+  chapters,
+}: {
+  item: TodayItem;
+  today: string;
+  chapters: Placed;
+}) {
+  const { title, track } = todayTitle(item, chapters);
+  const meta = todayMeta(item);
   return (
     <View style={styles.queueItem}>
       <View style={styles.titleRow}>
         <AppText variant="heading3" style={styles.fill}>
-          {row.chapter.title}
+          {title}
         </AppText>
-        <AppText variant="numeric" color="textSecondary">
-          {plural(row.due + row.offered, "card")}
-        </AppText>
+        {meta && (
+          <AppText variant="numeric" color="textSecondary">
+            {meta}
+          </AppText>
+        )}
       </View>
-      <View style={styles.meta}>
-        <AppText variant="small" color="textAccent">
-          {trackLabel(row.track)}
-        </AppText>
+      <AppText variant="small">
+        {track && (
+          <AppText variant="small" color="textAccent">
+            {`${trackLabel(track)}   `}
+          </AppText>
+        )}
         <AppText variant="small" color="textSecondary">
-          {queueParts(row)}
+          {todayReason(item, today)}
         </AppText>
-      </View>
+      </AppText>
+      {!onPhone(item) && (
+        <AppText variant="small" color="textSecondary">
+          {WEB_ONLY}
+        </AppText>
+      )}
+    </View>
+  );
+}
+
+/** Today's three, then the rest behind "N more today" */
+function TodayList({
+  today,
+  chapters,
+}: {
+  today: TodayResponse;
+  chapters: Placed;
+}) {
+  const [open, setOpen] = useState(false);
+  const entry = (item: TodayItem, index: number) => (
+    <TodayEntry
+      key={`${item.kind}/${index}`}
+      item={item}
+      today={today.today}
+      chapters={chapters}
+    />
+  );
+  return (
+    <View style={styles.block}>
+      {today.top.map(entry)}
+      {today.more.length > 0 && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: open }}
+          style={styles.links}
+          onPress={() => setOpen((was) => !was)}
+        >
+          <AppText variant="link" color="textAccent">
+            {moreToday(today.more.length)}
+          </AppText>
+        </Pressable>
+      )}
+      {open && today.more.map(entry)}
     </View>
   );
 }
@@ -121,14 +188,16 @@ export default function Home() {
   useEffect(() => clear, [clear]);
 
   const refresh = useCallback(async () => {
-    const [content, due] = await Promise.all([
+    const [content, due, today] = await Promise.all([
       fetchContent(),
       recallApi.loadDue(),
+      recallApi.loadToday(),
     ]);
-    if (!content.ok || !due.ok) {
+    if (!content.ok || !due.ok || !today.ok) {
       const signedOut =
         (!content.ok && content.reason === "signed_out") ||
-        (!due.ok && due.reason === "signed_out");
+        (!due.ok && due.reason === "signed_out") ||
+        (!today.ok && today.reason === "signed_out");
       if (signedOut) signOut();
       else setLoad({ state: "failed" });
       return;
@@ -137,6 +206,7 @@ export default function Home() {
       state: "ready",
       content: content.content,
       due: due.data,
+      today: today.data,
     });
   }, [signOut]);
 
@@ -148,13 +218,14 @@ export default function Home() {
   );
 
   const ready = load.state === "ready" ? load : null;
-  const rows = ready ? queueRows(ready.due, allChapters(ready.content)) : [];
+  const items = ready ? [...ready.today.top, ...ready.today.more] : [];
+  const recall = items.some((item) => item.kind === "recall");
   const started = (ready?.due.chapters.length ?? 0) > 0;
   const capped = ready ? cappedLine(ready.due) : null;
 
   return (
     <Screen>
-      <Heading title="Due for recall">
+      <Heading title="Today">
         <AppText variant="small" color="textSecondary">
           {today()}
         </AppText>
@@ -169,14 +240,14 @@ export default function Home() {
             color="textSecondary"
             accessibilityLiveRegion="polite"
           >
-            Loading your cards
+            Loading today's work
           </AppText>
         </View>
       )}
 
       {load.state === "failed" && (
         <View accessibilityRole="alert" style={styles.block}>
-          <AppText variant="bodyStrong">Your cards didn't load</AppText>
+          <AppText variant="bodyStrong">Today didn't load</AppText>
           <AppText variant="small" color="textSecondary">
             Check your connection, then try again. Nothing you've done is lost.
           </AppText>
@@ -191,6 +262,26 @@ export default function Home() {
         </View>
       )}
 
+      {ready && items.length > 0 && (
+        <View style={styles.block}>
+          <TodayList
+            today={ready.today}
+            chapters={allChapters(ready.content)}
+          />
+          {recall && (
+            <>
+              <AppText variant="small" color="textSecondary">
+                {queueNote(ready.due)}
+              </AppText>
+              <Button
+                label="Start recall"
+                onPress={() => router.push("/recall")}
+              />
+            </>
+          )}
+        </View>
+      )}
+
       {ready && !started && (
         <View style={styles.tight}>
           <AppText variant="bodyStrong">Nothing to recall yet</AppText>
@@ -202,33 +293,14 @@ export default function Home() {
         </View>
       )}
 
-      {ready && started && rows.length === 0 && capped && (
+      {ready && started && items.length === 0 && (
         <View style={styles.tight}>
-          <AppText variant="bodyStrong">Done for today</AppText>
-          <AppText variant="small" color="textSecondary">
-            {capped}
+          <AppText variant="bodyStrong">
+            {capped ? "Done for today" : "That's everything for today"}
           </AppText>
-        </View>
-      )}
-
-      {ready && started && rows.length === 0 && !capped && (
-        <View style={styles.tight}>
-          <AppText variant="bodyStrong">Nothing due right now</AppText>
           <AppText variant="small" color="textSecondary">
-            {nothingDueLine(ready.due)}
+            {capped ?? nothingLeftLine(ready.due)}
           </AppText>
-        </View>
-      )}
-
-      {ready && rows.length > 0 && (
-        <View style={styles.block}>
-          {rows.map((row) => (
-            <QueueItem key={`${row.track.id}/${row.chapter.id}`} row={row} />
-          ))}
-          <AppText variant="small" color="textSecondary">
-            {queueNote(ready.due)}
-          </AppText>
-          <Button label="Start recall" onPress={() => router.push("/recall")} />
         </View>
       )}
 
@@ -265,7 +337,6 @@ const styles = StyleSheet.create({
   holder: { height: 80 },
   queueItem: { gap: space[1] },
   titleRow: { flexDirection: "row", alignItems: "baseline", gap: space[3] },
-  meta: { flexDirection: "row", gap: space[3] },
   rule: { borderTopWidth: 1, paddingTop: space[5] },
   // Keeps the tap area to the words, not the whole row
   links: { minHeight: touchTarget, alignItems: "flex-start" },

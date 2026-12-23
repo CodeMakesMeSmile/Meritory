@@ -1,4 +1,5 @@
 import type { RecallDueResponse, TodayItem } from "@meritory/contracts";
+import type { Chapter, Track } from "./content.ts";
 import { plural } from "./home.ts";
 import { dayName } from "./interview.ts";
 
@@ -90,3 +91,34 @@ export function nothingLeftLine(due: RecallDueResponse): string {
 
 /** The line over the items after the top 3, such as "3 more today" */
 export const moreToday = (count: number) => `${count} more today`;
+
+type Placed = { track: Track; chapter: Chapter };
+
+/** An item's title, and its track when it belongs to one */
+export function todayTitle(
+  item: TodayItem,
+  chapters: readonly Placed[],
+): { title: string; track?: Track } {
+  const find = (trackId: string, chapterId: string) =>
+    chapters.find((c) => c.track.id === trackId && c.chapter.id === chapterId);
+  switch (item.kind) {
+    case "check":
+      return {
+        title: item.title,
+        track: find(item.trackId, item.chapterId)?.track,
+      };
+    case "mistakes":
+      return { title: "Mistakes to recall" };
+    case "recall": {
+      const found = find(item.trackId, item.chapterId);
+      return { title: found?.chapter.title ?? "", track: found?.track };
+    }
+    case "mixed":
+      return { title: "Mixed practice" };
+    case "priority": {
+      const found = find(item.trackId, item.chapterId);
+      const skill = found?.chapter.skills.find((s) => s.id === item.skillId);
+      return { title: skill?.name ?? "", track: found?.track };
+    }
+  }
+}
