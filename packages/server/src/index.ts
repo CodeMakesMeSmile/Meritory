@@ -103,6 +103,20 @@ export {
   type TimePart,
   type TimeResult,
 } from "./practice/practice-store.ts";
+export {
+  PRACTICE_EMAIL_INTERVAL_MS,
+  type PracticeEmailDeps,
+  type PracticeEmailLog,
+  readWebOrigin,
+  sendPracticeEmails,
+  startPracticeEmails,
+} from "./practice-emails/practice-email-runner.ts";
+export {
+  createPracticeEmailStore,
+  type PracticeEmailKind,
+  type PracticeEmailStore,
+  type Recipient,
+} from "./practice-emails/practice-email-store.ts";
 export { createRankStore, type RankStore } from "./ranks/rank-store.ts";
 export type { CardChecks } from "./recall/card-mistakes.ts";
 export {

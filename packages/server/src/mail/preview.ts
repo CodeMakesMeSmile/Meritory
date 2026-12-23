@@ -6,11 +6,13 @@ import {
   emailInUse,
   existingAccount,
   finishSignUp,
+  goalReminder,
   passwordChanged,
   providerLinked,
   providerUnlinked,
   resetPassword,
   verifyEmail,
+  weeklySummary,
 } from "./emails.ts";
 import type { Mail, MailKind } from "./mailer.ts";
 import { createSmtpMailer, readSmtpConfig } from "./mailer.ts";
@@ -34,6 +36,11 @@ const mails: [MailKind, Mail][] = [
   ["confirm-new-email", confirmNewEmail(to, link)],
   ["email-changed", emailChanged(to, next)],
   ["account-deleted", accountDeleted(to, origin)],
+  [
+    "weekly-summary",
+    weeklySummary(to, { practiceDays: 4, goal: 3, marks: 38 }, origin),
+  ],
+  ["goal-reminder", goalReminder(to, { goal: 3, left: 2 }, origin)],
 ];
 
 const mailer = createSmtpMailer(readSmtpConfig(process.env));

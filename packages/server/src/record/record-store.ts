@@ -3,10 +3,13 @@ import {
   DEFAULT_TIME_ZONE,
   isKnownTimeZone,
   type PastRecordSettings,
+  PRACTICE_EMAILS_OFF,
   PRACTICE_GOAL,
+  type PracticeEmails,
   quarterOf,
   type RecordSettings,
   SUGGESTED_SETTINGS,
+  type Weekday,
 } from "@meritory/learning";
 import { and, asc, count, eq, gte, lt, sql } from "drizzle-orm";
 import type { Database, Tx } from "../db/client.ts";
@@ -14,6 +17,7 @@ import {
   awayWeeks,
   learnerSettings,
   marks,
+  practiceEmails,
   practiceGoals,
   recordSettingsHistory,
   users,
@@ -85,15 +89,20 @@ export async function keepingRecordHistory<T>(
 
 export function createRecordStore(db: Database["db"]) {
   return {
-    /** Everything days on record are worked out from */
-    async inputs(userId: string) {
+    /** Everything days on record are worked out from, with practice from `since` on when given */
+    async inputs(userId: string, since?: Date) {
       // A 15-minute bin never crosses a day start, since every zone's offset is a multiple of it
       const bin = sql<Date>`date_bin('15 minutes', ${marks.earnedAt}, timestamptz '2000-01-01 00:00:00+00')`;
       const [times, past, current, away] = await Promise.all([
         db
           .selectDistinct({ at: bin })
           .from(marks)
-          .where(eq(marks.userId, userId))
+          .where(
+            and(
+              eq(marks.userId, userId),
+              since ? gte(marks.earnedAt, since) : undefined,
+            ),
+          )
           .orderBy(asc(bin)),
         db
           .select({
@@ -133,6 +142,39 @@ export function createRecordStore(db: Database["db"]) {
           }),
         ),
       );
+    },
+
+    /** The Monday summary and goal reminder, off until turned on */
+    async emails(userId: string): Promise<PracticeEmails> {
+      const [row] = await db
+        .select({
+          weeklySummary: practiceEmails.weeklySummary,
+          reminderDay: practiceEmails.reminderDay,
+        })
+        .from(practiceEmails)
+        .where(eq(practiceEmails.userId, userId));
+      if (!row) return PRACTICE_EMAILS_OFF;
+      return {
+        weeklySummary: row.weeklySummary,
+        reminderDay: row.reminderDay as Weekday | null,
+      };
+    },
+
+    /** Changes only what's given and leaves the other email as it was */
+    async setEmails(
+      userId: string,
+      change: Partial<PracticeEmails>,
+    ): Promise<void> {
+      const set: Partial<typeof practiceEmails.$inferInsert> = {};
+      if (change.weeklySummary !== undefined)
+        set.weeklySummary = change.weeklySummary;
+      if (change.reminderDay !== undefined)
+        set.reminderDay = change.reminderDay;
+      if (Object.keys(set).length === 0) return;
+      await db
+        .insert(practiceEmails)
+        .values({ userId, ...set })
+        .onConflictDoUpdate({ target: practiceEmails.userId, set });
     },
 
     /**

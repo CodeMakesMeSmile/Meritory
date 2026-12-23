@@ -217,3 +217,64 @@ export function accountDeleted(to: string, origin: string): Mail {
     ],
   });
 }
+
+const plural = (n: number, one: string, many: string) =>
+  `${n} ${n === 1 ? one : many}`;
+
+export interface WeekSummary {
+  practiceDays: number;
+  goal: number;
+  marks: number;
+}
+
+/** The line that sums up a week, with nothing said about a goal that wasn't met */
+export function summaryLine({ practiceDays, goal, marks }: WeekSummary) {
+  if (practiceDays === 0) return "No practice days last week.";
+  return `Last week: ${practiceDays} of ${plural(goal, "day", "days")}, ${plural(marks, "mark", "marks")}.`;
+}
+
+export function weeklySummary(
+  to: string,
+  week: WeekSummary,
+  origin: string,
+): Mail {
+  return renderEmail({
+    to,
+    subject: "Last week in Meritory",
+    heading: "Last week in Meritory",
+    blocks: [
+      { text: summaryLine(week) },
+      { link: "See your progress", url: `${origin}/progress` },
+      {
+        note: "This comes each Monday because Monday summary is on. You can turn it off in Account.",
+      },
+      { link: "Open Account", url: `${origin}/account` },
+    ],
+  });
+}
+
+export interface GoalLeft {
+  goal: number;
+  left: number;
+}
+
+/** What's left of this week's goal, said as what's still to do */
+export function reminderLine({ goal, left }: GoalLeft) {
+  return `${plural(left, "more day", "more days")} this week to reach your goal of ${goal}.`;
+}
+
+export function goalReminder(to: string, week: GoalLeft, origin: string): Mail {
+  return renderEmail({
+    to,
+    subject: "Your practice goal this week",
+    heading: "Your practice goal this week",
+    blocks: [
+      { text: reminderLine(week) },
+      { link: "Open Meritory", url: `${origin}/` },
+      {
+        note: "This comes once a week, only while the goal isn't met, because Goal reminder is on. You can turn it off in Account.",
+      },
+      { link: "Open Account", url: `${origin}/account` },
+    ],
+  });
+}

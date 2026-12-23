@@ -66,6 +66,8 @@ const record = (change: Partial<RecordResponse> = {}): RecordResponse => ({
   thisWeek: { start: "2026-12-21", practiceDays: 2, goal: 3, away: false },
   awayWeeksLeft: 2,
   awayWeeks: [],
+  weeklySummary: false,
+  reminderDay: null,
   ...change,
 });
 

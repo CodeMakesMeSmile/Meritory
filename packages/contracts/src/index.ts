@@ -81,9 +81,11 @@ export {
 } from "./recall.ts";
 export {
   AwayWeekBody,
+  PracticeEmailsBody,
   PracticeGoalBody,
   RECORD_ERRORS,
   RecordResponse,
+  Weekday,
 } from "./record.ts";
 export {
   AccountSession,

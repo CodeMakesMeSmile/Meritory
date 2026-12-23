@@ -793,3 +793,37 @@ export const stamps = pgTable(
     ),
   ],
 );
+
+// The Monday summary and goal reminder emails, which are off until the learner turns them on
+export const practiceEmails = pgTable(
+  "practice_emails",
+  {
+    userId: uuid("user_id")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    weeklySummary: boolean("weekly_summary").notNull().default(false),
+    // Empty means no reminder
+    reminderDay: text("reminder_day"),
+    // The Monday of the week each email last went for, so a week never gets two
+    summarySentFor: date("summary_sent_for", { mode: "string" }),
+    reminderSentFor: date("reminder_sent_for", { mode: "string" }),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    index("practice_emails_on_idx")
+      .on(table.userId)
+      .where(sql`${table.weeklySummary} or ${table.reminderDay} is not null`),
+    check(
+      "practice_emails_reminder_day",
+      sql`${table.reminderDay} in ('monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday')`,
+    ),
+    check(
+      "practice_emails_summary_monday",
+      sql`extract(isodow from ${table.summarySentFor}) = 1`,
+    ),
+    check(
+      "practice_emails_reminder_monday",
+      sql`extract(isodow from ${table.reminderSentFor}) = 1`,
+    ),
+  ],
+);

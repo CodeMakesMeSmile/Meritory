@@ -2,6 +2,7 @@ import rateLimit from "@fastify/rate-limit";
 import {
   AwayWeekBody,
   type ErrorResponse,
+  PracticeEmailsBody,
   PracticeGoalBody,
   RECORD_ERRORS,
   RecordResponse,
@@ -66,7 +67,10 @@ export async function registerRecordRoutes(
   }
 
   async function answer(userId: string): Promise<RecordResponse> {
-    const record = await recordOf(userId);
+    const [record, emails] = await Promise.all([
+      recordOf(userId),
+      deps.record.emails(userId),
+    ]);
     return {
       daysOnRecord: record.daysOnRecord,
       bestRun: record.bestRun,
@@ -80,6 +84,8 @@ export async function registerRecordRoutes(
       },
       awayWeeksLeft: record.awayWeeksLeft,
       awayWeeks: record.upcomingAway,
+      weeklySummary: emails.weeklySummary,
+      reminderDay: emails.reminderDay,
     };
   }
 
@@ -119,6 +125,26 @@ export async function registerRecordRoutes(
     async (request) => {
       const { user } = request.current as CurrentSession;
       await deps.record.setGoal(user.id, request.body.goal, deps.now());
+      return answer(user.id);
+    },
+  );
+
+  scope.put<{ Body: PracticeEmailsBody }>(
+    "/me/practice-emails",
+    {
+      bodyLimit: BODY_LIMIT,
+      schema: {
+        summary:
+          "Turn the Monday summary or the goal reminder on or off. Both start off.",
+        tags: ["record"],
+        body: PracticeEmailsBody,
+        response: { 200: RecordResponse },
+      },
+      config: perMinute(RECORD_LIMITS.writes, "record-writes"),
+    },
+    async (request) => {
+      const { user } = request.current as CurrentSession;
+      await deps.record.setEmails(user.id, request.body);
       return answer(user.id);
     },
   );

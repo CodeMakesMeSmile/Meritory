@@ -1,9 +1,9 @@
 "use client";
 
-import type { RecordResponse } from "@meritory/contracts";
+import type { RecordResponse, Weekday } from "@meritory/contracts";
 import { awayLine, SAVE_OFFLINE } from "@meritory/recall-client";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import { Alert } from "@/components/alert";
 import { Button } from "@/components/button";
 import { Dialog } from "@/components/dialog";
@@ -12,6 +12,7 @@ import {
   addAwayWeek,
   type RecordResult,
   readRecord,
+  setPracticeEmails,
   setPracticeGoal,
 } from "@/lib/record-api";
 import { Card, Row } from "./card";
@@ -25,6 +26,24 @@ const GOAL_FAILED =
   "That goal didn't save. Check your connection and pick it again.";
 const AWAY_FAILED =
   "This week wasn't marked away. Check your connection and try again.";
+const EMAIL_FAILED =
+  "That change didn't save. Check your connection and try again.";
+
+const DAYS: { value: Weekday; label: string; name: string }[] = [
+  { value: "monday", label: "Mon", name: "Mondays" },
+  { value: "tuesday", label: "Tue", name: "Tuesdays" },
+  { value: "wednesday", label: "Wed", name: "Wednesdays" },
+  { value: "thursday", label: "Thu", name: "Thursdays" },
+  { value: "friday", label: "Fri", name: "Fridays" },
+  { value: "saturday", label: "Sat", name: "Saturdays" },
+  { value: "sunday", label: "Sun", name: "Sundays" },
+];
+
+/** Leaves most of the week to reach a goal of 3, and can be changed once it's on */
+const FIRST_REMINDER_DAY: Weekday = "thursday";
+
+const dayName = (day: Weekday) =>
+  DAYS.find((option) => option.value === day)?.name ?? day;
 
 const days = (goal: number) => `${goal} ${goal === 1 ? "day" : "days"}`;
 
@@ -43,6 +62,20 @@ export function awayAsk(left: number): string {
   return `This week will count neither way on your record. ${uses}, and it can't be taken back.`;
 }
 
+/** What the Monday summary row says about itself */
+export function summaryLine(on: boolean): string {
+  return on
+    ? "On. An email each Monday with last week's practice days and marks."
+    : "Off. An email with last week's practice days and marks.";
+}
+
+/** What the goal reminder row says about itself */
+export function reminderLine(day: Weekday | null): string {
+  return day
+    ? `On, ${dayName(day)}. One note, only if the goal isn't met yet.`
+    : "Off. One note on a day you pick, only if the goal isn't met yet.";
+}
+
 type Notice = { tone: "success" | "danger"; text: string } | null;
 
 /** Days a week to aim for, and Away weeks that count neither way */
@@ -56,8 +89,12 @@ export function PracticeGoalCard({
   const [record, setRecord] = useState<RecordResponse | null>(initial);
   const [loadFailed, setLoadFailed] = useState(false);
   const [notice, setNotice] = useState<Notice>(null);
-  const [saving, setSaving] = useState<"goal" | "away" | null>(null);
+  const [saving, setSaving] = useState<
+    "goal" | "away" | "summary" | "reminder" | null
+  >(null);
   const [askAway, setAskAway] = useState(false);
+  const summaryId = useId();
+  const reminderId = useId();
 
   const toSignIn = useCallback(
     () => router.replace("/sign-in?next=/account"),
@@ -122,6 +159,18 @@ export function PracticeGoalCard({
     settle(result, () => "Done. This week counts neither way.", AWAY_FAILED);
   }
 
+  async function changeEmails(
+    part: "summary" | "reminder",
+    change: { weeklySummary?: boolean; reminderDay?: Weekday | null },
+  ) {
+    if (saving) return;
+    setNotice(null);
+    setSaving(part);
+    const result = await setPracticeEmails(change);
+    setSaving(null);
+    settle(result, () => "Saved.", EMAIL_FAILED);
+  }
+
   const picked = record ? String(record.nextGoal ?? record.goal) : "3";
   const canMarkAway =
     record !== null && !record.thisWeek.away && record.awayWeeksLeft > 0;
@@ -169,7 +218,68 @@ export function PracticeGoalCard({
               </Button>
             )}
           </Row>
-          {/* TODO: MER-58 add the Monday summary and goal reminder switches here once their API exists */}
+          <Row className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <h3 id={summaryId} className="text-body font-semibold">
+                Monday summary
+              </h3>
+              <p className="text-small text-secondary">
+                {summaryLine(record.weeklySummary)}
+              </p>
+            </div>
+            <Button
+              variant="secondary"
+              className="w-full sm:w-50"
+              disabled={saving !== null}
+              aria-busy={saving === "summary"}
+              aria-describedby={summaryId}
+              onClick={() =>
+                void changeEmails("summary", {
+                  weeklySummary: !record.weeklySummary,
+                })
+              }
+            >
+              {record.weeklySummary ? "Turn off" : "Turn on"}
+            </Button>
+          </Row>
+          <Row className="flex flex-col gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <h3 id={reminderId} className="text-body font-semibold">
+                  Goal reminder
+                </h3>
+                <p className="text-small text-secondary">
+                  {reminderLine(record.reminderDay)}
+                </p>
+              </div>
+              <Button
+                variant="secondary"
+                className="w-full sm:w-50"
+                disabled={saving !== null}
+                aria-busy={saving === "reminder"}
+                aria-describedby={reminderId}
+                onClick={() =>
+                  void changeEmails("reminder", {
+                    reminderDay: record.reminderDay ? null : FIRST_REMINDER_DAY,
+                  })
+                }
+              >
+                {record.reminderDay ? "Turn off" : "Turn on"}
+              </Button>
+            </div>
+            {record.reminderDay && (
+              <Segmented<Weekday>
+                label="Reminder day"
+                stretch
+                value={record.reminderDay}
+                onChange={(day) =>
+                  void changeEmails("reminder", { reminderDay: day })
+                }
+                hint="It goes that evening, 14 hours after your day starts."
+                segments={DAYS.map(({ value, label }) => ({ value, label }))}
+              />
+            )}
+          </Row>
           <Dialog
             open={askAway}
             title="Mark this week away?"

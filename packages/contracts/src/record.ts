@@ -3,6 +3,18 @@ import { CheckDate, Nullable } from "./practice.ts";
 
 const Goal = Type.Integer({ minimum: 1, maximum: 7 });
 
+/** A day of the week, for the goal reminder */
+export const Weekday = Type.Union([
+  Type.Literal("monday"),
+  Type.Literal("tuesday"),
+  Type.Literal("wednesday"),
+  Type.Literal("thursday"),
+  Type.Literal("friday"),
+  Type.Literal("saturday"),
+  Type.Literal("sunday"),
+]);
+export type Weekday = Static<typeof Weekday>;
+
 /** Practice days on record, by the learner's own weeks and calendar */
 export const RecordResponse = Type.Object(
   {
@@ -28,6 +40,10 @@ export const RecordResponse = Type.Object(
     awayWeeksLeft: Type.Integer({ minimum: 0 }),
     /** This week and later ones taken as Away weeks, soonest first */
     awayWeeks: Type.Array(CheckDate),
+    /** Whether last week's summary goes by email each Monday */
+    weeklySummary: Type.Boolean(),
+    /** The day a goal reminder may go, or null when it's off */
+    reminderDay: Nullable(Weekday),
   },
   { $id: "RecordResponse", additionalProperties: false },
 );
@@ -38,6 +54,16 @@ export const PracticeGoalBody = Type.Object(
   { additionalProperties: false },
 );
 export type PracticeGoalBody = Static<typeof PracticeGoalBody>;
+
+/** Turns the Monday summary or the goal reminder on or off */
+export const PracticeEmailsBody = Type.Object(
+  {
+    weeklySummary: Type.Optional(Type.Boolean()),
+    reminderDay: Type.Optional(Nullable(Weekday)),
+  },
+  { additionalProperties: false, minProperties: 1 },
+);
+export type PracticeEmailsBody = Static<typeof PracticeEmailsBody>;
 
 export const AwayWeekBody = Type.Object(
   {
