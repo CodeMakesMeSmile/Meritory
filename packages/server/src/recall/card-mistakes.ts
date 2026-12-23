@@ -32,7 +32,7 @@ export interface AnsweredCard {
 const MISSED = 1;
 
 /** When the learner's days start, read in the same transaction as the answers */
-async function clockOf(tx: Tx, userId: string) {
+export async function clockOf(tx: Tx, userId: string) {
   const [row] = await tx
     .select({
       timeZone: users.timeZone,

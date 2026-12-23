@@ -182,13 +182,24 @@ describe.skipIf(!url)("marks against Postgres", () => {
       expect(await total(me)).toBe(1);
     });
 
-    it("gives 1 for any grade once the card is due again", async () => {
+    it("gives a card 1 once a day, however often its learning steps bring it back", async () => {
       const me = await users.create();
       await recall.start(me, CHAPTER, START);
-      const { result } = await review(me, START);
-      if (result.kind !== "saved") throw new Error(result.kind);
-      const due = new Date(result.review.dueAt.getTime() + MINUTE);
-      await review(me, due, { rating: "again" });
+      let at = START;
+      for (let i = 0; i < 3; i++) {
+        const { result } = await review(me, at, { rating: "again" });
+        if (result.kind !== "saved") throw new Error(result.kind);
+        at = new Date(result.review.dueAt.getTime() + MINUTE);
+      }
+      expect(await total(me)).toBe(1);
+    });
+
+    it("gives 1 for any grade when the card is due on a later day", async () => {
+      const me = await users.create();
+      await recall.start(me, CHAPTER, START);
+      await review(me, START, { rating: "good" });
+      const nextWeek = new Date(START.getTime() + 7 * 24 * 60 * MINUTE);
+      await review(me, nextWeek, { rating: "again" });
       expect(await total(me)).toBe(2);
     });
 

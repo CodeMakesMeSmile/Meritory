@@ -55,16 +55,20 @@ async function award(
 const exerciseKey = (session: SessionRow) =>
   `${session.trackId}/${session.exerciseId}`;
 
-/** One mark for a review of a card that had come due, whatever the grade */
+/**
+ * One mark for a review of a card that had come due, whatever the grade.
+ * A card earns once on each of the learner's days, so learning steps can't be farmed.
+ */
 export function awardReview(
   tx: Tx,
   userId: string,
+  card: { trackId: string; chapterId: string; cardId: string },
+  day: string,
   reviewId: string,
   reviewTime: Date,
 ) {
-  return award(tx, userId, "recall-review", reviewId, reviewTime, {
-    reviewId,
-  });
+  const key = `${card.trackId}/${card.chapterId}/${card.cardId}/${day}`;
+  return award(tx, userId, "recall-review", key, reviewTime, { reviewId });
 }
 
 /** Takes back a review's mark when the review is undone */
