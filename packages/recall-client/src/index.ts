@@ -149,6 +149,7 @@ export {
   dontKnowResult,
   lineAfterFailedUndo,
   lineAfterSave,
+  literalMarkdown,
   promptOf,
   RATING_LABELS,
   RATINGS,

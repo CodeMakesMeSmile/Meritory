@@ -1,5 +1,10 @@
-import { buildRecallQueue } from "@meritory/learning";
-import type { RecallStore, StoredRecallCard } from "@meritory/server";
+import { buildRecallQueue, recallDate } from "@meritory/learning";
+import type {
+  CompanyStore,
+  LiveCompanyCard,
+  RecallStore,
+  StoredRecallCard,
+} from "@meritory/server";
 import type { ServedChapter } from "./content.ts";
 import { learnerDay } from "./learner-day.ts";
 
@@ -35,7 +40,11 @@ function bundleIndex(chapters: ServedChapter[]): BundleIndex {
  * the order they were started, so a card a chapter gains later comes up
  * beside its chapter, in the chapter's own order.
  */
-function liveCards(stored: StoredRecallCard[], chapters: ServedChapter[]) {
+function liveCards(
+  stored: StoredRecallCard[],
+  chapters: ServedChapter[],
+  company: Map<string, LiveCompanyCard>,
+) {
   const { order, cards } = bundleIndex(chapters);
   const startedAt = new Map<string, number>();
   for (const row of stored) {
@@ -46,8 +55,12 @@ function liveCards(stored: StoredRecallCard[], chapters: ServedChapter[]) {
   return stored
     .flatMap((row) => {
       const key = chapterKey(row.trackId, row.chapterId);
-      const card = cards.get(`${key}/${row.cardId}`);
-      const chapterOrder = order.get(key);
+      const extra = company.get(`${key}/${row.cardId}`);
+      // A company card comes after the lessons' chapters, in the order its facts were kept
+      const card = extra
+        ? { version: extra.version, place: row.position }
+        : cards.get(`${key}/${row.cardId}`);
+      const chapterOrder = extra ? chapters.length : order.get(key);
       if (card === undefined || chapterOrder === undefined) return [];
       return [
         {
@@ -67,15 +80,24 @@ function liveCards(stored: StoredRecallCard[], chapters: ServedChapter[]) {
     );
 }
 
-/** The queue a sitting would serve today, without the session's length limit */
+/** The queue a sitting would serve today, without the session's length limit. Company cards join only when their store is given. */
 export async function servedCards(
   store: RecallStore,
   chapters: ServedChapter[],
   userId: string,
   now: Date,
+  companyCards?: Pick<CompanyStore, "liveCards">,
 ) {
   const day = await learnerDay(store, userId, now);
-  const cards = liveCards(await store.cards(userId), chapters);
+  const today = recallDate(
+    now,
+    day.stored.timeZone,
+    day.stored.learner.dayStartsAt,
+  );
+  const company = companyCards
+    ? await companyCards.liveCards(userId, today)
+    : new Map<string, LiveCompanyCard>();
+  const cards = liveCards(await store.cards(userId), chapters, company);
   const queue = buildRecallQueue(
     cards.map((stored) => ({
       dueAt: stored.card.dueAt,
@@ -86,5 +108,5 @@ export async function servedCards(
     now,
     day.limits,
   );
-  return { day, cards, queue };
+  return { day, cards, queue, company };
 }

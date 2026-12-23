@@ -217,6 +217,7 @@ export async function registerSignedInRoutes(
         chapters: deps.content.chapters,
         now,
         afterCheck,
+        company: deps.companyFacts,
       }),
     );
     await scope.register((code) =>

@@ -63,12 +63,17 @@ export {
 export { createDatabase, type Database } from "./db/client.ts";
 export { type LoggedError, loggedError } from "./db/logged-error.ts";
 export {
+  type CardChange,
+  COMPANY_TRACK,
   type CompanyStore,
+  companyCardKey,
   createCompanyStore,
   type FactChange,
   type FoundCompanyFact,
+  type LiveCompanyCard,
   type LookupStatus,
   MAX_NOTES,
+  type StoredCompanyCard,
   type StoredFact,
   type StoredLookup,
 } from "./jobs/company-store.ts";

@@ -1,9 +1,12 @@
 import { randomUUID } from "node:crypto";
 import type { CompanyRequest, RequirementsRequest } from "@meritory/ai";
 import {
+  COMPANY_TRACK,
+  type CompanyCardsResponse,
   type CompanyResponse,
   JOB_ERRORS,
   type JobResponse,
+  type RecallSessionResponse,
 } from "@meritory/contracts";
 import { HTML_ATTACKS } from "@meritory/security-testing";
 import {
@@ -19,6 +22,7 @@ import {
   createSkillRequestStore,
   type JobStore,
   type SkillRequestStore,
+  COMPANY_TRACK as STORED_COMPANY_TRACK,
 } from "@meritory/server";
 import { testUsers } from "@meritory/server/testing";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -1055,6 +1059,261 @@ describe.skipIf(!url)("job routes against Postgres", () => {
       payload: { facts: [{ id: second.id, kept: true, fact: "x" }] },
     });
     expect(unknown.statusCode).toBe(422);
+  });
+
+  it("stores company cards under the track the contracts name", () => {
+    expect(STORED_COMPANY_TRACK).toBe(COMPANY_TRACK);
+  });
+
+  it("makes kept facts recall cards for the website only, until the interview or the job goes", async () => {
+    let clock = NOW;
+    const sessions = await learner();
+    const other = await learner();
+    const userId = sessions["session=good"]?.user.id ?? "";
+    const api = await start({
+      jobs: store,
+      requests,
+      company,
+      stores,
+      ai: fakeAi().ai,
+      sessions: { ...sessions, "session=other": other["session=good"] },
+      now: () => clock,
+    });
+    const { body } = await create(api);
+    const requestId = randomUUID();
+    await company.startLookup(
+      userId,
+      body.id,
+      "https://larkspur.example",
+      requestId,
+      NOW,
+    );
+    await company.settleLookup(
+      body.id,
+      requestId,
+      [
+        {
+          fact: "It was founded in 2014.",
+          question: "When was it founded?",
+          quote: "Since 2014.",
+          url: "https://larkspur.example/about",
+          fromCompany: true,
+        },
+      ],
+      "2026-12-23",
+    );
+    const url = `/v1/jobs/${body.id}/company`;
+    const [fact] = (
+      (
+        await api.inject({ method: "GET", url, headers: headers() })
+      ).json() as CompanyResponse
+    ).facts;
+    if (!fact) throw new Error("missing fact");
+    // Nothing found becomes a card before it's kept
+    const early = await api.inject({
+      method: "PUT",
+      url: `${url}/cards`,
+      headers: headers(),
+      payload: {
+        cards: [{ id: fact.id, question: "When?", answer: fact.fact }],
+      },
+    });
+    expect(early.statusCode).toBe(422);
+    expect(early.json().code).toBe(JOB_ERRORS.notKept);
+    await api.inject({
+      method: "PUT",
+      url: `${url}/facts`,
+      headers: headers(),
+      payload: { facts: [{ id: fact.id, kept: true, fact: fact.fact }] },
+    });
+    const note = (
+      await api.inject({
+        method: "POST",
+        url: `${url}/notes`,
+        headers: headers(),
+        payload: { fact: "<b>Ask</b> about the payments team." },
+      })
+    ).json() as CompanyResponse;
+    const mine = note.facts.at(-1);
+    if (!mine) throw new Error("missing note");
+    const preview = (
+      await api.inject({
+        method: "GET",
+        url: `${url}/cards`,
+        headers: headers(),
+      })
+    ).json() as CompanyCardsResponse;
+    expect(preview).toMatchObject({
+      company: "Larkspur Payments",
+      interviewOn: "2027-01-12",
+    });
+    expect(preview.cards.map((card) => [card.question, card.added])).toEqual([
+      ["When was it founded?", false],
+      [null, false],
+    ]);
+    const empty = await api.inject({
+      method: "PUT",
+      url: `${url}/cards`,
+      headers: headers(),
+      payload: {
+        cards: [{ id: mine.id, question: "   ", answer: mine.fact }],
+      },
+    });
+    expect(empty.statusCode).toBe(422);
+    const added = await api.inject({
+      method: "PUT",
+      url: `${url}/cards`,
+      headers: headers(),
+      payload: {
+        cards: [
+          { id: fact.id, question: "When was it founded?", answer: fact.fact },
+          {
+            id: mine.id,
+            question: "What should you ask about?",
+            answer: mine.fact,
+          },
+        ],
+      },
+    });
+    expect(added.statusCode).toBe(200);
+    expect(
+      (added.json() as CompanyCardsResponse).cards.every((card) => card.added),
+    ).toBe(true);
+
+    // Another learner can't see, add, or remove them
+    for (const [method, path] of [
+      ["GET", `${url}/cards`],
+      ["PUT", `${url}/cards`],
+      ["DELETE", `${url}/cards/${fact.id}`],
+    ] as const) {
+      const res = await api.inject({
+        method,
+        url: path,
+        headers: headers("session=other"),
+        ...(method === "PUT"
+          ? {
+              payload: {
+                cards: [{ id: fact.id, question: "Q?", answer: "A." }],
+              },
+            }
+          : {}),
+      });
+      expect(res.statusCode, `${method} ${path}`).toBe(404);
+    }
+
+    const sitting = async (query = "?company=true", cookie = "session=good") =>
+      (
+        await api.inject({
+          method: "GET",
+          url: `/v1/recall/session${query}`,
+          headers: headers(cookie),
+        })
+      ).json() as RecallSessionResponse;
+    const served = (await sitting()).cards.filter(
+      (card) => card.trackId === COMPANY_TRACK,
+    );
+    expect(served.map((card) => card.company)).toEqual([
+      {
+        company: "Larkspur Payments",
+        question: "When was it founded?",
+        answer: "It was founded in 2014.",
+        url: "https://larkspur.example/about",
+        foundOn: "2026-12-23",
+      },
+      {
+        company: "Larkspur Payments",
+        question: "What should you ask about?",
+        answer: "<b>Ask</b> about the payments team.",
+        url: null,
+        foundOn: null,
+      },
+    ]);
+    // The phone doesn't ask for them, so it never gets a card it can't show
+    expect(
+      (await sitting("")).cards.some((card) => card.trackId === COMPANY_TRACK),
+    ).toBe(false);
+    expect((await sitting("?company=true", "session=other")).cards.length).toBe(
+      0,
+    );
+
+    const review = (cardVersion: number) =>
+      api.inject({
+        method: "POST",
+        url: "/v1/recall/reviews",
+        headers: headers(),
+        payload: {
+          id: randomUUID(),
+          trackId: COMPANY_TRACK,
+          chapterId: body.id,
+          cardId: fact.id,
+          cardVersion,
+          rating: "good",
+          answeredAt: NOW.toISOString(),
+        },
+      });
+    expect((await review(2)).statusCode).toBe(404);
+    const rated = await review(1);
+    expect(rated.statusCode).toBe(200);
+    const undone = await api.inject({
+      method: "POST",
+      url: `/v1/recall/reviews/${rated.json().id}/undo`,
+      headers: headers(),
+    });
+    expect(undone.statusCode).toBe(200);
+    expect((await review(1)).statusCode).toBe(200);
+
+    // Progress counts lesson answers only
+    const progress = await api.inject({
+      method: "GET",
+      url: "/v1/progress",
+      headers: headers(),
+    });
+    expect(progress.statusCode).toBe(200);
+    expect(JSON.stringify(progress.json().recall)).not.toContain(fact.id);
+
+    // New words raise the version, and the schedule stays
+    await api.inject({
+      method: "PUT",
+      url: `${url}/cards`,
+      headers: headers(),
+      payload: {
+        cards: [
+          {
+            id: fact.id,
+            question: "What year was it founded?",
+            answer: fact.fact,
+          },
+        ],
+      },
+    });
+    expect((await review(2)).statusCode).toBe(200);
+
+    const removed = await api.inject({
+      method: "DELETE",
+      url: `${url}/cards/${mine.id}`,
+      headers: headers(),
+    });
+    expect(removed.statusCode).toBe(204);
+    const keys = async () =>
+      (await stores.recall.cards(userId))
+        .filter((card) => card.trackId === COMPANY_TRACK)
+        .map((card) => card.cardId);
+    expect(await keys()).toEqual([fact.id]);
+
+    // After the interview day they stop coming up
+    clock = new Date("2027-01-14T15:00:00Z");
+    expect(
+      (await sitting()).cards.some((card) => card.trackId === COMPANY_TRACK),
+    ).toBe(false);
+    clock = NOW;
+
+    const deleted = await api.inject({
+      method: "DELETE",
+      url: `/v1/jobs/${body.id}`,
+      headers: headers(),
+    });
+    expect(deleted.statusCode).toBe(204);
+    expect(await keys()).toEqual([]);
   });
 
   it("says why a company can't be looked up, and shows a failed look-up", async () => {

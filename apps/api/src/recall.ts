@@ -1,6 +1,7 @@
 import rateLimit from "@fastify/rate-limit";
 import {
   ChapterParams,
+  COMPANY_TRACK,
   type ErrorResponse,
   InterviewDateResponse,
   RECALL_ERRORS,
@@ -18,9 +19,15 @@ import {
   isLearned,
   nextDueDates,
   nextRecallDayStart,
+  recallDate,
 } from "@meritory/learning";
-import type { RecallStore } from "@meritory/server";
+import type {
+  CompanyStore,
+  LiveCompanyCard,
+  RecallStore,
+} from "@meritory/server";
 import type { FastifyInstance, FastifyReply } from "fastify";
+import Type from "typebox";
 import type { ServedChapter } from "./content.ts";
 import { interviewAnswer } from "./learner-day.ts";
 import { cardChecks } from "./mistakes.ts";
@@ -50,7 +57,15 @@ export interface RecallDependencies {
   now: () => Date;
   /** Raises a track's rank and awards stamps after its evidence changes */
   afterCheck: (userId: string, trackId: string) => Promise<void>;
+  /** Company cards from the learner's jobs, left out when unset */
+  company?: Pick<CompanyStore, "liveCards">;
 }
+
+/** Only the website shows company cards, so the phone leaves them out until it has its own screens */
+const SessionQuery = Type.Object(
+  { company: Type.Optional(Type.Boolean()) },
+  { additionalProperties: false },
+);
 
 /** Due and new cards for each started chapter, counted from the queue a sitting would serve */
 export async function recallDue(
@@ -135,6 +150,13 @@ export async function recallDue(
   };
 }
 
+/** A company card's words for the session, which the lessons don't have */
+function companyText(card: LiveCompanyCard | undefined) {
+  if (!card) return {};
+  const { company, question, answer, url, foundOn } = card;
+  return { company: { company, question, answer, url, foundOn } };
+}
+
 function refuse(reply: FastifyReply, status: number, body: ErrorResponse) {
   return reply.code(status).send(body);
 }
@@ -173,8 +195,22 @@ export async function registerRecallRoutes(
     return interviewAnswer(stored, now).answer.target;
   }
 
-  const servedToday = (userId: string, now: Date) =>
-    servedCards(deps.store, deps.chapters, userId, now);
+  const servedToday = (userId: string, now: Date, company: boolean) =>
+    servedCards(
+      deps.store,
+      deps.chapters,
+      userId,
+      now,
+      company ? deps.company : undefined,
+    );
+
+  /** The current version of a company card, or undefined once it's gone */
+  async function companyVersion(userId: string, key: string, now: Date) {
+    if (!deps.company) return undefined;
+    const { timeZone, learner } = await deps.store.settings(userId);
+    const today = recallDate(now, timeZone, learner.dayStartsAt);
+    return (await deps.company.liveCards(userId, today)).get(key)?.version;
+  }
 
   scope.post<{ Params: ChapterParams }>(
     "/recall/tracks/:trackId/chapters/:chapterId/start",
@@ -216,16 +252,22 @@ export async function registerRecallRoutes(
     },
     async (request) => {
       const { user } = request.current as CurrentSession;
-      return recallDue(deps, user.id, deps.now());
+      return recallDue(
+        { store: deps.store, chapters: deps.chapters },
+        user.id,
+        deps.now(),
+      );
     },
   );
 
-  scope.get(
+  scope.get<{ Querystring: { company?: boolean } }>(
     "/recall/session",
     {
       schema: {
-        summary: "The cards to recall now, due cards first",
+        summary:
+          "The cards to recall now, due cards first. With company=true, company cards from your jobs come too, with their words.",
         tags: ["recall"],
+        querystring: SessionQuery,
         response: { 200: RecallSessionResponse },
       },
       config: perMinute(RECALL_LIMITS.reads, "recall-reads"),
@@ -233,7 +275,11 @@ export async function registerRecallRoutes(
     async (request) => {
       const { user } = request.current as CurrentSession;
       const now = deps.now();
-      const { day, queue } = await servedToday(user.id, now);
+      const { day, queue, company } = await servedToday(
+        user.id,
+        now,
+        request.query.company === true,
+      );
       const { target } = interviewAnswer(day.stored, now).answer;
       return {
         newLeftToday: day.limits.newLeft,
@@ -253,6 +299,11 @@ export async function registerRecallRoutes(
               good: next.good.toISOString(),
               easy: next.easy.toISOString(),
             },
+            ...companyText(
+              company.get(
+                `${stored.trackId}/${stored.chapterId}/${stored.cardId}`,
+              ),
+            ),
           };
         }),
       };
@@ -281,16 +332,23 @@ export async function registerRecallRoutes(
           message: "body/answeredAt must be a real date and time",
         });
       }
-      const current = findChapter(body.trackId, body.chapterId)?.cards.find(
-        (card) => card.id === body.cardId,
-      );
-      if (!current || body.cardVersion > current.version) {
+      const now = deps.now();
+      const version =
+        body.trackId === COMPANY_TRACK
+          ? await companyVersion(
+              user.id,
+              `${body.trackId}/${body.chapterId}/${body.cardId}`,
+              now,
+            )
+          : findChapter(body.trackId, body.chapterId)?.cards.find(
+              (card) => card.id === body.cardId,
+            )?.version;
+      if (version === undefined || body.cardVersion > version) {
         return refuse(reply, 404, {
           code: "not_found",
           message: "That card doesn't exist.",
         });
       }
-      const now = deps.now();
       const result = await deps.store.review(
         user.id,
         {

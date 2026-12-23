@@ -1,4 +1,5 @@
 import type {
+  CompanyCardText,
   ContentResponse,
   RecallRating,
   RecallSessionResponse,
@@ -15,6 +16,30 @@ export interface SittingCard {
   session: SessionCard;
   card: Card;
   chapterTitle: string;
+  /** A company card's own words, shown as plain text */
+  company?: CompanyCardText;
+}
+
+/** Backslash before every ASCII punctuation mark, so Markdown shows the text as written */
+export const literalMarkdown = (text: string) =>
+  text.replace(/[!-/:-@[-`{-~]/g, (mark) => `\\${mark}`);
+
+/** A company card as a free-answer card, so it's rated and undone like one */
+function companyCard(session: SessionCard, text: CompanyCardText): Card {
+  const question = literalMarkdown(text.question);
+  return {
+    id: session.cardId,
+    version: session.version,
+    // Company cards aren't in the bundle, so their version stands in for its hash
+    hash: `company-${session.version}`,
+    skill: "company",
+    asks: "what",
+    type: "prompt",
+    prompt: question,
+    reworded: question,
+    points: [literalMarkdown(text.answer)],
+    lesson: { title: "Answer", explanation: literalMarkdown(text.answer) },
+  };
 }
 
 export const RATINGS: readonly RecallRating[] = [
@@ -37,6 +62,17 @@ export function sittingCards(
   session: RecallSessionResponse,
 ): SittingCard[] {
   return session.cards.flatMap((session) => {
+    if (session.company) {
+      return [
+        {
+          key: `${session.trackId}/${session.chapterId}/${session.cardId}`,
+          session,
+          card: companyCard(session, session.company),
+          chapterTitle: session.company.company,
+          company: session.company,
+        },
+      ];
+    }
     const found = findChapter(content, session.trackId, session.chapterId);
     const card = found?.chapter.cards.find((c) => c.id === session.cardId);
     if (!found || !card) return [];

@@ -688,6 +688,8 @@ describe.skipIf(!url)("data export against Postgres", () => {
         fromCompany: true,
         foundOn: "2026-12-23",
         kept: true,
+        question: "When was it founded?",
+        cardVersion: 1,
       },
       {
         jobId: job,
@@ -738,6 +740,8 @@ describe.skipIf(!url)("data export against Postgres", () => {
             kept: true,
             edited: false,
             mine: false,
+            question: "When was it founded?",
+            inRecall: true,
           },
           {
             fact: "My recruiter is Sam.",
@@ -748,6 +752,8 @@ describe.skipIf(!url)("data export against Postgres", () => {
             kept: true,
             edited: false,
             mine: true,
+            question: null,
+            inRecall: false,
           },
         ],
       },

@@ -13,6 +13,7 @@ import {
   doneLine,
   lineAfterFailedUndo,
   lineAfterSave,
+  literalMarkdown,
   promptOf,
   type SittingCard,
   showsUndo,
@@ -153,6 +154,36 @@ describe("sittingCards", () => {
       cards: [sessionCard("slice", true)],
     } as RecallSessionResponse);
     expect(first && promptOf(first)).toBe("Again");
+  });
+
+  it("keeps a company card's words with it, rated like a free-answer card", () => {
+    const company = {
+      company: "Larkspur Payments",
+      question: "What does <b>it</b> do?",
+      answer: "Card *payments*.",
+      url: null,
+      foundOn: null,
+    };
+    const [item] = sittingCards(content, {
+      newLeftToday: 0,
+      cards: [
+        {
+          ...sessionCard("fact"),
+          trackId: "job-company",
+          chapterId: "job",
+          company,
+        },
+      ],
+    } as RecallSessionResponse);
+    expect(item).toMatchObject({
+      key: "job-company/job/fact",
+      chapterTitle: "Larkspur Payments",
+      company,
+    });
+    expect(item?.card.type).toBe("prompt");
+    // Markdown shows it as written, so HTML stays text
+    expect(item && promptOf(item)).toBe("What does \\<b\\>it\\<\\/b\\> do\\?");
+    expect(literalMarkdown("a_b [c](d)")).toBe("a\\_b \\[c\\]\\(d\\)");
   });
 });
 
