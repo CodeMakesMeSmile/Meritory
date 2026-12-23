@@ -129,10 +129,13 @@ export function SessionsCard({
           className="flex flex-wrap items-center justify-between gap-4"
         >
           <div className="flex min-w-0 flex-col gap-0.5">
-            <div className="flex items-center gap-2">
-              <span className="text-body">{session.device}</span>
+            {/* Wraps, so on a narrow phone the tag drops under the name instead of breaking */}
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span className="min-w-0 text-body [overflow-wrap:anywhere]">
+                {session.device}
+              </span>
               {session.current && (
-                <span className="border border-border px-1.5 font-mono text-tag uppercase">
+                <span className="shrink-0 whitespace-nowrap border border-border px-1.5 font-mono text-tag uppercase">
                   This device
                 </span>
               )}
