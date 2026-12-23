@@ -515,6 +515,9 @@ function TodayList({
       <ul aria-label="Today" className="flex flex-col gap-3">
         {entries(today.top)}
       </ul>
+      <p className="text-small text-secondary">
+        Any checked work counts toward this week.
+      </p>
       {today.more.length > 0 && (
         <details className="group">
           <summary className="focus-ring flex h-control w-fit cursor-pointer list-none items-center gap-2 [&::-webkit-details-marker]:hidden">

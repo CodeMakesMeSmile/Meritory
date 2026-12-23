@@ -2,14 +2,17 @@ import "server-only";
 import type {
   ContentResponse,
   InterviewDateResponse,
+  MarksResponse,
   MeResponse,
   MistakesResponse,
   MixedPracticeResponse,
   ProgressResponse,
   RecallDueResponse,
   RecallSessionResponse,
+  RecordResponse,
   SettingsResponse,
   SkillsResponse,
+  StampsResponse,
   TodayResponse,
   TransferChecksResponse,
   WeekHoursResponse,
@@ -122,4 +125,16 @@ export function getSkills(
     `/v1/tracks/${encodeURIComponent(trackId)}/skills`,
     path,
   );
+}
+
+export function getRecord(path: string): Promise<RecordResponse> {
+  return serverGet<RecordResponse>("/v1/me/record", path);
+}
+
+export function getMarks(path: string): Promise<MarksResponse> {
+  return serverGet<MarksResponse>("/v1/me/marks", path);
+}
+
+export function getStamps(path: string): Promise<StampsResponse> {
+  return serverGet<StampsResponse>("/v1/me/stamps", path);
 }

@@ -481,6 +481,16 @@ describe("Today list", () => {
     expect(text).toContain("Start recall");
   });
 
+  it("says any checked work counts toward this week, under the three", async () => {
+    api.due = started();
+    api.today = list([check, recall("arrays", 4), mixed, priority]);
+    const text = words(await home());
+    expect(text).toContain("Any checked work counts toward this week.");
+    expect(text.indexOf("Any checked work")).toBeLessThan(
+      text.indexOf("1 more today"),
+    );
+  });
+
   it("opens each item's own page, and leaves recall to Start recall", async () => {
     api.due = started();
     api.today = list([
