@@ -108,4 +108,5 @@ export {
   SkillsResponse,
   TrackParams,
 } from "./skills.ts";
+export { Stamp, StampKind, StampsResponse } from "./stamps.ts";
 export { TODAY_SHOWN, TodayItem, TodayResponse } from "./today.ts";

@@ -77,7 +77,7 @@ const OPEN: StoredPracticeSession = {
 };
 
 /** The signed-in learner's one session, and the runs saved to it */
-function practiceStore(session: StoredPracticeSession = OPEN) {
+function practiceStore(session: StoredPracticeSession = OPEN, marked = false) {
   const saved: NewRun[] = [];
   const store = {
     async session(userId: string, id: string) {
@@ -97,6 +97,7 @@ function practiceStore(session: StoredPracticeSession = OPEN) {
           durationMs: run.durationMs,
           ranAt: run.ranAt,
         },
+        marked,
       };
     },
   } as unknown as PracticeStore;
@@ -106,6 +107,7 @@ function practiceStore(session: StoredPracticeSession = OPEN) {
 async function start(
   codeRunner?: CodeRunner,
   practice: PracticeStore = practiceStore().store,
+  stores: { record?: unknown; stamps?: unknown } = {},
 ) {
   app = await buildApp({
     pingDatabase: async () => true,
@@ -122,8 +124,9 @@ async function start(
     recall: UNREACHABLE,
     mistakes: UNREACHABLE as never,
     marks: UNREACHABLE as never,
-    record: UNREACHABLE as never,
+    record: (stores.record ?? UNREACHABLE) as never,
     ranks: UNREACHABLE as never,
+    stamps: (stores.stamps ?? UNREACHABLE) as never,
     practice,
     codeRunner,
   });
@@ -315,6 +318,36 @@ describe("saved runs", () => {
         ],
       }),
     ]);
+  });
+
+  it("awards stamps only after a run that earned a mark", async () => {
+    const awarded: string[] = [];
+    const record = {
+      async inputs() {
+        return {
+          practiceTimes: [],
+          past: [],
+          current: { timeZone: "UTC", startHour: 4, goal: 3 },
+          awayWeeks: [],
+        };
+      },
+    };
+    const stamps = {
+      async addFirstEntry(userId: string) {
+        awarded.push(userId);
+        return true;
+      },
+      async add() {
+        return 0;
+      },
+    };
+    const api = await start(
+      runner({ kind: "ok", result: RESULT }),
+      practiceStore(OPEN, true).store,
+      { record, stamps },
+    );
+    expect((await post(api, body())).statusCode).toBe(200);
+    expect(awarded).toEqual([SIGNED_IN.user.id]);
   });
 
   it("won't run without the learner's own session for this exercise", async () => {

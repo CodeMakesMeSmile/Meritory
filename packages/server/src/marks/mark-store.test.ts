@@ -265,9 +265,14 @@ describe.skipIf(!url)("marks against Postgres", () => {
     it("gives 3 when a run passes more tests than any before it in the session", async () => {
       const me = await users.create();
       const id = await startSession(me);
-      await practice.addRun(me, id, run(1));
+      expect(await practice.addRun(me, id, run(1))).toMatchObject({
+        marked: false,
+      });
       expect(await marksOf(me)).toEqual([]);
-      await practice.addRun(me, id, run(2, later(MINUTE)));
+      // Says so, so the route knows to award stamps
+      expect(
+        await practice.addRun(me, id, run(2, later(MINUTE))),
+      ).toMatchObject({ marked: true });
       expect(await marksOf(me)).toEqual([
         { reason: "coding-revision", points: 3, key: "dsa/share-the-bill/1" },
       ]);

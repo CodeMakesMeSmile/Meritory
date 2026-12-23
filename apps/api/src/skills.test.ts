@@ -93,6 +93,7 @@ async function start(
     marks: UNREACHABLE as never,
     record: UNREACHABLE as never,
     ranks: UNREACHABLE as never,
+    stamps: UNREACHABLE as never,
     accountDeletion: UNREACHABLE as never,
     dataExport: UNREACHABLE as never,
     content: { chapters: CHAPTERS } as ServedContent,

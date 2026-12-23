@@ -3,12 +3,14 @@ import {
   AWAY_WEEKS_AHEAD,
   awayWeekProblem,
   type JudgedWeek,
+  judgedWeeks,
   judgeRuns,
   learnerRecord,
   type PastRecordSettings,
   quarterOf,
   type RecordInput,
   type RecordSettings,
+  runStart,
   settingsReader,
 } from "./record.ts";
 
@@ -99,6 +101,25 @@ describe("judgeRuns", () => {
   });
 });
 
+describe("runStart", () => {
+  it("finds the week the current run began in", () => {
+    expect(runStart([week(0), week(1), week(3), current(0)])).toBe(1);
+  });
+
+  it("moves on to the next week with practice after a run ends", () => {
+    expect(runStart([week(3), week(2), week(0), current(1)])).toBe(3);
+  });
+
+  it("never starts a run in an Away week", () => {
+    expect(runStart([week(4, { away: true }), week(3), current(0)])).toBe(1);
+  });
+
+  it("gives null with no run", () => {
+    expect(runStart([week(3), week(1), current(0)])).toBeNull();
+    expect(runStart([current(0)])).toBeNull();
+  });
+});
+
 describe("settingsReader", () => {
   it("gives the settings in effect at each moment", () => {
     const past: PastRecordSettings[] = [
@@ -170,6 +191,47 @@ const record = (over: Partial<RecordInput>) =>
     now: NOW,
     ...over,
   });
+
+describe("judgedWeeks", () => {
+  it("dates each week and judges it by the goal it began with", () => {
+    const weeks = judgedWeeks({
+      practiceTimes: noon("2026-12-09", "2026-12-22"),
+      past: [{ ...SETTINGS, goal: 2, until: at("2026-12-15T00:00:00Z") }],
+      current: SETTINGS,
+      awayWeeks: ["2026-12-14"],
+      now: NOW,
+    });
+    expect(weeks).toEqual([
+      {
+        date: "2026-12-07",
+        start: at("2026-12-07T09:00:00Z"),
+        end: at("2026-12-14T09:00:00Z"),
+        practiceDays: 1,
+        goal: 2,
+        away: false,
+        finished: true,
+      },
+      {
+        date: "2026-12-14",
+        start: at("2026-12-14T09:00:00Z"),
+        end: at("2026-12-21T09:00:00Z"),
+        practiceDays: 0,
+        goal: 2,
+        away: true,
+        finished: true,
+      },
+      {
+        date: "2026-12-21",
+        start: at("2026-12-21T09:00:00Z"),
+        end: at("2026-12-28T09:00:00Z"),
+        practiceDays: 1,
+        goal: 3,
+        away: false,
+        finished: false,
+      },
+    ]);
+  });
+});
 
 describe("learnerRecord", () => {
   const steady = noon(

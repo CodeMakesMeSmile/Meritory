@@ -11,9 +11,13 @@ import {
   createPracticeStore,
   createRankStore,
   createRecallStore,
+  createRecordStore,
+  createStampStore,
   type PracticeStore,
   type RankStore,
   type RecallStore,
+  type RecordStore,
+  type StampStore,
 } from "@meritory/server";
 import { testUsers } from "@meritory/server/testing";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -58,6 +62,8 @@ async function start(options: {
   recall: RecallStore;
   practice?: PracticeStore;
   ranks?: RankStore;
+  record?: RecordStore;
+  stamps?: StampStore;
   sessions?: Record<string, CurrentSession>;
   content?: ServedContent;
   now?: () => Date;
@@ -79,8 +85,9 @@ async function start(options: {
     practice: options.practice ?? (UNREACHABLE as never),
     mistakes: UNREACHABLE as never,
     marks: UNREACHABLE as never,
-    record: UNREACHABLE as never,
+    record: options.record ?? (UNREACHABLE as never),
     ranks: options.ranks ?? (UNREACHABLE as never),
+    stamps: options.stamps ?? (UNREACHABLE as never),
     now: options.now,
   });
   return app;
@@ -291,7 +298,7 @@ describe("recall routes refuse bad requests before the database", () => {
 describe.skipIf(!url)("recall routes against Postgres", () => {
   const database = createDatabase(url ?? "");
   const store = createRecallStore(database.db);
-  // Saving evidence raises ranks, which read practice too
+  // Saving evidence raises ranks and awards stamps, which read practice and marks too
   const ranked = {
     practice: createPracticeStore(database.db, {
       maxRuns: MAX_RUNS,
@@ -299,6 +306,8 @@ describe.skipIf(!url)("recall routes against Postgres", () => {
       listed: LISTED_SESSIONS,
     }),
     ranks: createRankStore(database.db),
+    record: createRecordStore(database.db),
+    stamps: createStampStore(database.db),
   };
   const accounts = testUsers(database.db);
   let content: ServedContent;

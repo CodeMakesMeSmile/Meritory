@@ -1,7 +1,7 @@
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
 import { createDatabase } from "../db/client.ts";
-import { trackRanks } from "../db/schema.ts";
+import { stamps, trackRanks } from "../db/schema.ts";
 import { testUsers } from "../testing.ts";
 import { createRankStore } from "./rank-store.ts";
 
@@ -29,6 +29,17 @@ describe.skipIf(!url)("track ranks against Postgres", () => {
       .where(
         and(eq(trackRanks.userId, userId), eq(trackRanks.trackId, trackId)),
       );
+
+  const stamped = (userId: string) =>
+    db
+      .select({
+        key: stamps.key,
+        rank: stamps.rank,
+        earnedAt: stamps.earnedAt,
+      })
+      .from(stamps)
+      .where(and(eq(stamps.userId, userId), eq(stamps.kind, "rank")))
+      .orderBy(asc(stamps.earnedAt), asc(stamps.id));
 
   it("never stores Draft", async () => {
     const me = await users.create();
@@ -77,6 +88,79 @@ describe.skipIf(!url)("track ranks against Postgres", () => {
         ["system-design", "checked"],
       ]),
     );
+  });
+
+  it("stamps each rank as it's reached", async () => {
+    const me = await users.create();
+    await store.raise(me, "dsa", "checked", FIRST);
+    await store.raise(me, "dsa", "approved", LATER);
+    expect(await stamped(me)).toEqual([
+      { key: "dsa/checked", rank: "checked", earnedAt: FIRST },
+      { key: "dsa/approved", rank: "approved", earnedAt: LATER },
+    ]);
+  });
+
+  it("stamps every step a jump passed, dated the same", async () => {
+    const me = await users.create();
+    await store.raise(me, "dsa", "signed-off", FIRST);
+    expect(
+      (await stamped(me)).map(({ rank, earnedAt }) => ({ rank, earnedAt })),
+    ).toEqual(
+      expect.arrayContaining([
+        { rank: "checked", earnedAt: FIRST },
+        { rank: "approved", earnedAt: FIRST },
+        { rank: "signed-off", earnedAt: FIRST },
+      ]),
+    );
+    expect(await stamped(me)).toHaveLength(3);
+  });
+
+  it("keeps an earlier step's own date when a jump passes it", async () => {
+    const me = await users.create();
+    await store.raise(me, "dsa", "checked", FIRST);
+    await store.raise(me, "dsa", "signed-off", LATER);
+    expect(
+      (await stamped(me)).map(({ rank, earnedAt }) => ({ rank, earnedAt })),
+    ).toEqual([
+      { rank: "checked", earnedAt: FIRST },
+      expect.objectContaining({ earnedAt: LATER }),
+      expect.objectContaining({ earnedAt: LATER }),
+    ]);
+  });
+
+  it("stamps nothing for an equal or lower rank, or a retry", async () => {
+    const me = await users.create();
+    await store.raise(me, "dsa", "approved", FIRST);
+    await store.raise(me, "dsa", "approved", LATER);
+    await store.raise(me, "dsa", "checked", LATER);
+    expect(await stamped(me)).toHaveLength(2);
+    expect(
+      (await stamped(me)).every(({ earnedAt }) => +earnedAt === +FIRST),
+    ).toBe(true);
+  });
+
+  it("stamps each step once when raises race", async () => {
+    const me = await users.create();
+    await Promise.all([
+      store.raise(me, "dsa", "signed-off", LATER),
+      store.raise(me, "dsa", "checked", FIRST),
+      store.raise(me, "dsa", "approved", FIRST),
+    ]);
+    expect((await stamped(me)).map(({ rank }) => rank).toSorted()).toEqual([
+      "approved",
+      "checked",
+      "signed-off",
+    ]);
+  });
+
+  it("stamps each track apart", async () => {
+    const me = await users.create();
+    await store.raise(me, "dsa", "checked", FIRST);
+    await store.raise(me, "system-design", "checked", FIRST);
+    expect((await stamped(me)).map(({ key }) => key).toSorted()).toEqual([
+      "dsa/checked",
+      "system-design/checked",
+    ]);
   });
 
   it("refuses a rank that isn't one", async () => {

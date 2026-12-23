@@ -67,7 +67,9 @@ export {
   AWAY_WEEKS_PER_QUARTER,
   type AwayWeekProblem,
   awayWeekProblem,
+  type DatedWeek,
   type JudgedWeek,
+  judgedWeeks,
   judgeRuns,
   type LearnerRecord,
   learnerRecord,
@@ -77,6 +79,7 @@ export {
   type RecordInput,
   type RecordSettings,
   type RunTotals,
+  runStart,
   settingsReader,
 } from "./record.ts";
 export { effectiveReviewTime } from "./review-time.ts";
@@ -116,6 +119,19 @@ export {
   type SkillStanding,
   skillStanding,
 } from "./skills.ts";
+export {
+  BACK_ON_RECORD_GAP,
+  backOnRecordWeeks,
+  type EarnedStamp,
+  firstEntryStamp,
+  ON_RECORD_WEEKS,
+  rankStamps,
+  recordStamps,
+  retainedStamp,
+  runWeeks,
+  STAMP_KINDS,
+  type StampKind,
+} from "./stamps.ts";
 export {
   type ClockWeek,
   clockWeeks,

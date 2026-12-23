@@ -10,6 +10,8 @@ import {
   createPracticeStore,
   createRankStore,
   createRecallStore,
+  createRecordStore,
+  createStampStore,
 } from "@meritory/server";
 import { testUsers } from "@meritory/server/testing";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
@@ -118,8 +120,9 @@ describe.skipIf(!url)("track ranks against Postgres", () => {
       practice,
       mistakes,
       marks: {} as never,
-      record: {} as never,
+      record: createRecordStore(database.db),
       ranks,
+      stamps: createStampStore(database.db),
       now: () => NOW,
     });
     const api = app;

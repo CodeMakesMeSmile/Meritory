@@ -23,6 +23,7 @@ import {
   createRecordStore,
   createSessionLookup,
   createSignInMethods,
+  createStampStore,
   isOwner,
   readAiSettings,
 } from "@meritory/server";
@@ -107,6 +108,7 @@ const app = await buildApp(
     marks: createMarkStore(database.db),
     record: createRecordStore(database.db),
     ranks: createRankStore(database.db),
+    stamps: createStampStore(database.db),
     codeRunner: config.runner && createCodeRunner(config.runner),
     // The API only adds AI jobs, and never holds the provider key
     ai: createAiService({

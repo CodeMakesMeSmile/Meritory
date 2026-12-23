@@ -109,6 +109,7 @@ async function start(
     marks: UNREACHABLE as never,
     record: UNREACHABLE as never,
     ranks: UNREACHABLE as never,
+    stamps: UNREACHABLE as never,
     now: () => NOW,
   });
   return app;
