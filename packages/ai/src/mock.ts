@@ -1,5 +1,8 @@
+import { httpsHost } from "./company.ts";
 import type {
   AiProvider,
+  CompanyRequest,
+  CompanyResult,
   FeedbackRequest,
   FeedbackResult,
   RequirementsRequest,
@@ -47,6 +50,32 @@ export function createMockProvider(model = "mock-1"): AiProvider {
           };
         }),
         usage: { inputTokens: request.posting.length, outputTokens: 0 },
+      };
+    },
+    // Two facts from the company's own site, and one from elsewhere
+    async company(request: CompanyRequest): Promise<CompanyResult> {
+      const host = httpsHost(request.website) ?? "example.com";
+      return {
+        provider: "mock",
+        model,
+        facts: [
+          {
+            fact: `${request.company} has its own website at ${host}.`,
+            quote: `Welcome to ${request.company}.`,
+            url: `https://${host}/`,
+          },
+          {
+            fact: `${request.company} lists open roles on its careers page.`,
+            quote: "See our open roles.",
+            url: `https://${host}/careers`,
+          },
+          {
+            fact: `${request.company} has been written about by others.`,
+            quote: `A look at ${request.company}.`,
+            url: "https://news.example/company",
+          },
+        ],
+        usage: { inputTokens: 0, outputTokens: 0, webSearches: 0 },
       };
     },
   };
