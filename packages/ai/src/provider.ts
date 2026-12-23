@@ -6,13 +6,18 @@ export interface FeedbackRequest {
   submission: string;
 }
 
+export interface Usage {
+  inputTokens: number;
+  outputTokens: number;
+}
+
 export interface FeedbackResult {
   provider: string;
   model: string;
   summary: string;
   strengths: string[];
   gaps: string[];
-  usage: { inputTokens: number; outputTokens: number };
+  usage: Usage;
 }
 
 /** Every model call goes through this, so providers can be swapped */
