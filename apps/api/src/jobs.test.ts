@@ -16,10 +16,14 @@ import {
   createCompanyStore,
   createDatabase,
   createJobStore,
+  createMarkStore,
   createMistakeStore,
   createPracticeStore,
+  createRankStore,
   createRecallStore,
+  createRecordStore,
   createSkillRequestStore,
+  createStampStore,
   type JobStore,
   type SkillRequestStore,
   COMPANY_TRACK as STORED_COMPANY_TRACK,
@@ -105,7 +109,10 @@ async function start(options: {
   sessions?: Record<string, CurrentSession>;
   now?: () => Date;
   /** Real stores for the plan and Today, which read levels and started chapters */
-  stores?: Pick<SessionDependencies, "recall" | "practice" | "mistakes">;
+  stores?: Pick<
+    SessionDependencies,
+    "recall" | "practice" | "mistakes" | "marks" | "record" | "ranks" | "stamps"
+  >;
   requests?: SkillRequestStore;
   company?: CompanyStore;
   /** The owner's email, who alone sees requested skills */
@@ -236,6 +243,11 @@ describe.skipIf(!url)("job routes against Postgres", () => {
       listed: 20,
     }),
     mistakes: createMistakeStore(database.db),
+    // A review earns marks and can raise a rank or a stamp
+    marks: createMarkStore(database.db),
+    record: createRecordStore(database.db),
+    ranks: createRankStore(database.db),
+    stamps: createStampStore(database.db),
   };
 
   afterAll(async () => {
