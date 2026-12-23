@@ -155,6 +155,17 @@ export const InterviewDateResponse = Type.Object(
     ]),
     /** The recall target used today */
     target: Type.Number(),
+    /** The active job whose interview date is in use, or null for the date set in Settings */
+    job: Type.Optional(
+      Type.Union([
+        Type.Object({
+          id: Type.String(),
+          title: Type.String(),
+          company: Type.String(),
+        }),
+        Type.Null(),
+      ]),
+    ),
   },
   { $id: "InterviewDateResponse" },
 );

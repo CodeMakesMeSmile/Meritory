@@ -32,6 +32,7 @@ import {
 import { alias } from "drizzle-orm/pg-core";
 import type { Database } from "../db/client.ts";
 import {
+  jobs,
   learnerSettings,
   recallCards,
   recallReviews,
@@ -210,7 +211,10 @@ function isUniqueViolation(error: unknown): boolean {
 export interface StoredSettings {
   learner: LearnerSettings;
   timeZone: string;
+  /** The active job's interview date when it has one, otherwise the one set in Settings */
   interviewDate: string | null;
+  /** The active job, set only when its date is the one in use */
+  interviewJob?: { id: string; title: string; company: string } | null;
 }
 
 export interface SettingsChange {
@@ -463,14 +467,26 @@ export function createRecallStore(db: Database["db"]) {
           timeZone: users.timeZone,
           interviewDate: users.interviewDate,
           own: learnerSettings,
+          job: {
+            id: jobs.id,
+            title: jobs.title,
+            company: jobs.company,
+            interviewOn: jobs.interviewOn,
+          },
         })
         .from(users)
         .leftJoin(learnerSettings, eq(learnerSettings.userId, users.id))
+        .leftJoin(jobs, and(eq(jobs.userId, users.id), eq(jobs.active, true)))
         .where(eq(users.id, userId));
+      const job = row?.job?.interviewOn ? row.job : null;
       return {
         learner: readSettings(row?.own ?? undefined),
         timeZone: row?.timeZone ?? DEFAULT_TIME_ZONE,
-        interviewDate: row?.interviewDate ?? null,
+        interviewDate: job?.interviewOn ?? row?.interviewDate ?? null,
+        // Only set when a job's date is in use, so other settings read as before
+        ...(job && {
+          interviewJob: { id: job.id, title: job.title, company: job.company },
+        }),
       };
     },
 

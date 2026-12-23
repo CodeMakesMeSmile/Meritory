@@ -253,6 +253,9 @@ export async function registerSignedInRoutes(
           chapters: deps.content.chapters,
           ai: deps.ai,
           now,
+          today,
+          skillLevels,
+          recall: deps.recall,
         }),
       );
     }
@@ -307,6 +310,7 @@ export async function registerSignedInRoutes(
         now,
         today,
         skillLevels,
+        jobs: deps.jobs,
       }),
     );
 

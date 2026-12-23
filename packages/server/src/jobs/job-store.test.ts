@@ -4,6 +4,7 @@ import { count, eq } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
 import { createDatabase } from "../db/client.ts";
 import { jobRequirements, users as usersTable } from "../db/schema.ts";
+import { createRecallStore } from "../recall/recall-store.ts";
 import { testUsers } from "../testing.ts";
 import { createJobStore, type StoredRequirement } from "./job-store.ts";
 
@@ -112,6 +113,35 @@ describe.skipIf(!url)("job store against Postgres", () => {
     ]);
   });
 
+  it("names the active job and its date as the one recall uses", async () => {
+    const userId = await users.create();
+    const { id, requestId } = await newJob(userId);
+    expect(await store.active(userId)).toBeNull();
+    await store.settleRead(id, requestId, [API]);
+    await store.confirm(userId, id, [API], AT);
+    expect((await store.active(userId))?.id).toBe(id);
+
+    const recall = createRecallStore(db);
+    expect((await recall.settings(userId)).interviewDate).toBe("2027-01-12");
+    expect(await store.setInterviewDate(userId, id, "2027-02-01")).toBe(true);
+    const settings = await recall.settings(userId);
+    expect(settings.interviewDate).toBe("2027-02-01");
+    expect(settings.interviewJob).toEqual({
+      id,
+      title: "Backend Developer",
+      company: "Larkspur Payments",
+    });
+
+    // With no date on the job, the date set in Settings comes back
+    await recall.saveSettings(userId, { interviewDate: "2027-03-01" });
+    await store.setInterviewDate(userId, id, null);
+    const own = await recall.settings(userId);
+    expect(own.interviewDate).toBe("2027-03-01");
+    expect(own.interviewJob).toBeUndefined();
+    await store.remove(userId, id);
+    expect((await recall.settings(userId)).interviewDate).toBe("2027-03-01");
+  });
+
   it("won't confirm or activate a job that's still being read", async () => {
     const userId = await users.create();
     const { id } = await newJob(userId);
@@ -128,6 +158,7 @@ describe.skipIf(!url)("job store against Postgres", () => {
     expect(await store.confirm(other, id, [], AT)).toBe(false);
     expect(await store.activate(other, id)).toBe(false);
     expect(await store.remove(other, id)).toBeNull();
+    expect(await store.setInterviewDate(other, id, null)).toBe(false);
     expect(await store.list(other)).toEqual([]);
   });
 

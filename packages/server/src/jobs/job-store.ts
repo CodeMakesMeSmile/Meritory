@@ -80,6 +80,14 @@ export interface JobStore {
   ): Promise<boolean>;
   /** Makes a confirmed job the active one */
   activate(userId: string, id: string): Promise<boolean>;
+  /** The active job, which sets the order of new lessons */
+  active(userId: string): Promise<StoredJob | null>;
+  /** Sets or clears a job's interview date */
+  setInterviewDate(
+    userId: string,
+    id: string,
+    interviewOn: string | null,
+  ): Promise<boolean>;
   /** The deleted job's read, so its queued text can go too */
   remove(userId: string, id: string): Promise<{ requestId: string } | null>;
 }
@@ -284,6 +292,23 @@ export function createJobStore(db: Database["db"]): JobStore {
         await tx.update(jobs).set({ active: true }).where(mine(userId, id));
         return true;
       });
+    },
+
+    async active(userId) {
+      const [row] = await db
+        .select(JOB_FIELDS)
+        .from(jobs)
+        .where(and(eq(jobs.userId, userId), eq(jobs.active, true)));
+      return row ? stored(row) : null;
+    },
+
+    async setInterviewDate(userId, id, interviewOn) {
+      const [saved] = await db
+        .update(jobs)
+        .set({ interviewOn })
+        .where(mine(userId, id))
+        .returning({ id: jobs.id });
+      return saved !== undefined;
     },
 
     async remove(userId, id) {

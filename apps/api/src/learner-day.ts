@@ -24,6 +24,7 @@ export function interviewAnswer(stored: StoredSettings, now: Date) {
         : null,
       status: interviewStatus(interviewDate, day, weeks),
       target: recallTargetFor(interviewDate, day, learner),
+      ...(stored.interviewJob && { job: stored.interviewJob }),
     } satisfies InterviewDateResponse,
   };
 }

@@ -56,6 +56,8 @@ export interface ServedChapter {
   chapterId: string;
   /** Chapters in the same track whose problems look alike */
   confusedWith?: string[];
+  /** Chapters in the same track to finish first */
+  prerequisites?: string[];
   cards: ServedCard[];
   coding?: ServedCoding[];
   exercises?: ServedExercise[];
@@ -116,6 +118,7 @@ export function indexContent(bundle: Pick<Bundle, "tracks">): ServedChapter[] {
       trackTitle: track.title,
       chapterId: chapter.id,
       confusedWith: chapter.confusedWith ?? [],
+      prerequisites: chapter.prerequisites ?? [],
       cards: chapter.cards.map((card) => ({
         id: card.id,
         version: card.version,

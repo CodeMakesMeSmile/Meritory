@@ -116,6 +116,53 @@ export const ConfirmMatchBody = Type.Object(
 );
 export type ConfirmMatchBody = Static<typeof ConfirmMatchBody>;
 
+export const JobInterviewBody = Type.Object(
+  { interviewOn: Nullable(CheckDate) },
+  { additionalProperties: false },
+);
+export type JobInterviewBody = Static<typeof JobInterviewBody>;
+
+export const SkillLevelName = Type.Union([
+  Type.Literal("unseen"),
+  Type.Literal("learning"),
+  Type.Literal("independent"),
+  Type.Literal("retained"),
+]);
+
+/** A skill the job asks for, in the order the plan teaches it */
+export const PlanSkill = Type.Object({
+  ...JobSkillChoice.properties,
+  level: SkillLevelName,
+  /** Requirements in the job that match it */
+  asked: Type.Integer({ minimum: 1 }),
+  /** At least one of them is required rather than nice to have */
+  required: Type.Boolean(),
+});
+export type PlanSkill = Static<typeof PlanSkill>;
+
+export const PlanResponse = Type.Object(
+  {
+    job: JobSummary,
+    /** Days from the learner's today to the interview, or null with no date */
+    daysLeft: Nullable(Type.Integer()),
+    /** Skills not yet Independent first, the most asked for at the top */
+    learnFirst: Type.Array(PlanSkill),
+    /** What the job asks for that no lesson covers */
+    notCovered: Type.Array(
+      Type.Object({ quote: Type.String(), required: Type.Boolean() }),
+    ),
+    /** The chapter to start next for this job, once it's the active one */
+    next: Nullable(
+      Type.Object({
+        trackId: Type.String(),
+        chapterId: Type.String(),
+      }),
+    ),
+  },
+  { $id: "PlanResponse" },
+);
+export type PlanResponse = Static<typeof PlanResponse>;
+
 /** Error codes the job routes answer with */
 export const JOB_ERRORS = {
   aiOff: "ai_off",
