@@ -192,6 +192,9 @@ describe.skipIf(!url)("lessons for approved accounts", () => {
       "/practice/mixed",
       "/practice/transfer-checks",
       "/me/settings",
+      "/me/marks",
+      "/me/record",
+      "/me/stamps",
       "/tracks/sample/skills",
     ]) {
       const res = await get(api, "plain", path);
