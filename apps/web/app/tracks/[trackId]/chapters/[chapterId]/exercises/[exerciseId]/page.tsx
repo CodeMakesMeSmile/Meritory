@@ -1,14 +1,16 @@
+import { briefStanding, todayUtc } from "@meritory/content";
 import { namedTracks } from "@meritory/recall-client";
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import Link from "next/link";
 import { notFound, unstable_rethrow } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
-import { linkClass } from "@/components/button";
+import { buttonClass, linkClass } from "@/components/button";
 import { Markdown } from "@/components/markdown";
 import { StampNamesProvider } from "@/components/stamp-names";
 import { chapterPath, findChapter, trackLabel } from "@/lib/content";
 import { NONCE_HEADER } from "@/lib/csp";
+import { factDay } from "@/lib/decision-record";
 import { exercisePath, findExercise } from "@/lib/practice";
 import { rehearsalMinutes } from "@/lib/rehearsal";
 import {
@@ -18,6 +20,7 @@ import {
   requireMe,
 } from "@/lib/server-api";
 import { CodePractice } from "./code-practice";
+import { BriefStrip } from "./decision-record";
 import { DesignPractice } from "./design-practice";
 import { Rehearsal } from "./rehearsal";
 
@@ -96,8 +99,13 @@ export default async function ExercisePage({ params, searchParams }: Props) {
     ]);
   if (!found) notFound();
   const { track, chapter, exercise, rubric } = found;
+  const brief = exercise.kind === "design" ? exercise.brief : undefined;
+  const standing = brief
+    ? briefStanding(brief, track.facts ?? [], todayUtc())
+    : null;
+  // A decision record isn't rehearsed against the clock
   const minutes =
-    exercise.kind === "design" && rubric
+    exercise.kind === "design" && rubric && !brief
       ? rehearsalMinutes(rubric.id, settings?.settings.rehearsalMinutes)
       : null;
   const rehearsing = minutes !== null && query.mode === "rehearse";
@@ -117,7 +125,9 @@ export default async function ExercisePage({ params, searchParams }: Props) {
   return (
     <AppShell page="chapter" user={me}>
       <StampNamesProvider tracks={namedTracks([track])} timeZone={me.timeZone}>
-        <div className="mx-auto flex max-w-170 flex-col gap-8">
+        <div
+          className={`mx-auto flex flex-col gap-8 ${brief && !standing?.paused ? "max-w-280" : "max-w-170"}`}
+        >
           <header className="flex flex-col gap-2">
             <nav aria-label="Breadcrumb">
               <ol className="flex flex-wrap items-center gap-2 text-small text-secondary">
@@ -144,8 +154,12 @@ export default async function ExercisePage({ params, searchParams }: Props) {
             </nav>
             <h1 className="text-display">{exercise.title}</h1>
             <p className="text-small text-secondary">
-              {exercise.kind === "design" ? "Written answer" : "Coding"},{" "}
-              {DIFFICULTY[exercise.difficulty].toLowerCase()}
+              {brief
+                ? "Decision record"
+                : exercise.kind === "design"
+                  ? "Written answer"
+                  : "Coding"}
+              , {DIFFICULTY[exercise.difficulty].toLowerCase()}
             </p>
             {checking && (
               <p className="text-small text-secondary">
@@ -153,7 +167,31 @@ export default async function ExercisePage({ params, searchParams }: Props) {
               </p>
             )}
           </header>
-          {exercise.kind === "design" && rubric ? (
+          {standing?.paused ? (
+            <section
+              aria-label="Paused"
+              className="flex flex-col gap-4 border border-border bg-card p-5 md:p-6"
+            >
+              <p className="w-fit border border-border px-1 font-mono text-tag uppercase">
+                Paused for recheck
+              </p>
+              <p>
+                One of its facts is past its 6-month check, so this scenario is
+                off until it's checked again.
+                {standing.checkedOn &&
+                  ` Facts last checked on ${factDay(standing.checkedOn)}.`}
+              </p>
+              <p className="text-small text-secondary">
+                Records you've already finished are kept.
+              </p>
+              <Link
+                href={chapterLink.href}
+                className={`${buttonClass("secondary")} w-full sm:w-fit`}
+              >
+                Pick another scenario
+              </Link>
+            </section>
+          ) : exercise.kind === "design" && rubric ? (
             rehearsing && minutes !== null ? (
               <Rehearsal
                 trackId={track.id}
@@ -182,9 +220,17 @@ export default async function ExercisePage({ params, searchParams }: Props) {
                 requires={exercise.requires ?? []}
                 answer={exercise.answer}
                 chapter={chapterLink}
+                patterns={brief?.patterns}
                 intro={
                   <>
                     {statement}
+                    {brief && standing && (
+                      <BriefStrip
+                        brief={brief}
+                        facts={standing.facts}
+                        checkedOn={standing.checkedOn}
+                      />
+                    )}
                     {minutes !== null && (
                       <ModeTabs path={path} rehearsing={rehearsing} />
                     )}
