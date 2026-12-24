@@ -169,9 +169,24 @@ function readRequirements(parsed: unknown): ReadRequirement[] | null {
   return read;
 }
 
-// A closing tag in the posting would look like the end of it
-const fenced = (text: string) =>
-  text.replace(/<\/\s*posting\s*>/gi, "</ posting>");
+const BLOCK_TAGS =
+  /<(\s*\/?\s*(?:submission|posting|skills|company)\b[^>]*)>/gi;
+
+// A block tag inside pasted text could end its block early or start a false one
+const inert = (text: string) => text.replace(BLOCK_TAGS, "&lt;$1&gt;");
+
+// Read here, after the stop reason, so a reply cut off mid-JSON keeps its token counts
+function replyJson(content: Anthropic.ContentBlock[]): unknown {
+  for (const block of content) {
+    if (block.type !== "text") continue;
+    try {
+      return JSON.parse(block.text);
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
 
 // Keeps a pipe or line break in a skill's name from looking like another row
 const cell = (text: string) => text.replace(/\s*[|\r\n]+\s*/g, " ").trim();
@@ -185,24 +200,26 @@ export function createAnthropicProvider({
     name: "anthropic",
     model,
     async feedback(request: FeedbackRequest): Promise<FeedbackResult> {
+      // Only the schema is sent, since the reply is read here and not by the client
+      const { type, schema } = jsonSchemaOutputFormat(FEEDBACK_SCHEMA);
       const reply = await client.messages
-        .parse({
+        .create({
           model,
           max_tokens: maxTokens,
           system: SYSTEM,
           messages: [
             {
               role: "user",
-              content: `<submission>\n${request.submission}\n</submission>`,
+              content: `<submission>\n${inert(request.submission)}\n</submission>`,
             },
           ],
-          output_config: { format: jsonSchemaOutputFormat(FEEDBACK_SCHEMA) },
+          output_config: { format: { type, schema } },
         })
         .catch(unanswered);
 
       const usage = checkStop(reply);
 
-      const parsed = reply.parsed_output as Record<string, unknown> | null;
+      const parsed = replyJson(reply.content) as Record<string, unknown> | null;
       if (
         !parsed ||
         typeof parsed.summary !== "string" ||
@@ -229,25 +246,24 @@ export function createAnthropicProvider({
             `${cell(choice.key)} | ${cell(choice.name)} | ${cell(choice.track)}`,
         )
         .join("\n");
+      const { type, schema } = jsonSchemaOutputFormat(REQUIREMENTS_SCHEMA);
       const reply = await client.messages
-        .parse({
+        .create({
           model,
           max_tokens: maxTokens,
           system: REQUIREMENTS_SYSTEM,
           messages: [
             {
               role: "user",
-              content: `<skills>\nkey | name | track\n${skills}\n</skills>\n<posting>\n${fenced(request.posting)}\n</posting>`,
+              content: `<skills>\nkey | name | track\n${inert(skills)}\n</skills>\n<posting>\n${inert(request.posting)}\n</posting>`,
             },
           ],
-          output_config: {
-            format: jsonSchemaOutputFormat(REQUIREMENTS_SCHEMA),
-          },
+          output_config: { format: { type, schema } },
         })
         .catch(unanswered);
 
       const usage = checkStop(reply);
-      const requirements = readRequirements(reply.parsed_output);
+      const requirements = readRequirements(replyJson(reply.content));
       if (!requirements) throw new AiReplyError("unreadable", usage, false);
       return { provider: "anthropic", model, requirements, usage };
     },
@@ -255,7 +271,7 @@ export function createAnthropicProvider({
       const messages: Anthropic.MessageParam[] = [
         {
           role: "user",
-          content: `<company>\nName: ${cell(request.company)}\nWebsite: ${request.website}\n</company>`,
+          content: `<company>\nName: ${inert(cell(request.company))}\nWebsite: ${inert(request.website)}\n</company>`,
         },
       ];
       const usage: Required<Usage> = {
