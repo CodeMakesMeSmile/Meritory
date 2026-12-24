@@ -1073,3 +1073,112 @@ describe("design exercises", () => {
     );
   });
 });
+
+describe("decision briefs", () => {
+  const brief = {
+    team: "2 volunteers, both know spreadsheets",
+    load: "300 loans a week, 5 at once on Saturdays",
+    latency: "A loan saves in under 2 seconds",
+    budget: "$40 a month",
+    data: "Names and phone numbers of borrowers",
+    patterns: [
+      { id: "lend-a-tool", text: "Lend a tool to a member" },
+      { id: "overdue-list", text: "List the overdue tools" },
+    ],
+    facts: ["readme-limit"],
+  };
+
+  async function writeFacts() {
+    await write(
+      path.join(track, "categories.yaml"),
+      stringify([{ id: "code-hosting", name: "Code hosting" }]),
+    );
+    await write(
+      path.join(track, "facts", "code-hosting.yaml"),
+      stringify({
+        category: "code-hosting",
+        facts: [
+          {
+            id: "readme-limit",
+            claim: "A README is cut off after 500 KiB.",
+            sources: [{ url: "https://example.com/readme", title: "README" }],
+            checkedOn: "2026-01-05",
+          },
+        ],
+      }),
+    );
+  }
+
+  async function briefProblems(extra: Record<string, unknown>) {
+    await writeFacts();
+    await writeDesign("url-short", "paste-bin", extra);
+    await writeDesign("paste-bin", "url-short");
+    return problemLines();
+  }
+
+  it("loads a design exercise's brief with its patterns and facts", async () => {
+    await writeFacts();
+    await writeDesign("url-short", "paste-bin", { brief });
+    await writeDesign("paste-bin", "url-short");
+    const { chapters, problems } = await loadTrackChapters(track);
+    expect(problems).toEqual([]);
+    const exercises = chapters[0]?.exercises ?? [];
+    expect(exercises.find((e) => e.id === "url-short")?.brief).toEqual(brief);
+    expect(exercises.find((e) => e.id === "paste-bin")?.brief).toBeUndefined();
+  });
+
+  it("refuses a fact the track doesn't have", async () => {
+    const lines = await briefProblems({
+      brief: { ...brief, facts: ["readme-limit", "made-up"] },
+    });
+    expect(lines.join("\n")).toContain(
+      "fact made-up is not in this track's facts",
+    );
+  });
+
+  it("refuses a fact or a pattern listed twice", async () => {
+    const lines = await briefProblems({
+      brief: {
+        ...brief,
+        facts: ["readme-limit", "readme-limit"],
+        patterns: [...brief.patterns, { id: "overdue-list", text: "Again" }],
+      },
+    });
+    expect(lines.join("\n")).toContain("fact readme-limit is listed twice");
+    expect(lines.join("\n")).toContain("pattern overdue-list is listed twice");
+  });
+
+  it("refuses a brief with one pattern, no facts, or a field it doesn't know", async () => {
+    for (const bad of [
+      { ...brief, patterns: [brief.patterns[0]] },
+      { ...brief, facts: [] },
+      { ...brief, region: "Canada" },
+    ]) {
+      const lines = await briefProblems({ brief: bad });
+      expect(lines.join("\n")).toContain("url-short/exercise.yaml");
+    }
+  });
+
+  it("refuses a brief on a coding exercise", async () => {
+    await writeFacts();
+    await writePair();
+    await write(
+      path.join(exercisesDir, "two-sum", "exercise.yaml"),
+      stringify({
+        id: "two-sum",
+        title: "An exercise",
+        difficulty: "easy",
+        skills: ["indexing"],
+        sibling: "pair-gap",
+        signature: pairSignature("twoSum"),
+        kind: "coding",
+        rubric: "coding-practice",
+        brief,
+      }),
+    );
+    await lockAll();
+    expect((await problemLines()).join("\n")).toContain(
+      "a coding exercise has no brief",
+    );
+  });
+});

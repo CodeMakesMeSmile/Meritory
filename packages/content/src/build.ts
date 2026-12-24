@@ -33,7 +33,8 @@ export async function buildBundle(trackDirs: string[]): Promise<BuildResult> {
   const tracks: { id: string; order: number; build: () => BuiltTrack }[] = [];
 
   for (const trackDir of trackDirs) {
-    problems.push(...(await loadTrackFacts(trackDir)).problems);
+    const facts = await loadTrackFacts(trackDir);
+    problems.push(...facts.problems);
     const loaded = await loadTrackChapters(trackDir);
     problems.push(...loaded.problems, ...loaded.unpracticed);
     warnings.push(...loaded.warnings);
@@ -48,7 +49,14 @@ export async function buildBundle(trackDirs: string[]): Promise<BuildResult> {
     tracks.push({
       id: track.id,
       order: track.order ?? Number.POSITIVE_INFINITY,
-      build: () => bundleTrack(track, chapters, rubrics, versions),
+      build: () =>
+        bundleTrack(
+          track,
+          chapters,
+          rubrics,
+          versions,
+          facts.facts.map(({ file, line, ...fact }) => fact),
+        ),
     });
   }
 

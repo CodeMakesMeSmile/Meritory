@@ -4,6 +4,7 @@ import type { ChecklistPoint } from "./checklist.ts";
 import { checkNoChecklist, loadChecklist } from "./checklists.ts";
 import {
   ANSWER_FILE,
+  type Brief,
   ClassSignature,
   ExerciseFile,
   FunctionSignature,
@@ -70,7 +71,36 @@ export type TrackIds = {
   exercises: Map<string, string>;
   /** Case uuid to the exercise it's in */
   cases: Map<string, string>;
+  /** The track's facts, which a brief can lean on. A track with none leaves it out. */
+  facts?: ReadonlySet<string>;
 };
+
+/** A brief's pattern ids are its own, and its facts are in its track, each once */
+function checkBrief(
+  brief: Brief,
+  facts: ReadonlySet<string>,
+  add: (pointer: string, message: string) => void,
+) {
+  const patterns = new Set<string>();
+  brief.patterns.forEach((pattern, index) => {
+    if (patterns.has(pattern.id)) {
+      add(
+        `/brief/patterns/${index}/id`,
+        `pattern ${pattern.id} is listed twice`,
+      );
+    }
+    patterns.add(pattern.id);
+  });
+  const listed = new Set<string>();
+  brief.facts.forEach((fact, index) => {
+    if (listed.has(fact)) {
+      add(`/brief/facts/${index}`, `fact ${fact} is listed twice`);
+    } else if (!facts.has(fact)) {
+      add(`/brief/facts/${index}`, `fact ${fact} is not in this track's facts`);
+    }
+    listed.add(fact);
+  });
+}
 
 /** Reads every exercise in a chapter's `exercises/` folder, which may be absent */
 export async function loadExercises(
@@ -122,6 +152,11 @@ export async function loadExercises(
     const { id, kind, sibling, signature: data, ...rest } = exercise;
     siblings.push({ id, kind, sibling, file, line: at("/sibling") });
     const base = { ...rest, id, sibling, statement: statement ?? "", dir };
+
+    if (exercise.brief !== undefined) {
+      if (kind !== "design") add("/brief", "a coding exercise has no brief");
+      checkBrief(exercise.brief, ids.facts ?? new Set(), add);
+    }
 
     if (kind === "design") {
       if (data !== undefined) {
