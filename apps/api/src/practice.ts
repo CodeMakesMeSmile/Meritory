@@ -17,8 +17,10 @@ import {
   PracticeSession,
   PracticeTimeBody,
   PracticeTimeResponse,
+  parseRecord,
   type RehearsalBlock,
   RehearsalCodeBody,
+  recordGaps,
   StartPracticeBody,
   TransferChecksResponse,
 } from "@meritory/contracts";
@@ -35,6 +37,7 @@ import {
 } from "@meritory/server";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import {
+  briefPaused,
   type ExerciseKey,
   findExercise,
   type ServedChapter,
@@ -456,6 +459,19 @@ export async function registerPracticeRoutes(
             timed && !coding
               ? "A written rehearsal needs its minutes."
               : "Only a written rehearsal has minutes.",
+        });
+      }
+      if (exercise.brief && timed) {
+        return refuse(reply, 400, {
+          code: "validation_failed",
+          message: "A decision record isn't rehearsed against the clock.",
+        });
+      }
+      if (exercise.brief && briefPaused(exercise.brief, deps.now())) {
+        return refuse(reply, 409, {
+          code: PRACTICE_ERRORS.paused,
+          message:
+            "One of this scenario's facts is due for a recheck, so it's off until that's done.",
         });
       }
       if (mixed) {
@@ -933,11 +949,18 @@ export async function registerPracticeRoutes(
               : "Run the tests before you finish.",
         });
       }
-      const result = resultOf(
-        findExercise(deps.chapters, session),
-        session,
-        body.scores,
-      );
+      const exercise = findExercise(deps.chapters, session);
+      if (exercise?.brief) {
+        const record = parseRecord(body.answer ?? "");
+        if (!record || recordGaps(record, exercise.brief.patterns).length > 0) {
+          return refuse(reply, 400, {
+            code: PRACTICE_ERRORS.recordIncomplete,
+            message:
+              "Finish the record first: two named options with every cell filled, a pick, and all three parts.",
+          });
+        }
+      }
+      const result = resultOf(exercise, session, body.scores);
       if (!result) {
         return refuse(reply, 400, {
           code: PRACTICE_ERRORS.scoresDontMatch,

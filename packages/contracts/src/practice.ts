@@ -428,4 +428,6 @@ export const PRACTICE_ERRORS = {
   codingRehearsal: "practice_coding_rehearsal",
   approachNeeded: "practice_approach_needed",
   approachLocked: "practice_approach_locked",
+  paused: "practice_paused",
+  recordIncomplete: "practice_record_incomplete",
 } as const;

@@ -306,3 +306,122 @@ describe("exercise page", () => {
     await expect(render("nope")).rejects.toThrow("NEXT_NOT_FOUND");
   });
 });
+
+describe("an exercise with a brief", () => {
+  const today = new Date().toISOString().slice(0, 10);
+
+  /** The trip costs exercise with a brief whose one fact was checked that day */
+  function withBrief(checkedOn: string) {
+    const all = structuredClone(content()) as unknown as {
+      tracks: {
+        facts?: unknown[];
+        chapters: { exercises: Record<string, unknown>[] }[];
+      }[];
+    };
+    const track = all.tracks[0];
+    const exercise = track?.chapters[0]?.exercises[0];
+    if (!track || !exercise) throw new Error("no exercise");
+    track.facts = [
+      {
+        id: "rounding",
+        category: "money",
+        claim:
+          "Cents are split <img src=x onerror=alert(1)> by largest remainder.",
+        sources: [
+          { url: "https://example.com/rounding", title: "Rounding rules" },
+        ],
+        checkedOn,
+      },
+    ];
+    exercise.brief = {
+      team: "2 friends who code on weekends",
+      load: "40 trips a year",
+      latency: "A split shows in under a second",
+      budget: "Nothing a month",
+      data: "Names and amounts",
+      patterns: [
+        { id: "split-a-cost", text: "Split one cost between travellers" },
+        { id: "who-owes-whom", text: "Show who owes whom" },
+      ],
+      facts: ["rounding"],
+    };
+    return all;
+  }
+
+  beforeEach(() => {
+    api.checks = { checks: [] };
+  });
+
+  it("shows the brief, its dated sources, and the record table", async () => {
+    api.content = withBrief(today);
+    const html = await render("trip-costs");
+    expect(html).toContain("Decision record, hard");
+    for (const part of [
+      "2 friends who code on weekends",
+      "40 trips a year",
+      "Nothing a month",
+      "Facts checked on",
+      "Rounding rules",
+      "Your options against the brief",
+      "Split one cost between travellers",
+      "Who knows it",
+      "Monthly cost",
+      "New things to run",
+      "What the review checks",
+      "Score my record",
+    ]) {
+      expect(html, part).toContain(part);
+    }
+    expect(html).toContain(">AP1</span>");
+    expect(html).toContain(">AP2</span>");
+    // Three options, each with a name, a pick, and a cell for all five rows
+    expect(html.match(/<input type="radio"/g)).toHaveLength(3);
+    expect(html.match(/<textarea/g)).toHaveLength(3 * 5 + 3);
+  });
+
+  it("writes a fact's words as text and its source as a plain outside link", async () => {
+    api.content = withBrief(today);
+    const html = await render("trip-costs");
+    expect(html).not.toContain("<img");
+    expect(html).toContain("&lt;img src=x onerror=alert(1)&gt;");
+    expect(html).toContain(
+      '<a href="https://example.com/rounding" rel="noopener noreferrer nofollow"',
+    );
+  });
+
+  it("has no rehearsal for a decision record", async () => {
+    api.content = withBrief(today);
+    const html = await render("trip-costs", "rehearse");
+    expect(html).not.toContain('aria-label="Answer mode"');
+    expect(html).toContain("Your options against the brief");
+  });
+
+  it("is paused from the day a fact is due, with a way back to the chapter", async () => {
+    api.content = withBrief("2020-01-15");
+    const html = await render("trip-costs");
+    expect(html).toContain("Paused for recheck");
+    expect(html).toContain("Facts last checked on Jan 15, 2020.");
+    expect(html).toContain("Pick another scenario");
+    expect(html).toContain(
+      'href="/tracks/system-design/chapters/design-basics"',
+    );
+    expect(html).not.toContain("Your options against the brief");
+    expect(html).not.toContain("<textarea");
+  });
+
+  it("is paused when the lessons no longer have one of its facts", async () => {
+    const all = withBrief(today);
+    if (all.tracks[0]) all.tracks[0].facts = [];
+    api.content = all;
+    const html = await render("trip-costs");
+    expect(html).toContain("Paused for recheck");
+    expect(html).not.toContain("Facts last checked on");
+  });
+
+  it("leaves an exercise without a brief as a written answer", async () => {
+    api.content = withBrief(today);
+    const html = await render("first-story");
+    expect(html).toContain("Written answer, medium");
+    expect(html).not.toContain("Your options against the brief");
+  });
+});

@@ -308,6 +308,8 @@ export interface DebriefProps {
   /** The session was finished somewhere else, so it can't take this Debrief */
   onEnded?: (problem: string) => void;
   onPracticeAgain: () => void;
+  /** What going again is called, when it isn't "Practice again" */
+  againLabel?: string;
   /** Set for mixed practice, which names the pattern here */
   mixed?: MixedReveal;
   /** The state to start in, so tests can show each one */
@@ -607,7 +609,9 @@ export function Debrief(props: DebriefProps) {
             onClick={props.onPracticeAgain}
             className="w-full sm:w-60"
           >
-            {props.mixed ? "Next exercise" : "Practice again"}
+            {props.mixed
+              ? "Next exercise"
+              : (props.againLabel ?? "Practice again")}
           </Button>
         </div>
       </section>
