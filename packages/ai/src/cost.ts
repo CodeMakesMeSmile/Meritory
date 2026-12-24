@@ -42,6 +42,9 @@ export function readPrices(
   return KNOWN_PRICES[model] ?? null;
 }
 
+/** Anthropic's price for one web search, $10 per 1,000, checked 2026-12-23 */
+export const WEB_SEARCH_MICRO_USD = 10_000;
+
 /** What a call cost, in millionths of a dollar, rounded up so the cap never under-counts */
 export function costMicroUsd(usage: Usage, prices: Prices): number {
   const rate =
@@ -52,6 +55,8 @@ export function costMicroUsd(usage: Usage, prices: Prices): number {
       : prices;
   // Dollars per million tokens is the same number as millionths of a dollar per token
   return Math.ceil(
-    usage.inputTokens * rate.input + usage.outputTokens * rate.output,
+    usage.inputTokens * rate.input +
+      usage.outputTokens * rate.output +
+      (usage.webSearches ?? 0) * WEB_SEARCH_MICRO_USD,
   );
 }

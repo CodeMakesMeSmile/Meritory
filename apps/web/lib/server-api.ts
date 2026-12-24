@@ -1,5 +1,6 @@
 import "server-only";
 import type {
+  CompanyResponse,
   ContentResponse,
   InterviewDateResponse,
   JobResponse,
@@ -141,6 +142,23 @@ export async function getJobPlan(
   if (!res.ok)
     throw new Error(`GET /v1/jobs/:id/plan failed with ${res.status}`);
   return (await res.json()) as PlanResponse;
+}
+
+/** What was found about a job's company, or null for a job that isn't the learner's */
+export async function getCompany(
+  id: string,
+  path: string,
+): Promise<CompanyResponse | null> {
+  const cookie = (await headers()).get("cookie") ?? "";
+  const res = await fetch(
+    `${API_ORIGIN}/v1/jobs/${encodeURIComponent(id)}/company`,
+    { headers: { cookie }, cache: "no-store" },
+  );
+  if (res.status === 401) redirect(`/sign-in?next=${encodeURIComponent(path)}`);
+  if (res.status === 404 || res.status === 400) return null;
+  if (!res.ok)
+    throw new Error(`GET /v1/jobs/:id/company failed with ${res.status}`);
+  return (await res.json()) as CompanyResponse;
 }
 
 /** The owner's requested skills, or null for anyone else */

@@ -12,6 +12,7 @@ export interface AiCallRow {
   model: string;
   inputTokens: number;
   outputTokens: number;
+  webSearches?: number;
   costMicroUsd: number;
   result?: unknown;
   /** No more tries will follow */
@@ -61,6 +62,7 @@ export function createAiLedger(db: Database["db"]): AiLedger {
         .insert(aiCalls)
         .values({
           ...row,
+          webSearches: row.webSearches ?? 0,
           result: row.result ?? null,
           final: row.final ?? false,
         })

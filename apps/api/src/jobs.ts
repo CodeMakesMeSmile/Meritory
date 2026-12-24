@@ -30,6 +30,7 @@ import { recallDate } from "@meritory/learning";
 import type {
   AiService,
   AiStatus,
+  CompanyStore,
   JobCounts,
   JobSkill,
   JobStore,
@@ -39,6 +40,7 @@ import type {
   StoredRequirement,
 } from "@meritory/server";
 import type { FastifyInstance, FastifyReply } from "fastify";
+import { registerCompanyRoutes } from "./company.ts";
 import type { ServedChapter } from "./content.ts";
 import { daysBetween, planNext, planSkills } from "./plan.ts";
 import type { CurrentSession } from "./session.ts";
@@ -48,7 +50,10 @@ export interface JobDependencies {
   store: JobStore;
   chapters: ServedChapter[];
   /** Unset when the server has no AI queue, which reads as off */
-  ai?: Pick<AiService, "status" | "requestRequirements" | "result" | "forget">;
+  ai?: Pick<
+    AiService,
+    "status" | "requestRequirements" | "requestCompany" | "result" | "forget"
+  >;
   now: () => Date;
   /** The learner's own calendar day, as YYYY-MM-DD */
   today: (userId: string) => Promise<string>;
@@ -57,6 +62,8 @@ export interface JobDependencies {
   /** Which chapters the learner has started, and their day */
   recall: Pick<RecallStore, "cards" | "settings">;
   requests: SkillRequestStore;
+  /** Unset leaves out the company look-up routes */
+  company?: CompanyStore;
   /** Whether an email is the owner's, who alone sees the requests list */
   isOwner?: (email: string) => boolean;
 }
@@ -195,7 +202,7 @@ export async function registerJobRoutes(
   scope: FastifyInstance,
   deps: JobDependencies,
 ) {
-  const { store, chapters, ai, now, today, recall, requests } = deps;
+  const { store, chapters, ai, now, today, recall, requests, company } = deps;
   const choices = skillChoices(chapters);
   const byKey = new Map(choices.map((choice) => [keyOf(choice), choice]));
   const offered: SkillChoice[] = choices.map((choice) => ({
@@ -763,11 +770,28 @@ export async function registerJobRoutes(
     },
     async (request, reply) => {
       const { user } = request.current as CurrentSession;
+      const lookup = await company?.lookup(request.params.id);
       const gone = await store.remove(user.id, request.params.id);
       if (!gone) return refuse(reply, 404, NOT_FOUND);
       // A queued read still holds the posting
       await ai?.forget(gone.requestId);
+      if (lookup) await ai?.forget(lookup.requestId);
       return reply.code(204).send();
     },
   );
+
+  if (company) {
+    await registerCompanyRoutes(scope, {
+      jobs: store,
+      company,
+      ai,
+      now,
+      today,
+      limits: {
+        reads: perMinute(JOB_LIMITS.reads, "job-reads"),
+        writes: perMinute(JOB_LIMITS.writes, "job-writes"),
+        postings: perMinute(JOB_LIMITS.postings, "job-postings"),
+      },
+    });
+  }
 }

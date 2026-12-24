@@ -203,6 +203,24 @@ const ExportedJob = Type.Object(
         { additionalProperties: false },
       ),
     ),
+    /** The website the company was looked up from, if it was */
+    companyWebsite: Type.Union([Type.String(), Type.Null()]),
+    /** Facts found about the company, and the learner's own notes */
+    companyFacts: Type.Array(
+      Type.Object(
+        {
+          fact: Type.String(),
+          quote: Type.Union([Type.String(), Type.Null()]),
+          url: Type.Union([Type.String(), Type.Null()]),
+          fromCompany: Type.Boolean(),
+          foundOn: Type.Union([Type.String(), Type.Null()]),
+          kept: Type.Boolean(),
+          edited: Type.Boolean(),
+          mine: Type.Boolean(),
+        },
+        { additionalProperties: false },
+      ),
+    ),
   },
   { additionalProperties: false },
 );

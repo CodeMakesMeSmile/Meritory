@@ -1,7 +1,9 @@
 import type {
+  CompanyResponse,
   ConfirmMatchBody,
   CreateJobBody,
   JobResponse,
+  SaveFactsBody,
   SetRequestBody,
 } from "@meritory/contracts";
 
@@ -89,3 +91,29 @@ export const mergeRequest = (id: string, into: string) =>
     { method: "POST", body: { into } },
     "/api/v1/skill-requests",
   );
+
+export const getCompany = (id: string) =>
+  send<CompanyResponse>(`${one(id)}/company`, { method: "GET" });
+
+export const lookUpCompany = (id: string, website: string) =>
+  send<CompanyResponse>(`${one(id)}/company`, {
+    method: "POST",
+    body: { website },
+  });
+
+export const saveFacts = (id: string, facts: SaveFactsBody["facts"]) =>
+  send<CompanyResponse>(`${one(id)}/company/facts`, {
+    method: "PUT",
+    body: { facts },
+  });
+
+export const addNote = (id: string, fact: string) =>
+  send<CompanyResponse>(`${one(id)}/company/notes`, {
+    method: "POST",
+    body: { fact },
+  });
+
+export const dropFact = (id: string, factId: string) =>
+  send<null>(`${one(id)}/company/facts/${encodeURIComponent(factId)}`, {
+    method: "DELETE",
+  });

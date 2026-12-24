@@ -230,6 +230,84 @@ export const PlanResponse = Type.Object(
 );
 export type PlanResponse = Static<typeof PlanResponse>;
 
+/** The longest company fact, found or written by the learner */
+export const MAX_FACT = 300;
+
+/** The company's own site, https only, so a common name finds the right company */
+export const CompanyLookupBody = Type.Object(
+  {
+    website: Type.String({
+      minLength: 9,
+      maxLength: 200,
+      pattern: "^https://[^\\s]+$",
+    }),
+  },
+  { additionalProperties: false },
+);
+export type CompanyLookupBody = Static<typeof CompanyLookupBody>;
+
+export const CompanyFact = Type.Object({
+  id: Type.String({ pattern: UUID }),
+  fact: Type.String(),
+  /** The source's own words, null for the learner's note */
+  quote: Nullable(Type.String()),
+  url: Nullable(Type.String()),
+  fromCompany: Type.Boolean(),
+  foundOn: Nullable(CheckDate),
+  kept: Type.Boolean(),
+  edited: Type.Boolean(),
+  mine: Type.Boolean(),
+});
+export type CompanyFact = Static<typeof CompanyFact>;
+
+export const CompanyResponse = Type.Object(
+  {
+    company: Type.String(),
+    /** none before the first look-up */
+    status: Type.Union([
+      Type.Literal("none"),
+      Type.Literal("looking"),
+      Type.Literal("failed"),
+      Type.Literal("found"),
+    ]),
+    website: Nullable(Type.String()),
+    facts: Type.Array(CompanyFact),
+  },
+  { $id: "CompanyResponse" },
+);
+export type CompanyResponse = Static<typeof CompanyResponse>;
+
+/** Ticks and edits, saved together */
+export const SaveFactsBody = Type.Object(
+  {
+    facts: Type.Array(
+      Type.Object(
+        {
+          id: Type.String({ pattern: UUID }),
+          kept: Type.Boolean(),
+          fact: Text(MAX_FACT),
+        },
+        { additionalProperties: false },
+      ),
+      { maxItems: 40 },
+    ),
+  },
+  { additionalProperties: false },
+);
+export type SaveFactsBody = Static<typeof SaveFactsBody>;
+
+export const AddNoteBody = Type.Object(
+  { fact: Text(MAX_FACT) },
+  { additionalProperties: false },
+);
+export type AddNoteBody = Static<typeof AddNoteBody>;
+
+export const FactParams = Type.Object({
+  id: Type.String({ pattern: UUID }),
+  factId: Type.String({ pattern: UUID }),
+});
+export type FactParams = Static<typeof FactParams>;
+
 /** Error codes the job routes answer with */
 export const JOB_ERRORS = {
   aiOff: "ai_off",
@@ -246,4 +324,7 @@ export const JOB_ERRORS = {
   ownerOnly: "requests_owner_only",
   addedNeedsSkill: "request_added_needs_skill",
   cantMerge: "request_cant_merge",
+  badWebsite: "company_bad_website",
+  notesFull: "company_notes_full",
+  unknownFact: "company_unknown_fact",
 } as const;

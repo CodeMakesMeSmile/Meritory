@@ -41,6 +41,10 @@ async function ask(
   provider: AiProvider,
   job: AiJob,
 ): Promise<{ usage: Usage; result: unknown }> {
+  if (job.kind === "company") {
+    const reply = await provider.company(job.request);
+    return { usage: reply.usage, result: { facts: reply.facts } };
+  }
   if (job.kind === "requirements") {
     const reply = await provider.requirements(job.request);
     return {
@@ -117,6 +121,7 @@ export function createAiHandler({
         outcome: "done",
         inputTokens: usage.inputTokens,
         outputTokens: usage.outputTokens,
+        webSearches: usage.webSearches ?? 0,
         costMicroUsd: cost,
         result,
         final: true,

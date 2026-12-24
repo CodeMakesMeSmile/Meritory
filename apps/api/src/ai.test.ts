@@ -39,12 +39,13 @@ const SESSIONS: Record<string, CurrentSession> = {
 const settings = readAiSettings({ OWNER_EMAIL: "rowan@meritory.test" });
 type Ai = Pick<
   AiService,
-  "status" | "requestRequirements" | "result" | "forget"
+  "status" | "requestRequirements" | "requestCompany" | "result" | "forget"
 >;
 const fakeAi: Ai = {
   status: async (user) =>
     user.email === settings.ownerEmail ? "ready" : "not_allowed",
   requestRequirements: UNREACHABLE as never,
+  requestCompany: UNREACHABLE as never,
   result: UNREACHABLE as never,
   forget: UNREACHABLE as never,
 };
