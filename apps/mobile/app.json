@@ -36,6 +36,14 @@
             "backgroundColor": "#121416"
           }
         }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Meritory records a spoken answer when you press Record. The recording stays on this phone.",
+          "enableBackgroundRecording": false,
+          "enableBackgroundPlayback": false
+        }
       ]
     ],
     "experiments": {
