@@ -16,6 +16,8 @@ export function contentSecurityPolicy(nonce: string, dev: boolean): string {
     // The dev server injects styles without a nonce
     `style-src 'self' ${dev ? "'unsafe-inline'" : `'nonce-${nonce}'`}`,
     "img-src 'self' blob: data:",
+    // A spoken answer plays back from this page's own memory
+    "media-src 'self' blob:",
     "font-src 'self'",
     "object-src 'none'",
     "base-uri 'self'",

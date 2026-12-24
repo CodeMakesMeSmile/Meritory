@@ -3,6 +3,9 @@ import type { NextConfig } from "next";
 
 const apiOrigin = process.env.API_ORIGIN ?? "http://localhost:4000";
 
+/** Only our own pages may ask for the microphone, for spoken answers. Nothing uses the camera. */
+const FEATURES = { microphone: "(self)", camera: "()" };
+
 /** On every response. The proxy adds the Content Security Policy to pages. */
 export const SECURITY_HEADERS = [
   { key: "X-Content-Type-Options", value: "nosniff" },
@@ -13,6 +16,12 @@ export const SECURITY_HEADERS = [
   {
     key: "Strict-Transport-Security",
     value: "max-age=63072000; includeSubDomains",
+  },
+  {
+    key: "Permissions-Policy",
+    value: Object.entries(FEATURES)
+      .map(([feature, allowed]) => `${feature}=${allowed}`)
+      .join(", "),
   },
 ];
 
