@@ -8,7 +8,7 @@ import {
   FunctionSignature,
   TestCase,
 } from "./exercise.ts";
-import { TEXT_PATTERN } from "./fact.ts";
+import { Fact, ID_PATTERN, TEXT_PATTERN } from "./fact.ts";
 import { RubricFile } from "./rubric.ts";
 
 const Hash = Type.String({ pattern: "^[0-9a-f]{64}$" });
@@ -82,10 +82,19 @@ export const BundleRubric = strict({
 });
 export type BundleRubric = Static<typeof BundleRubric>;
 
+/** A dated fact as learners get it, with the category it's filed under */
+export const BundleFact = strict({
+  ...Fact.properties,
+  category: Type.String({ pattern: ID_PATTERN, maxLength: 80 }),
+});
+export type BundleFact = Static<typeof BundleFact>;
+
 export const BundleTrack = strict({
   ...TrackFile.properties,
   chapters: Type.Array(BundleChapter),
   rubrics: Type.Array(BundleRubric),
+  /** Left out when the track has none */
+  facts: Type.Optional(Type.Array(BundleFact)),
 });
 export type BundleTrack = Static<typeof BundleTrack>;
 

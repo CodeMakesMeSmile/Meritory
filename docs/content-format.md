@@ -23,6 +23,7 @@ Paths below start at `content/`. Git ignores every folder there except `sample/`
 - [Sample track](#sample-track)
 - [Private tracks](#private-tracks)
 - [Tracks in another folder](#tracks-in-another-folder)
+- [Decision briefs](#decision-briefs)
 - [Stack decisions facts](#stack-decisions-facts)
 - [Commands](#commands)
 
@@ -332,6 +333,7 @@ Every skill in a chapter needs at least one exercise, coding or design, that lis
 | `sibling` | The other exercise in the pair. It must name this one back and be the same kind. |
 | `rubric` | A rubric in this track. A coding exercise's rubric needs at least one criterion scored by tests, and a design exercise's can't have any. |
 | `requires` | Optional. Criteria from the rubric that must reach level 3 to pass, each listed once |
+| `brief` | Optional, design exercises only. Makes the answer a decision record. See [Decision briefs](#decision-briefs). |
 | `signature` | Coding exercises only. See below. |
 | `whyThisPattern` | Optional. Text, up to 200 characters, saying why this chapter's pattern fits and a look-alike's doesn't. The Debrief shows it after mixed practice. |
 
@@ -855,6 +857,38 @@ With that, a track's file is at `../my-lessons/dsa/track.yaml`. Every [command](
 - The commands stop if `LESSONS_DIR` is blank, isn't a folder, has no track with chapters, or is inside this repo. They also stop if a track is in both places.
 - Tests don't read `.env`. To include those tracks in `pnpm test`, set `LESSONS_DIR` in the shell.
 
+## Decision briefs
+
+A design exercise with a `brief` asks for a decision record in place of free text. The learner compares up to three options against the brief's access patterns in a table, then writes the decision, its consequences, and what would make them revisit it. They score the record against the exercise's rubric like any other design exercise.
+
+The brief is a block in `exercise.yaml`:
+
+```text
+brief:
+  team: 2 volunteers, both know spreadsheets
+  load: 300 loans a week, 5 at once on Saturdays
+  latency: A loan saves in under 2 seconds
+  budget: $40 a month
+  data: Names and phone numbers of borrowers
+  patterns:
+    - id: lend-a-tool
+      text: Lend a tool to a member
+    - id: overdue-list
+      text: List the tools that are overdue
+  facts:
+    - github-readme-limit
+```
+
+| Field | Rule |
+|---|---|
+| `team`, `load`, `latency`, `budget`, `data` | Text, up to 160 characters each. `data` says what the data is and any compliance need |
+| `patterns` | 2 to 6 access patterns, each with an `id` that's unique in the brief and a `text` of up to 120 characters. They become the first rows of the learner's table |
+| `facts` | 1 to 12 ids of facts in the exercise's track, each listed once |
+
+The page shows the day the brief's oldest fact was checked, with a link to every fact's sources. From the day any of its facts is due for a recheck, the exercise is paused: it can't be started until that fact is checked again. Records already written are kept.
+
+Never name a right product in a brief or its `answer.md`. The rubric marks the reasoning, and the only pick that fails by itself is one that can't serve an access pattern the brief states. List that criterion under `requires`.
+
 ## Stack decisions facts
 
 The Stack decisions track holds dated facts about tools and services. Each fact file has one category from `categories.yaml`.
@@ -890,6 +924,8 @@ facts:
 | `checkedOn` | The day every source was last read, as YYYY-MM-DD, and not after today |
 
 A category has an `id` and a `name` of up to 80 characters, and can't be listed twice. A fact is due for a recheck 6 calendar months after `checkedOn`, and it's hidden from learners from that day until it's checked again.
+
+A track's facts go into the bundle with their category, so the apps can show a brief's sources and pause it on the right day.
 
 ## Commands
 
