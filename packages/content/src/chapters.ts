@@ -8,6 +8,7 @@ import {
   type TrackIds,
 } from "./exercises.ts";
 import { checkExplanation } from "./explanation.ts";
+import { loadTrackFacts } from "./load.ts";
 import { type LoadedRubric, loadRubrics } from "./rubrics.ts";
 import {
   type Problem,
@@ -88,7 +89,13 @@ export async function loadTrackChapters(
   }
   const lines = new Map<string, (pointer: string) => number | null>();
   const cardChapter = new Map<string, string>();
-  const ids: TrackIds = { exercises: new Map(), cases: new Map() };
+  // The facts' own problems are reported where the facts are loaded
+  const { facts } = await loadTrackFacts(trackDir);
+  const ids: TrackIds = {
+    exercises: new Map(),
+    cases: new Map(),
+    facts: new Set(facts.map((fact) => fact.id)),
+  };
   for (const folder of folders) {
     const dir = path.join(chaptersDir, folder);
     const file = path.join(dir, "chapter.yaml");

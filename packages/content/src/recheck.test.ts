@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   addDays,
+  briefStanding,
   currentFacts,
   dueOn,
   isCurrent,
@@ -143,5 +144,43 @@ describe("todayUtc", () => {
   it("uses the UTC date, not the local one", () => {
     // 9 pm in Toronto on 11 November is already 12 November in UTC
     expect(todayUtc(new Date("2026-11-12T02:00:00Z"))).toBe("2026-11-12");
+  });
+});
+
+describe("briefStanding", () => {
+  const facts = [
+    { id: "readme", checkedOn: "2026-03-10" },
+    { id: "page-size", checkedOn: "2026-01-05" },
+    { id: "unused", checkedOn: "2020-01-01" },
+  ];
+  const brief = { facts: ["readme", "page-size"] };
+
+  it("gives the brief's own facts and the oldest day one was checked", () => {
+    expect(briefStanding(brief, facts, "2026-04-01")).toEqual({
+      facts: [facts[0], facts[1]],
+      checkedOn: "2026-01-05",
+      paused: false,
+    });
+  });
+
+  it("pauses from the day its oldest fact is due", () => {
+    expect(briefStanding(brief, facts, "2026-07-04").paused).toBe(false);
+    expect(briefStanding(brief, facts, "2026-07-05").paused).toBe(true);
+  });
+
+  it("isn't paused by a fact it doesn't lean on", () => {
+    expect(
+      briefStanding({ facts: ["readme"] }, facts, "2026-04-01").paused,
+    ).toBe(false);
+  });
+
+  it("pauses when the track no longer has one of its facts", () => {
+    const standing = briefStanding(
+      { facts: ["readme", "gone"] },
+      facts,
+      "2026-04-01",
+    );
+    expect(standing.paused).toBe(true);
+    expect(standing.facts).toEqual([facts[0]]);
   });
 });
