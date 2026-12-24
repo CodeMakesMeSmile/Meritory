@@ -45,6 +45,19 @@ const RecallItem = Type.Object(
   { additionalProperties: false },
 );
 
+/** A job's company cards to recall today, one item for each job */
+const CompanyItem = Type.Object(
+  {
+    kind: Type.Literal("company"),
+    jobId: Type.String(),
+    company: Type.String(),
+    due: Count,
+    /** New cards today's allowance lets in */
+    offered: Count,
+  },
+  { additionalProperties: false },
+);
+
 /** Mixed practice, once a day while it has patterns to mix */
 const MixedItem = Type.Object(
   {
@@ -72,6 +85,7 @@ export const TodayItem = Type.Union([
   CheckItem,
   MistakesItem,
   RecallItem,
+  CompanyItem,
   MixedItem,
   PriorityItem,
 ]);

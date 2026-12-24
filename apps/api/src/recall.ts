@@ -12,6 +12,7 @@ import {
   ReviewParams,
   StartChapterResponse,
   TimeZoneBody,
+  type TodayItem,
   UndoReviewResponse,
 } from "@meritory/contracts";
 import {
@@ -61,7 +62,7 @@ export interface RecallDependencies {
   company?: Pick<CompanyStore, "liveCards">;
 }
 
-/** Only the website shows company cards, so the phone leaves them out until it has its own screens */
+/** A client asks for company cards once it can show them, so an older phone build never gets one */
 const SessionQuery = Type.Object(
   { company: Type.Optional(Type.Boolean()) },
   { additionalProperties: false },
@@ -148,6 +149,40 @@ export async function recallDue(
       .filter(([key]) => started.has(key))
       .map(([, count]) => count),
   };
+}
+
+/** Company cards a sitting would serve today, one item for each job */
+export async function companyDue(
+  deps: Pick<RecallDependencies, "store" | "chapters"> & {
+    company: Pick<CompanyStore, "liveCards">;
+  },
+  userId: string,
+  now: Date,
+): Promise<Extract<TodayItem, { kind: "company" }>[]> {
+  const { queue, company } = await servedCards(
+    deps.store,
+    deps.chapters,
+    userId,
+    now,
+    deps.company,
+  );
+  const jobs = new Map<string, Extract<TodayItem, { kind: "company" }>>();
+  for (const { stored } of queue) {
+    const key = chapterKey(stored.trackId, stored.chapterId);
+    const live = company.get(`${key}/${stored.cardId}`);
+    if (!live) continue;
+    const item = jobs.get(live.jobId) ?? {
+      kind: "company",
+      jobId: live.jobId,
+      company: live.company,
+      due: 0,
+      offered: 0,
+    };
+    if (stored.card.scheduleStatus === "new") item.offered += 1;
+    else item.due += 1;
+    jobs.set(live.jobId, item);
+  }
+  return [...jobs.values()];
 }
 
 /** A company card's words for the session, which the lessons don't have */

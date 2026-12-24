@@ -320,6 +320,7 @@ export async function registerSignedInRoutes(
         today,
         skillLevels,
         jobs: deps.jobs,
+        company: deps.companyFacts,
       }),
     );
 

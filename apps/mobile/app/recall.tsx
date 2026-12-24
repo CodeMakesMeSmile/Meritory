@@ -23,7 +23,7 @@ export default function Recall() {
     setLoad({ state: "loading" });
     const [content, session] = await Promise.all([
       fetchContent(),
-      recallApi.loadSession(),
+      recallApi.loadSession({ company: true }),
     ]);
     if (!content.ok || !session.ok) {
       const signedOut =

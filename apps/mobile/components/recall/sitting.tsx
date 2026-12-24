@@ -32,6 +32,7 @@ import { AppText } from "../app-text";
 import { Button } from "../button";
 import { CountSquares } from "../count-squares";
 import { TextLink } from "../text-link";
+import { CompanyCard } from "./company-card";
 import { MatchingCard } from "./matching-card";
 import { OrderingCard } from "./ordering-card";
 import { CardBox, type Checked, Label } from "./parts";
@@ -450,7 +451,19 @@ export function Sitting({
         <CountSquares filled={index + 1} total={total} />
       </View>
       {undoBar}
-      {card.type === "prompt" ? (
+      {item.company ? (
+        <CompanyCard
+          key={item.key}
+          item={item}
+          text={item.company}
+          now={loadedAt}
+          checked={checked}
+          saving={busy}
+          onRate={rate}
+          onDontKnow={dontKnow}
+          after={after}
+        />
+      ) : card.type === "prompt" ? (
         <PromptCard
           key={item.key}
           item={item}
