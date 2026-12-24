@@ -61,6 +61,8 @@ React escapes every value it renders as text or as an attribute. Keep it that wa
 
 - Web pages: a Content Security Policy with a new nonce on every request, `frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, and HSTS. Every response also sends `X-Frame-Options: DENY`, for the files the policy doesn't cover.
 - API: `nosniff` on every response, and `Cache-Control: no-store` on anything personal. Signed-in routes get `no-store` unless they set their own rule, and only `/v1/content`, which holds no personal data, does: `private, no-cache`, so only the user's own device keeps a copy and checks its ETag first.
+- Web pages also send `Permissions-Policy: microphone=(self), camera=()`. Only our own pages can ask for the microphone, for spoken recall answers, and nothing can ask for the camera. The policy's `media-src 'self' blob:` lets a recording play back from the page's own memory. A recording is never stored or sent, and a test proves the recorder makes no request.
+- Phone app: the microphone is asked for only when Record is pressed, and the app declares no background recording or playback. A recording is a file in the app's own cache, deleted when it's recorded over, deleted by hand, or the card closes, with tests for each.
 - Nothing sends `X-Powered-By`.
 
 ### 7. Keep secrets out of code
