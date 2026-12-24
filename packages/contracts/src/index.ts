@@ -30,6 +30,26 @@ export {
   MAX_CODE_BYTES,
   MAX_CODE_LENGTH,
 } from "./code.ts";
+export {
+  type DecisionRecord,
+  emptyRecord,
+  gapText,
+  MAX_OPTION_NAME,
+  MAX_RECORD_CELL,
+  MAX_RECORD_OPTIONS,
+  MAX_RECORD_TEXT,
+  MIN_RECORD_OPTIONS,
+  parseRecord,
+  RECORD_PARTS,
+  RECORD_ROWS,
+  type RecordGap,
+  type RecordOption,
+  type RecordPart,
+  recordGaps,
+  recordIsEmpty,
+  recordRows,
+  recordText,
+} from "./decision-record.ts";
 export { WeekHoursResponse } from "./hours.ts";
 export {
   AddNoteBody,

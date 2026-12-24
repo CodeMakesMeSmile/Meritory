@@ -1,5 +1,11 @@
 "use client";
 
+import {
+  type DecisionRecord,
+  gapText,
+  recordIsEmpty,
+  recordText,
+} from "@meritory/contracts";
 import { useRouter } from "next/navigation";
 import {
   type ReactNode,
@@ -22,6 +28,7 @@ import {
   saveProblem,
   writeOpenDebrief,
 } from "@/lib/debrief";
+import { readRecord, reviewChecks, scoringGaps } from "@/lib/decision-record";
 import {
   clock,
   type Draft,
@@ -36,6 +43,12 @@ import {
 } from "@/lib/practice";
 import { startPractice } from "@/lib/practice-api";
 import { Debrief, type MixedReveal, passRule } from "./debrief";
+import {
+  type Brief,
+  RecordEditor,
+  RecordReview,
+  ReviewChecksList,
+} from "./decision-record";
 import { ScoreCriteria } from "./score-criteria";
 
 type Stage = "writing" | "scoring" | "done";
@@ -52,6 +65,7 @@ export function DesignPractice({
   chapter,
   intro,
   mixed,
+  patterns,
 }: {
   trackId: string;
   chapterId: string;
@@ -65,6 +79,8 @@ export function DesignPractice({
   intro: ReactNode;
   /** Set for mixed practice, which keeps its sessions and drafts apart */
   mixed?: MixedReveal;
+  /** A brief's access patterns, which make the answer a decision record */
+  patterns?: Brief["patterns"];
 }) {
   const router = useRouter();
   const local = mixed ? "mixed" : "practice";
@@ -89,6 +105,17 @@ export function DesignPractice({
   const answerId = useId();
   const hintId = useId();
   const criteria = selfCriteria(rubric);
+  // A record kept from the last attempt starts a session only once it's changed
+  const [touched, setTouched] = useState(false);
+  const record = useMemo(
+    () => (patterns ? readRecord(draft.answer) : null),
+    [patterns, draft.answer],
+  );
+  const gaps = record && patterns ? scoringGaps(record, patterns) : [];
+  const setRecord = (next: DecisionRecord) => {
+    setTouched(true);
+    setDraft((d) => ({ ...d, answer: recordText(next) }));
+  };
   // Parsed once, since the timer renders this page every second
   const modelAnswer = useMemo(() => <Markdown text={answer} />, [answer]);
 
@@ -126,7 +153,9 @@ export function DesignPractice({
     if (loaded) writeDraft(draftTrack, exerciseId, version, draft);
   }, [loaded, draftTrack, exerciseId, version, draft]);
 
-  const started = draft.answer.trim().length > 0;
+  const started = record
+    ? touched && !recordIsEmpty(record)
+    : draft.answer.trim().length > 0;
   useEffect(() => {
     if (!started || sessionTried.current) return;
     sessionTried.current = true;
@@ -165,7 +194,7 @@ export function DesignPractice({
     }, 0);
   }
 
-  const written = draft.answer.trim().length > 0;
+  const written = record ? gaps.length === 0 : draft.answer.trim().length > 0;
   const allScored = criteria.every((c) => draft.scores[c.id] !== undefined);
   const result = scoreResult(rubric, requires, draft.scores);
 
@@ -232,10 +261,15 @@ export function DesignPractice({
           active.reset();
           // The next answer starts a new session
           sessionTried.current = false;
-          setDraft(EMPTY_DRAFT);
+          // A record stays, so a revision starts from it as a new attempt
+          setTouched(false);
+          setDraft(
+            record ? { ...EMPTY_DRAFT, answer: draft.answer } : EMPTY_DRAFT,
+          );
           setStage("writing");
         }}
         mixed={mixed}
+        againLabel={record ? "Revise record" : undefined}
         onPracticeAgain={() => {
           // Mixed practice serves its next pick instead
           if (mixed) {
@@ -259,7 +293,7 @@ export function DesignPractice({
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 id={`${answerId}-heading`} className="text-h2">
-            Your answer
+            {record ? "Your record" : "Your answer"}
           </h2>
           <div className="flex items-center gap-3">
             <span
@@ -279,25 +313,42 @@ export function DesignPractice({
             </Button>
           </div>
         </div>
-        <label htmlFor={answerId} className="text-small text-secondary">
-          Write it the way you'd talk it through: what you'd ask, the numbers,
-          the design, and what you'd trade off. It's saved in this browser only.
-        </label>
-        <textarea
-          id={answerId}
-          aria-describedby={hintId}
-          value={draft.answer}
-          maxLength={MAX_ANSWER}
-          onChange={(event) => {
-            const value = event.target.value;
-            setDraft((d) => ({ ...d, answer: value }));
-          }}
-          rows={14}
-          className="focus-ring min-h-60 resize-y border border-border bg-card p-3 text-body"
-        />
-        <p id={hintId} className="text-small text-secondary">
-          {wordCount(draft.answer)} words
-        </p>
+        {record && patterns ? (
+          <>
+            <RecordEditor
+              idPrefix={answerId}
+              patterns={patterns}
+              record={record}
+              onChange={setRecord}
+            />
+            {stage === "writing" && (
+              <ReviewChecksList names={criteria.map((c) => c.name)} />
+            )}
+          </>
+        ) : (
+          <>
+            <label htmlFor={answerId} className="text-small text-secondary">
+              Write it the way you'd talk it through: what you'd ask, the
+              numbers, the design, and what you'd trade off. It's saved in this
+              browser only.
+            </label>
+            <textarea
+              id={answerId}
+              aria-describedby={hintId}
+              value={draft.answer}
+              maxLength={MAX_ANSWER}
+              onChange={(event) => {
+                const value = event.target.value;
+                setDraft((d) => ({ ...d, answer: value }));
+              }}
+              rows={14}
+              className="focus-ring min-h-60 resize-y border border-border bg-card p-3 text-body"
+            />
+            <p id={hintId} className="text-small text-secondary">
+              {wordCount(draft.answer)} words
+            </p>
+          </>
+        )}
         {stage === "writing" && (
           <div className="flex justify-end">
             <Button
@@ -306,14 +357,27 @@ export function DesignPractice({
               onClick={() => written && moveTo("scoring")}
               className="w-full sm:w-60"
             >
-              Score my answer
+              {record ? "Score my record" : "Score my answer"}
             </Button>
           </div>
         )}
-        {stage === "writing" && !written && (
+        {stage === "writing" && !written && !record && (
           <p className="text-small text-secondary sm:text-right">
             Write something first. A rough outline is enough.
           </p>
+        )}
+        {stage === "writing" && record && gaps.length > 0 && (
+          <ul className="flex flex-col gap-1 text-small text-secondary sm:items-end">
+            {gaps.map((gap) => (
+              <li
+                key={`${gap.kind}-${"option" in gap ? gap.option : ""}-${"part" in gap ? gap.part : ""}`}
+              >
+                {gap.kind === "long"
+                  ? "The record is too long to save. Shorten a few cells."
+                  : gapText(gap)}
+              </li>
+            ))}
+          </ul>
         )}
       </section>
 
@@ -332,8 +396,10 @@ export function DesignPractice({
               Score yourself
             </h2>
             <p className="text-small text-secondary">
-              Pick the level that matches what you wrote, not what you meant.
-              The model answer shows after this.
+              Pick the level that matches what you wrote, not what you meant.{" "}
+              {record
+                ? "Notes on this brief show after this."
+                : "The model answer shows after this."}
             </p>
           </div>
           <ScoreCriteria
@@ -375,10 +441,17 @@ export function DesignPractice({
           aria-labelledby={`${answerId}-result`}
           className="flex flex-col gap-6"
         >
+          {record && (
+            <RecordReview
+              checks={reviewChecks(criteria, draft.scores)}
+              headingId={`${answerId}-review`}
+              headingRef={resultRef}
+            />
+          )}
           <div className="flex flex-col gap-2 border-t border-border pt-6">
             <h2
               id={`${answerId}-result`}
-              ref={resultRef}
+              ref={record ? undefined : resultRef}
               tabIndex={-1}
               className="text-h2 focus:outline-none"
             >
@@ -399,12 +472,16 @@ export function DesignPractice({
             )}
             {!result.passed && (
               <p className="text-small text-secondary">
-                Compare with the model answer below.
+                {record
+                  ? "Compare with the notes below, then revise your record."
+                  : "Compare with the model answer below."}
               </p>
             )}
           </div>
           <div className="flex flex-col gap-3">
-            <h2 className="text-h2">Model answer</h2>
+            <h2 className="text-h2">
+              {record ? "Notes on this brief" : "Model answer"}
+            </h2>
             <div className="border border-border bg-card p-5 md:p-8">
               {modelAnswer}
             </div>
@@ -413,7 +490,8 @@ export function DesignPractice({
             {clearing ? (
               <>
                 <p className="w-full text-right text-small">
-                  Clear your answer, scores, and time? This can't be undone.
+                  Clear your {record ? "record" : "answer"}, scores, and time?
+                  This can't be undone.
                 </p>
                 <Button
                   type="button"
