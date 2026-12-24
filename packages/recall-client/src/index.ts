@@ -200,3 +200,13 @@ export {
   todayReason,
   todayTitle,
 } from "./today.ts";
+export {
+  clock,
+  MAX_RECORDING_SECONDS,
+  NO_MICROPHONE_NOTE,
+  NOTHING_ANSWERED,
+  recordedNote,
+  recordingNote,
+  spokenLength,
+  type VoicePlace,
+} from "./voice.ts";
