@@ -84,6 +84,7 @@ describe.skipIf(!url)("marks against Postgres", () => {
   };
 
   interface SessionOptions {
+    trackId?: string;
     exerciseId?: string;
     kind?: PracticeKind;
     rubricId?: string;
@@ -97,6 +98,7 @@ describe.skipIf(!url)("marks against Postgres", () => {
       id: randomUUID(),
       userId,
       ...KEY,
+      ...(on.trackId ? { trackId: on.trackId } : {}),
       exerciseId: on.exerciseId ?? "share-the-bill",
       exerciseVersion: 1,
       kind,
@@ -115,7 +117,12 @@ describe.skipIf(!url)("marks against Postgres", () => {
   async function finish(
     userId: string,
     sessionId: string,
-    on: { today?: string; passed?: boolean; now?: Date } = {},
+    on: {
+      today?: string;
+      passed?: boolean;
+      now?: Date;
+      total?: number;
+    } = {},
   ) {
     const passed = on.passed ?? true;
     const finished = await practice.finish(
@@ -124,8 +131,8 @@ describe.skipIf(!url)("marks against Postgres", () => {
       {
         // Top self-scores, which must never raise marks on their own
         scores: { clarity: 4 },
-        total: 4,
-        max: 4,
+        total: on.total ?? 4,
+        max: on.total === undefined ? 4 : 24,
         passed,
         cause: passed ? undefined : "out-of-time",
       },
@@ -346,6 +353,40 @@ describe.skipIf(!url)("marks against Postgres", () => {
       await finish(me, id);
       expect((await marksOf(me)).map((mark) => mark.reason)).toEqual([
         "debrief",
+      ]);
+    });
+  });
+
+  describe("decision records", () => {
+    const SCENARIO = {
+      trackId: "stack-decisions",
+      exerciseId: "tool-library",
+      kind: "design" as const,
+      rubricId: "decision-record",
+    };
+
+    /** A finished record with this self-score, a minute after the one before */
+    let minute = 0;
+    async function record(userId: string, total: number) {
+      const id = await startSession(userId, SCENARIO);
+      minute += 1;
+      await finish(userId, id, { total, now: later(minute * MINUTE) });
+      return id;
+    }
+
+    it("gives the first record its Debrief marks", async () => {
+      const me = await users.create();
+      await record(me, 20);
+      expect(await marksOf(me)).toEqual([
+        { reason: "debrief", points: 5, key: "stack-decisions/tool-library" },
+      ]);
+    });
+
+    it("gives nothing more for a revision, however much the learner's own score rises", async () => {
+      const me = await users.create();
+      for (const score of [10, 14, 18, 24]) await record(me, score);
+      expect(await marksOf(me)).toEqual([
+        { reason: "debrief", points: 5, key: "stack-decisions/tool-library" },
       ]);
     });
   });

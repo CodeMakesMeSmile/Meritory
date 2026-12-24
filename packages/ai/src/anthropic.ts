@@ -169,9 +169,10 @@ function readRequirements(parsed: unknown): ReadRequirement[] | null {
   return read;
 }
 
-// Each run of spaces can match in only one place, so a long run can't slow it down
+// A tag can carry attributes and still read as a tag, so anything up to the bracket counts.
+// Each part can match in only one place and the tail is capped, so a long input can't slow it down.
 const BLOCK_TAGS =
-  /<(\s*(?:\/\s*)?(?:submission|posting|skills|company)\s*)>/gi;
+  /<(\s*(?:\/\s*)?(?:submission|posting|skills|company)\b[^<>]{0,200})>/gi;
 
 // One of the prompts' own tags inside a text could end its block early or start a false one
 const inert = (text: string) => text.replace(BLOCK_TAGS, "&lt;$1&gt;");

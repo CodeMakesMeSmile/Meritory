@@ -74,7 +74,7 @@ React escapes every value it renders as text or as an attribute. Keep it that wa
 - An AI reply is read after its stop reason is checked, so a reply that was cut off or isn't valid JSON is still recorded with its tokens and cost, and the month's cap counts it.
 - AI is open only to the account whose verified email matches `OWNER_EMAIL`, and the API checks that before it queues anything.
 - A pasted job posting is untrusted text. It's limited to 20,000 characters with no control characters, sent inside `<posting>` tags with any closing tag in it broken up, and only ever shown as text. The API keeps a quote only when it's really in the posting and a match only when the skill is in the lessons.
-- An AI reply that holds lines of a posting is cleared once the job has its copy, when the job is deleted, and when the account is deleted. The spend row stays, so the month's cap still counts it.
+- An AI reply that holds lines of a posting is cleared once the job has its copy, when the job is deleted, and when the account is deleted. The spend row stays, so the month's cap still counts it. Deleting a job also removes its queued request, including the copy the queue keeps when a request gives up.
 
 ### 8. Prove it with tests
 
