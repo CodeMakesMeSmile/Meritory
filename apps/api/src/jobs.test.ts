@@ -726,7 +726,11 @@ describe.skipIf(!url)("job routes against Postgres", () => {
       {
         quote: line,
         required: true,
-        request: { status: "requested", requestedOn: "2026-12-23" },
+        // Stored with the database's own clock, so the day isn't fixed
+        request: {
+          status: "requested",
+          requestedOn: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+        },
       },
     ]);
   });
