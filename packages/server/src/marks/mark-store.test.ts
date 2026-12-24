@@ -84,6 +84,7 @@ describe.skipIf(!url)("marks against Postgres", () => {
   };
 
   interface SessionOptions {
+    trackId?: string;
     exerciseId?: string;
     kind?: PracticeKind;
     rubricId?: string;
@@ -95,6 +96,7 @@ describe.skipIf(!url)("marks against Postgres", () => {
       id: randomUUID(),
       userId,
       ...KEY,
+      ...(on.trackId ? { trackId: on.trackId } : {}),
       exerciseId: on.exerciseId ?? "share-the-bill",
       exerciseVersion: 1,
       kind,
@@ -113,7 +115,13 @@ describe.skipIf(!url)("marks against Postgres", () => {
   async function finish(
     userId: string,
     sessionId: string,
-    on: { today?: string; passed?: boolean; now?: Date } = {},
+    on: {
+      today?: string;
+      passed?: boolean;
+      now?: Date;
+      total?: number;
+      record?: boolean;
+    } = {},
   ) {
     const passed = on.passed ?? true;
     const finished = await practice.finish(
@@ -122,10 +130,11 @@ describe.skipIf(!url)("marks against Postgres", () => {
       {
         // Top self-scores, which must never raise marks on their own
         scores: { clarity: 4 },
-        total: 4,
-        max: 4,
+        total: on.total ?? 4,
+        max: on.total === undefined ? 4 : 24,
         passed,
         cause: passed ? undefined : "out-of-time",
+        record: on.record,
       },
       on.now ?? START,
       null,
@@ -314,6 +323,115 @@ describe.skipIf(!url)("marks against Postgres", () => {
       await finish(me, id);
       expect((await marksOf(me)).map((mark) => mark.reason)).toEqual([
         "debrief",
+      ]);
+    });
+  });
+
+  describe("decision record revisions", () => {
+    const SCENARIO = {
+      trackId: "stack-decisions",
+      exerciseId: "tool-library",
+      kind: "design" as const,
+      rubricId: "decision-record",
+    };
+
+    /** A finished record with this score, a minute after the one before */
+    let minute = 0;
+    async function record(
+      userId: string,
+      total: number,
+      on: SessionOptions & { record?: boolean } = {},
+    ) {
+      const { record: asRecord = true, ...session } = on;
+      const id = await startSession(userId, { ...SCENARIO, ...session });
+      minute += 1;
+      await finish(userId, id, {
+        total,
+        record: asRecord,
+        now: later(minute * MINUTE),
+      });
+      return id;
+    }
+
+    const revisions = async (userId: string) =>
+      (await marksOf(userId)).filter(
+        (mark) => mark.reason === "record-revision",
+      );
+
+    it("gives the first record its Debrief marks and nothing more", async () => {
+      const me = await users.create();
+      await record(me, 20);
+      expect(await marksOf(me)).toEqual([
+        { reason: "debrief", points: 5, key: "stack-decisions/tool-library" },
+      ]);
+    });
+
+    it("gives 3 for a revision that scores higher than every record before it", async () => {
+      const me = await users.create();
+      await record(me, 14);
+      await record(me, 18);
+      expect(await revisions(me)).toEqual([
+        {
+          reason: "record-revision",
+          points: 3,
+          key: "stack-decisions/tool-library/1",
+        },
+      ]);
+      expect(await total(me)).toBe(8);
+    });
+
+    it("gives nothing for a revision that only matches or falls below the best", async () => {
+      const me = await users.create();
+      await record(me, 18);
+      await record(me, 18);
+      await record(me, 12);
+      // Above the record before it, and still under the best
+      await record(me, 16);
+      expect(await revisions(me)).toEqual([]);
+      expect(await total(me)).toBe(5);
+    });
+
+    it("stops after two revisions for the scenario", async () => {
+      const me = await users.create();
+      for (const score of [10, 12, 14, 16, 18]) await record(me, score);
+      expect((await revisions(me)).map((mark) => mark.key)).toEqual([
+        "stack-decisions/tool-library/1",
+        "stack-decisions/tool-library/2",
+      ]);
+      expect(await total(me)).toBe(11);
+    });
+
+    it("keeps each scenario and each learner apart", async () => {
+      const [me, other] = [await users.create(), await users.create()];
+      await record(other, 10);
+      await record(me, 10, { exerciseId: "seed-swap" });
+      // A first record here, however high the others scored elsewhere
+      await record(me, 22);
+      expect(await revisions(me)).toEqual([]);
+      await record(me, 23);
+      expect((await revisions(me)).map((mark) => mark.key)).toEqual([
+        "stack-decisions/tool-library/1",
+      ]);
+      expect(await revisions(other)).toEqual([]);
+    });
+
+    it("leaves other written exercises with their Debrief marks only", async () => {
+      const me = await users.create();
+      await record(me, 10, { record: false });
+      await record(me, 20, { record: false });
+      expect((await marksOf(me)).map((mark) => mark.reason)).toEqual([
+        "debrief",
+      ]);
+    });
+
+    it("goes when its session is deleted, and the Debrief marks stay", async () => {
+      const me = await users.create();
+      await record(me, 10);
+      const revised = await record(me, 20);
+      expect(await total(me)).toBe(8);
+      await db.delete(practiceSessions).where(eq(practiceSessions.id, revised));
+      expect(await marksOf(me)).toEqual([
+        { reason: "debrief", points: 5, key: "stack-decisions/tool-library" },
       ]);
     });
   });

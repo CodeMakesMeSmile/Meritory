@@ -774,7 +774,12 @@ export async function registerPracticeRoutes(
       const finished = await deps.store.finish(
         user.id,
         session.id,
-        { ...body, ...result, runs: session.runs.length },
+        {
+          ...body,
+          ...result,
+          runs: session.runs.length,
+          record: Boolean(exercise?.brief),
+        },
         deps.now(),
         next,
         turn,
