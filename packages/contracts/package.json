@@ -14,7 +14,7 @@
   },
   "dependencies": {
     "@meritory/content": "workspace:*",
-    "typebox": "^1.4.7"
+    "typebox": "^1.4.10"
   },
   "devDependencies": {
     "@meritory/security-testing": "workspace:*"
