@@ -59,6 +59,20 @@ describe("sealMail", () => {
     const opened = openMail(key, sealMail(key, mail));
     expect(opened).toEqual(mail);
     expect("html" in opened).toBe(false);
+    expect("unsubscribeUrl" in opened).toBe(false);
+  });
+
+  it("keeps the unsubscribe link, sealed with the rest", () => {
+    const practice = {
+      ...mail,
+      unsubscribeUrl:
+        "https://meritory.test/api/v1/practice-emails/unsubscribe/signed-token",
+    };
+    const sealed = sealMail(key, practice);
+    expect(openMail(key, sealed)).toEqual(practice);
+    expect(Buffer.from(sealed, "base64").toString("latin1")).not.toContain(
+      "signed-token",
+    );
   });
 });
 
@@ -81,7 +95,11 @@ describe("openMail", () => {
   });
 
   it("refuses a sealed value that isn't a mail", () => {
-    for (const bad of [{ to: 1 }, { ...mail, html: 42 }]) {
+    for (const bad of [
+      { to: 1 },
+      { ...mail, html: 42 },
+      { ...mail, unsubscribeUrl: 42 },
+    ]) {
       const sealed = sealMail(key, bad as never);
       expect(() => openMail(key, sealed)).toThrow(UnreadableMailError);
     }

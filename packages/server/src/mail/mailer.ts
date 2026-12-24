@@ -8,6 +8,8 @@ export interface Mail {
   text: string;
   /** The designed version. Mail queued before it existed has none. */
   html?: string;
+  /** Turns this one email off with a single POST. Only mail a learner opted into has one. */
+  unsubscribeUrl?: string;
 }
 
 export type MailKind =
@@ -85,6 +87,21 @@ export function smtpOptions(config: SmtpConfig): SMTPTransport.Options {
   };
 }
 
+/**
+ * The one-click unsubscribe headers of RFC 8058. There's no mailto form, since no mailbox would read it.
+ * The address is parsed first, so nothing in it can close the brackets or start another header.
+ */
+export function unsubscribeHeaders(url: string): Record<string, string> {
+  const { href, protocol } = new URL(url);
+  if (protocol !== "https:" && protocol !== "http:") {
+    throw new Error("An unsubscribe link must be http or https.");
+  }
+  return {
+    "List-Unsubscribe": `<${href}>`,
+    "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+  };
+}
+
 /** Mailpit locally, SES SMTP in AWS */
 export function createSmtpMailer(
   config: SmtpConfig,
@@ -92,10 +109,13 @@ export function createSmtpMailer(
 ): Mailer {
   const transport = nodemailer.createTransport(smtpOptions(config));
   return {
-    async send(mail) {
+    async send({ unsubscribeUrl, ...mail }) {
       await transport.sendMail({
         from: config.from,
         ...mail,
+        headers: unsubscribeUrl
+          ? unsubscribeHeaders(unsubscribeUrl)
+          : undefined,
         attachments: mail.html ? EMAIL_LOGOS : undefined,
         // Closes the connection and fails with EABORT, so the queue tries again later
         signal: AbortSignal.timeout(deadlineMs),

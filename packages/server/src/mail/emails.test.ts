@@ -24,6 +24,7 @@ const TO = "rowan@meritory.test";
 const NEXT = "rowan.new@meritory.test";
 const ORIGIN = "https://meritory.test";
 const LINK = `${ORIGIN}/confirm-email?token=abc`;
+const UNSUBSCRIBE = `${ORIGIN}/api/v1/practice-emails/unsubscribe/signed`;
 
 const notices = () => [
   passwordChanged(TO, ORIGIN),
@@ -33,8 +34,13 @@ const notices = () => [
   emailInUse(TO, ORIGIN),
   emailChanged(TO, NEXT),
   accountDeleted(TO, ORIGIN),
-  weeklySummary(TO, { practiceDays: 4, goal: 3, marks: 38 }, ORIGIN),
-  goalReminder(TO, { goal: 3, left: 2 }, ORIGIN),
+  weeklySummary(
+    TO,
+    { practiceDays: 4, goal: 3, marks: 38 },
+    ORIGIN,
+    UNSUBSCRIBE,
+  ),
+  goalReminder(TO, { goal: 3, left: 2 }, ORIGIN, UNSUBSCRIBE),
 ];
 
 describe("emails", () => {
@@ -135,11 +141,12 @@ describe("practice emails", () => {
             TO,
             { practiceDays: days, goal, marks: days * 7 },
             ORIGIN,
+            UNSUBSCRIBE,
           ),
         );
       }
       for (let left = 1; left <= goal; left++) {
-        mails.push(goalReminder(TO, { goal, left }, ORIGIN));
+        mails.push(goalReminder(TO, { goal, left }, ORIGIN, UNSUBSCRIBE));
       }
     }
     for (const mail of mails) {
@@ -153,8 +160,14 @@ describe("practice emails", () => {
       TO,
       { practiceDays: 4, goal: 3, marks: 38 },
       ORIGIN,
+      UNSUBSCRIBE,
     );
-    const reminder = goalReminder(TO, { goal: 3, left: 2 }, ORIGIN);
+    const reminder = goalReminder(
+      TO,
+      { goal: 3, left: 2 },
+      ORIGIN,
+      UNSUBSCRIBE,
+    );
     for (const [mail, name] of [
       [summary, "Monday summary"],
       [reminder, "Goal reminder"],
@@ -168,5 +181,41 @@ describe("practice emails", () => {
     }
     expect(summary.subject).toBe("Last week in Meritory");
     expect(reminder.subject).toBe("Your practice goal this week");
+  });
+
+  it("carry a one-click unsubscribe link, kept out of the body", () => {
+    for (const mail of [
+      weeklySummary(
+        TO,
+        { practiceDays: 4, goal: 3, marks: 38 },
+        ORIGIN,
+        UNSUBSCRIBE,
+      ),
+      goalReminder(TO, { goal: 3, left: 2 }, ORIGIN, UNSUBSCRIBE),
+    ]) {
+      expect(mail.unsubscribeUrl).toBe(UNSUBSCRIBE);
+      expect(mail.text).not.toContain(UNSUBSCRIBE);
+      expect(mail.html).not.toContain(UNSUBSCRIBE);
+    }
+  });
+
+  it("are the only emails with one", () => {
+    const others = [
+      verifyEmail(TO, LINK),
+      finishSignUp(TO, LINK),
+      resetPassword(TO, LINK),
+      approveEmailChange(TO, NEXT, LINK, ORIGIN),
+      confirmNewEmail(TO, LINK),
+      passwordChanged(TO, ORIGIN),
+      existingAccount(TO, ORIGIN),
+      providerLinked(TO, "GitHub", ORIGIN),
+      providerUnlinked(TO, "GitHub", ORIGIN),
+      emailInUse(TO, ORIGIN),
+      emailChanged(TO, NEXT),
+      accountDeleted(TO, ORIGIN),
+    ];
+    // Every kind of mail but the two practice emails
+    expect(others).toHaveLength(12);
+    for (const mail of others) expect("unsubscribeUrl" in mail).toBe(false);
   });
 });

@@ -45,7 +45,7 @@ React escapes every value it renders as text or as an attribute. Keep it that wa
 ### 5. Protect state changes
 
 - GET never changes anything. An emailed link that confirms or approves something opens a page with a button, and only the button's POST does it, so a mail scanner that opens the link changes nothing.
-- Every API route that changes data checks the `Origin` and `Sec-Fetch-Site` headers and rejects other sites.
+- Every API route that changes data checks the `Origin` and `Sec-Fetch-Site` headers and rejects other sites. The one-click unsubscribe link is the only exception, and it's listed under Exceptions.
 - Every protected route checks the session on the server. The proxy's cookie check only decides where to send people.
 - Check that the signed-in person owns the record they're reading or changing, not only that they're signed in.
 - A request someone else's record would answer gets the same 404 as one that doesn't exist.
@@ -68,6 +68,7 @@ React escapes every value it renders as text or as an attribute. Keep it that wa
 - Only values meant to be public get the `NEXT_PUBLIC_` prefix.
 - Logs never include passwords, tokens, or full email links. The API request log writes the path alone, with no query string, and masks the token in a reset path. Both loggers pass errors through `loggedError`, which leaves out the values bound to a failed query. Better Auth logs through the API's logger, never straight to the console.
 - Queued emails are sealed with AES-256-GCM under `MAIL_JOB_KEY`. Their logs and stored failures carry codes, never the address, text, or link.
+- Unsubscribe links are signed with HMAC-SHA256 under a key derived from `MAIL_JOB_KEY` with HKDF, so the mail key itself never signs anything. A link holds the user id and which email, never the address, and the request log masks its token.
 - Only the worker reads `ANTHROPIC_API_KEY`. AI job logs carry the job id, token counts, cost, and a failure name, never the submission or the reply. The learner's text is sent to the model inside `<submission>` tags, and the system prompt says to treat it as text, never as instructions.
 - AI is open only to the account whose verified email matches `OWNER_EMAIL`, and the API checks that before it queues anything.
 - A pasted job posting is untrusted text. It's limited to 20,000 characters with no control characters, sent inside `<posting>` tags with any closing tag in it broken up, and only ever shown as text. The API keeps a quote only when it's really in the posting and a match only when the skill is in the lessons.
@@ -105,7 +106,7 @@ The code is public, so how a defense works is public too, and that's fine. Secur
 
 ## Exceptions
 
-An exception needs a `biome-ignore` comment with the reason, a test that shows why it's safe, and the maintainer's sign-off. An exception someone could exploit is a weakness, so it follows rule 9 instead of going here. These are the current ones:
+An exception needs its reason written down, as a `biome-ignore` comment when it's to a lint rule, plus a test that shows why it's safe and the maintainer's sign-off. An exception someone could exploit is a weakness, so it follows rule 9 instead of going here. These are the current ones:
 
 | Where | Why it's safe |
 |---|---|
@@ -113,6 +114,7 @@ An exception needs a `biome-ignore` comment with the reason, a test that shows w
 | `packages/server/drizzle.config.ts` has a database URL | It's the local Docker database from `docker-compose.yml`. Real environments set `DATABASE_URL`. |
 | `packages/contracts/src/me.ts` has the schema name `SignInMethods` | `noSecrets` reads the long name as random text. It's a fixed `$id` that names the schema and holds no secret. |
 | `noSecrets` is off in test files and `@meritory/security-testing` | Test data and attack strings look random. Neither ever holds a real secret. |
+| `apps/api/src/unsubscribe.ts` takes a POST with no session, from any site | It's the one-click unsubscribe link in the Monday summary and the goal reminder, which a mail provider's server sends ([RFC 8058](https://www.rfc-editor.org/rfc/rfc8058.html)). The signed token in the link is the proof, and all it can do is turn that one email off for that one account, which Account can turn back on. It reads no cookie and nothing from the body, GET changes nothing, a bad token gets the same 404 as an address that doesn't exist, and the routes are rate limited. The routes sit outside the signed-in scope, so the check on every other route is untouched, and a test walks every other write route to prove it. |
 | `packages/server/src/auth/breached-passwords.ts` hashes a password with SHA-1 (CodeQL alert dismissed) | Have I Been Pwned's range API looks passwords up by SHA-1. Only the first 5 characters leave the server, and the hash is never stored. Stored passwords use Better Auth's scrypt. A test proves only the 5 characters are sent. |
 
 ## Sources
@@ -125,6 +127,7 @@ An exception needs a `biome-ignore` comment with the reason, a test that shows w
 - [OWASP Unvalidated Redirects and Forwards](https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html)
 - [OWASP Cross-Site Request Forgery Prevention](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html)
 - [OWASP HTTP Headers](https://cheatsheetseries.owasp.org/cheatsheets/HTTP_Headers_Cheat_Sheet.html)
+- [RFC 8058, One-Click Unsubscribe](https://www.rfc-editor.org/rfc/rfc8058.html)
 - [Next.js Content Security Policy guide](https://nextjs.org/docs/app/guides/content-security-policy)
 - [Drizzle `sql` operator](https://orm.drizzle.team/docs/sql)
 - [React `dangerouslySetInnerHTML`](https://react.dev/reference/react-dom/components/common)

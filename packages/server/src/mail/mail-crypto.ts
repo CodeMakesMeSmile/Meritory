@@ -34,9 +34,12 @@ export function sealMail(key: Buffer, mail: Mail): string {
     authTagLength: TAG_BYTES,
   });
   cipher.setAAD(CONTEXT);
-  const { to, subject, text, html } = mail;
+  const { to, subject, text, html, unsubscribeUrl } = mail;
   const body = Buffer.concat([
-    cipher.update(JSON.stringify({ to, subject, text, html }), "utf8"),
+    cipher.update(
+      JSON.stringify({ to, subject, text, html, unsubscribeUrl }),
+      "utf8",
+    ),
     cipher.final(),
   ]);
   return Buffer.concat([iv, cipher.getAuthTag(), body]).toString("base64");
@@ -69,11 +72,16 @@ export function openMail(key: Buffer, sealed: unknown): Mail {
     typeof mail?.to !== "string" ||
     typeof mail.subject !== "string" ||
     typeof mail.text !== "string" ||
-    (mail.html !== undefined && typeof mail.html !== "string")
+    (mail.html !== undefined && typeof mail.html !== "string") ||
+    (mail.unsubscribeUrl !== undefined &&
+      typeof mail.unsubscribeUrl !== "string")
   ) {
     throw new UnreadableMailError();
   }
   const opened: Mail = { to: mail.to, subject: mail.subject, text: mail.text };
   if (mail.html !== undefined) opened.html = mail.html;
+  if (mail.unsubscribeUrl !== undefined) {
+    opened.unsubscribeUrl = mail.unsubscribeUrl;
+  }
   return opened;
 }

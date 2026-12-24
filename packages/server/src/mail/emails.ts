@@ -237,8 +237,9 @@ export function weeklySummary(
   to: string,
   week: WeekSummary,
   origin: string,
+  unsubscribeUrl: string,
 ): Mail {
-  return renderEmail({
+  const mail = renderEmail({
     to,
     subject: "Last week in Meritory",
     heading: "Last week in Meritory",
@@ -251,6 +252,7 @@ export function weeklySummary(
       { link: "Open Account", url: `${origin}/account` },
     ],
   });
+  return { ...mail, unsubscribeUrl };
 }
 
 export interface GoalLeft {
@@ -263,8 +265,13 @@ export function reminderLine({ goal, left }: GoalLeft) {
   return `${plural(left, "more day", "more days")} this week to reach your goal of ${goal}.`;
 }
 
-export function goalReminder(to: string, week: GoalLeft, origin: string): Mail {
-  return renderEmail({
+export function goalReminder(
+  to: string,
+  week: GoalLeft,
+  origin: string,
+  unsubscribeUrl: string,
+): Mail {
+  const mail = renderEmail({
     to,
     subject: "Your practice goal this week",
     heading: "Your practice goal this week",
@@ -277,4 +284,5 @@ export function goalReminder(to: string, week: GoalLeft, origin: string): Mail {
       { link: "Open Account", url: `${origin}/account` },
     ],
   });
+  return { ...mail, unsubscribeUrl };
 }

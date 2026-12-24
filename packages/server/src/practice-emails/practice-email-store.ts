@@ -100,6 +100,16 @@ export function createPracticeEmailStore(db: Database["db"]) {
         return true;
       });
     },
+
+    /** Turns one email off and leaves the other. An account that's gone has no row to change. */
+    async turnOff(userId: string, kind: PracticeEmailKind): Promise<void> {
+      await db
+        .update(practiceEmails)
+        .set(
+          kind === "summary" ? { weeklySummary: false } : { reminderDay: null },
+        )
+        .where(eq(practiceEmails.userId, userId));
+    },
   };
 }
 

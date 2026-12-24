@@ -22,6 +22,14 @@ describe("logged addresses", () => {
       "/v1/auth/callback/google",
     ],
     ["/v1/auth/reset-password", "/v1/auth/reset-password"],
+    [
+      "/v1/practice-emails/unsubscribe/v1.summary.SECRET.SECRET",
+      "/v1/practice-emails/unsubscribe/[token]",
+    ],
+    [
+      "/v1/practice-emails/unsubscribe/SECRET/SECRET?SECRET",
+      "/v1/practice-emails/unsubscribe/[token]",
+    ],
     ["/v1/health/live", "/v1/health/live"],
   ])("writes %s as %s", (url, logged) => {
     expect(loggedUrl(url)).toBe(logged);
@@ -46,6 +54,7 @@ describe("the request log", () => {
       "/v1/auth/verify-email?token=SECRET-CONFIRM",
       "/v1/auth/reset-password/SECRET-RESET?callbackURL=%2Freset",
       "/v1/auth/callback/google?code=SECRET-CODE&state=SECRET-STATE",
+      "/v1/practice-emails/unsubscribe/v1.summary.SECRET-ID.SECRET-MAC",
     ]) {
       await app.inject(url);
     }
@@ -54,6 +63,7 @@ describe("the request log", () => {
     expect(log).toContain("/v1/auth/verify-email");
     expect(log).toContain("/v1/auth/reset-password/[token]");
     expect(log).toContain("/v1/auth/callback/google");
+    expect(log).toContain("/v1/practice-emails/unsubscribe/[token]");
     expect(log).not.toContain("SECRET");
   });
 

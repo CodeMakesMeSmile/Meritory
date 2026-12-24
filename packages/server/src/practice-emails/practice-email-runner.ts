@@ -3,6 +3,7 @@ import { goalReminder, weeklySummary } from "../mail/emails.ts";
 import type { Mailer } from "../mail/mailer.ts";
 import type { RecordStore } from "../record/record-store.ts";
 import type { PracticeEmailStore } from "./practice-email-store.ts";
+import type { UnsubscribeLinks } from "./unsubscribe-link.ts";
 
 /** How often the worker looks for emails that have come due */
 export const PRACTICE_EMAIL_INTERVAL_MS = 15 * 60 * 1000;
@@ -21,6 +22,8 @@ export interface PracticeEmailDeps {
   mailer: Mailer;
   /** The website, for links back to it */
   origin: string;
+  /** Makes each email's one-click unsubscribe link */
+  unsubscribe: Pick<UnsubscribeLinks, "url">;
   now: () => Date;
   log: PracticeEmailLog;
 }
@@ -47,7 +50,12 @@ export async function sendPracticeEmails(deps: PracticeEmailDeps) {
           summary.start,
           summary.end,
         );
-        const mail = weeklySummary(email, { ...summary, marks }, deps.origin);
+        const mail = weeklySummary(
+          email,
+          { ...summary, marks },
+          deps.origin,
+          deps.unsubscribe.url({ userId, kind: "summary" }),
+        );
         const sent = await deps.store.sendOnce(
           userId,
           "summary",
@@ -58,7 +66,12 @@ export async function sendPracticeEmails(deps: PracticeEmailDeps) {
       }
       const reminder = reminderDue(input);
       if (reminder) {
-        const mail = goalReminder(email, reminder, deps.origin);
+        const mail = goalReminder(
+          email,
+          reminder,
+          deps.origin,
+          deps.unsubscribe.url({ userId, kind: "reminder" }),
+        );
         const sent = await deps.store.sendOnce(
           userId,
           "reminder",
@@ -116,4 +129,9 @@ export function readWebOrigin(env: Record<string, string | undefined>) {
     throw new Error("WEB_ORIGIN must be a public https origin in production.");
   }
   return url.origin;
+}
+
+/** Where browsers, the phone, and mail clients reach the API, which sits under the website */
+export function publicApiUrl(webOrigin: string) {
+  return `${webOrigin}/api`;
 }

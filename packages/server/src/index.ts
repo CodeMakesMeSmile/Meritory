@@ -154,6 +154,7 @@ export {
   PRACTICE_EMAIL_INTERVAL_MS,
   type PracticeEmailDeps,
   type PracticeEmailLog,
+  publicApiUrl,
   readWebOrigin,
   sendPracticeEmails,
   startPracticeEmails,
@@ -164,6 +165,12 @@ export {
   type PracticeEmailStore,
   type Recipient,
 } from "./practice-emails/practice-email-store.ts";
+export {
+  createUnsubscribeLinks,
+  UNSUBSCRIBE_PATH,
+  type UnsubscribeLinks,
+  type UnsubscribeTarget,
+} from "./practice-emails/unsubscribe-link.ts";
 export { createRankStore, type RankStore } from "./ranks/rank-store.ts";
 export type { CardChecks } from "./recall/card-mistakes.ts";
 export {

@@ -19,6 +19,7 @@ import {
   createJobStore,
   createMarkStore,
   createMistakeStore,
+  createPracticeEmailStore,
   createPracticeStore,
   createQueuedMailer,
   createRankStore,
@@ -28,6 +29,7 @@ import {
   createSignInMethods,
   createSkillRequestStore,
   createStampStore,
+  createUnsubscribeLinks,
   isOwner,
   readAiSettings,
 } from "@meritory/server";
@@ -84,10 +86,19 @@ const auth = createAuth({
     : undefined,
 });
 const recall = createRecallStore(database.db);
+// Made from the same key as the worker's, which signs the links it puts in mail
+const unsubscribeLinks = createUnsubscribeLinks(
+  config.mailJobKey,
+  config.publicApiUrl,
+);
 const aiSettings = readAiSettings(process.env);
 const app = await buildApp(
   {
     pingDatabase: database.ping,
+    unsubscribe: {
+      readUnsubscribe: unsubscribeLinks.read,
+      turnOffEmail: createPracticeEmailStore(database.db).turnOff,
+    },
     handleAuth: auth.handler,
     publicApiUrl: config.publicApiUrl,
     webOrigin: config.webOrigin,

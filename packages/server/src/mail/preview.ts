@@ -1,3 +1,5 @@
+import { publicApiUrl } from "../practice-emails/practice-email-runner.ts";
+import { UNSUBSCRIBE_PATH } from "../practice-emails/unsubscribe-link.ts";
 import {
   accountDeleted,
   approveEmailChange,
@@ -22,6 +24,7 @@ const to = process.argv[2] ?? "preview@meritory.localhost";
 const origin = process.env.WEB_ORIGIN ?? "http://localhost:3000";
 const link = `${origin}/preview-link?token=not-a-real-token`;
 const next = "new-address@meritory.localhost";
+const unsubscribe = `${publicApiUrl(origin)}${UNSUBSCRIBE_PATH}/not-a-real-token`;
 
 const mails: [MailKind, Mail][] = [
   ["verify-email", verifyEmail(to, link)],
@@ -38,9 +41,17 @@ const mails: [MailKind, Mail][] = [
   ["account-deleted", accountDeleted(to, origin)],
   [
     "weekly-summary",
-    weeklySummary(to, { practiceDays: 4, goal: 3, marks: 38 }, origin),
+    weeklySummary(
+      to,
+      { practiceDays: 4, goal: 3, marks: 38 },
+      origin,
+      unsubscribe,
+    ),
   ],
-  ["goal-reminder", goalReminder(to, { goal: 3, left: 2 }, origin)],
+  [
+    "goal-reminder",
+    goalReminder(to, { goal: 3, left: 2 }, origin, unsubscribe),
+  ],
 ];
 
 const mailer = createSmtpMailer(readSmtpConfig(process.env));

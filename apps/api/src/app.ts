@@ -15,6 +15,10 @@ import {
   registerAuthRoutes,
 } from "./auth-routes.ts";
 import { registerSignedInRoutes, type SessionDependencies } from "./session.ts";
+import {
+  registerUnsubscribeRoutes,
+  type UnsubscribeDependencies,
+} from "./unsubscribe.ts";
 
 /** Our own codes, so clients never see framework internals */
 const CODES_BY_STATUS: Record<number, string> = {
@@ -39,6 +43,8 @@ export interface AppDependencies
     SessionDependencies {
   /** Resolves true when the database answers */
   pingDatabase(): Promise<boolean>;
+  /** The one-click unsubscribe links in practice emails, unset where tests don't need them */
+  unsubscribe?: Omit<UnsubscribeDependencies, "webOrigin">;
 }
 
 export async function buildApp(
@@ -122,6 +128,14 @@ export async function buildApp(
     },
     { prefix: API_PREFIX },
   );
+
+  const { unsubscribe, webOrigin } = deps;
+  if (unsubscribe) {
+    // Its own scope, so its rate limit and body handling stay on these routes
+    await app.register((scope) =>
+      registerUnsubscribeRoutes(scope, { ...unsubscribe, webOrigin }),
+    );
+  }
 
   return app;
 }

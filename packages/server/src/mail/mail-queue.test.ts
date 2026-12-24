@@ -102,6 +102,23 @@ describe("the mail handler", () => {
       attempt: MAIL_RETRY.retryLimit + 1,
     });
   });
+
+  it("hands a practice email's unsubscribe link on to the mailer", async () => {
+    const unsubscribeUrl =
+      "https://meritory.test/api/v1/practice-emails/unsubscribe/signed";
+    const mail = { ...newMail(), unsubscribeUrl };
+    const send = vi.fn(async (_mail: Mail) => {});
+    const handle = createMailHandler({
+      boss,
+      key,
+      log: fakeLog(),
+      mailer: { send },
+    });
+    await handle([
+      { ...job(0), data: { ...tag, sealed: sealMail(key, mail) } },
+    ]);
+    expect(send.mock.calls[0]?.[0]).toEqual(mail);
+  });
 });
 
 describe.skipIf(!url)("the mail queue against Postgres", () => {

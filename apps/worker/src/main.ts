@@ -7,8 +7,10 @@ import {
   createQueuedMailer,
   createRecordStore,
   createSmtpMailer,
+  createUnsubscribeLinks,
   loggedError,
   PURGE_INTERVAL_MS,
+  publicApiUrl,
   purgeExpired,
   readAiSettings,
   readMailKey,
@@ -89,6 +91,7 @@ stopPracticeEmails = startPracticeEmails({
   record: createRecordStore(database.db),
   mailer: createQueuedMailer(boss, key),
   origin: webOrigin,
+  unsubscribe: createUnsubscribeLinks(key, publicApiUrl(webOrigin)),
   now: () => new Date(),
   log,
 });

@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { createDatabase } from "../db/client.ts";
@@ -8,15 +8,18 @@ import { createRecordStore } from "../record/record-store.ts";
 import { testUsers } from "../testing.ts";
 import {
   type PracticeEmailDeps,
+  publicApiUrl,
   readWebOrigin,
   sendPracticeEmails,
   startPracticeEmails,
 } from "./practice-email-runner.ts";
 import { createPracticeEmailStore } from "./practice-email-store.ts";
+import { createUnsubscribeLinks } from "./unsubscribe-link.ts";
 
 const url = process.env.TEST_DATABASE_URL;
 
 const ORIGIN = "https://meritory.test";
+const links = createUnsubscribeLinks(randomBytes(32), publicApiUrl(ORIGIN));
 const at = (iso: string) => new Date(iso);
 // Toronto is 5 hours behind UTC in December, so its 4 a.m. day start is 09:00 UTC
 const MONDAY = at("2026-12-21T15:00:00Z");
@@ -105,9 +108,12 @@ describe.skipIf(!url)("practice emails against Postgres", () => {
     record,
     mailer,
     origin: ORIGIN,
+    unsubscribe: links,
     now: () => now,
     log,
   });
+
+  const tokenIn = (link?: string) => link?.split("/").pop() ?? "";
 
   const sentFor = async (userId: string) => {
     const [row] = await db
@@ -162,6 +168,10 @@ describe.skipIf(!url)("practice emails against Postgres", () => {
     expect(mail?.text).toContain("Last week: 4 of 3 days, 80 marks.");
     expect(mail?.text).toContain(`Open Account: ${ORIGIN}/account`);
     expect(mail?.html).toContain("Last week: 4 of 3 days, 80 marks.");
+    expect(links.read(tokenIn(mail?.unsubscribeUrl))).toEqual({
+      userId: me,
+      kind: "summary",
+    });
     expect(await sentFor(me)).toEqual({
       summary: "2026-12-14",
       reminder: null,
@@ -229,6 +239,10 @@ describe.skipIf(!url)("practice emails against Postgres", () => {
     expect(mail?.text).toContain(
       "2 more days this week to reach your goal of 3.",
     );
+    expect(links.read(tokenIn(mail?.unsubscribeUrl))).toEqual({
+      userId: me,
+      kind: "reminder",
+    });
     expect(await sentFor(me)).toEqual({
       summary: null,
       reminder: "2026-12-21",
@@ -266,6 +280,52 @@ describe.skipIf(!url)("practice emails against Postgres", () => {
     const send = vi.fn(async () => {});
     expect(await store.sendOnce(me, "summary", "2026-12-14", send)).toBe(false);
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it("turns off only the email named, for only that learner", async () => {
+    const [me, other] = [await learner([]), await learner([])];
+    for (const id of [me, other]) {
+      await record.setEmails(id, {
+        weeklySummary: true,
+        reminderDay: "friday",
+      });
+    }
+    await store.turnOff(me, "summary");
+    expect(await record.emails(me)).toEqual({
+      weeklySummary: false,
+      reminderDay: "friday",
+    });
+    await store.turnOff(me, "reminder");
+    // A second time changes nothing
+    await store.turnOff(me, "reminder");
+    expect(await record.emails(me)).toEqual({
+      weeklySummary: false,
+      reminderDay: null,
+    });
+    expect(await record.emails(other)).toEqual({
+      weeklySummary: true,
+      reminderDay: "friday",
+    });
+  });
+
+  it("turns nothing off, and adds no row, for an account that's gone or never chose", async () => {
+    const never = await learner([]);
+    const gone = await learner([]);
+    await db.delete(users).where(eq(users.id, gone));
+    for (const id of [never, gone, randomUUID()]) {
+      await store.turnOff(id, "summary");
+      await store.turnOff(id, "reminder");
+      expect(await sentFor(id)).toBeUndefined();
+    }
+  });
+
+  it("stops sending once an email is turned off", async () => {
+    const me = await learner(LAST_WEEK);
+    await record.setEmails(me, { weeklySummary: true });
+    await store.turnOff(me, "summary");
+    const box = outbox();
+    await sendPracticeEmails(deps(MONDAY, box.mailer));
+    expect(box.to(me)).toEqual([]);
   });
 
   it("starts at once, runs on an interval, and waits for a run when stopped", async () => {

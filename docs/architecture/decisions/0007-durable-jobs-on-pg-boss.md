@@ -28,7 +28,7 @@ pg-boss brings a second Postgres driver, `pg`, beside `postgres`. The API holds 
 
 LISTEN/NOTIFY needs a session connection. It won't work through PgBouncer in transaction mode, so the worker falls back to polling every 5 seconds if a pooler is added.
 
-Changing `MAIL_JOB_KEY` makes queued and dead-lettered emails unreadable. Rotate it only once the `mail` queue is empty.
+Changing `MAIL_JOB_KEY` makes queued and dead-lettered emails unreadable. Rotate it only once the `mail` queue is empty. The unsubscribe links in practice emails are signed with a key derived from it, so the links in mail already sent stop working too. Account still turns those emails off.
 
 A job is sent at least once. If the worker stops between sending and deleting, the email can go out twice. That's harmless for these emails.
 

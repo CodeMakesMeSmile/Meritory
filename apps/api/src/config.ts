@@ -1,5 +1,9 @@
 import { fileURLToPath } from "node:url";
-import { type ProviderConfig, readMailKey } from "@meritory/server";
+import {
+  type ProviderConfig,
+  publicApiUrl,
+  readMailKey,
+} from "@meritory/server";
 
 export interface ApiConfig {
   port: number;
@@ -113,7 +117,7 @@ export function readConfig(env: Record<string, string | undefined>): ApiConfig {
     databaseUrl,
     logLevel: env.LOG_LEVEL ?? "info",
     webOrigin,
-    publicApiUrl: `${webOrigin}/api`,
+    publicApiUrl: publicApiUrl(webOrigin),
     authSecret,
     appScheme: "app.meritory.mobile://",
     expoGoScheme: env.NODE_ENV === "production" ? undefined : "exp://",
