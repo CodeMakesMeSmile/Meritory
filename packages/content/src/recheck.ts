@@ -93,3 +93,34 @@ export function recheckReport<T extends { checkedOn: string }>(
 export function todayUtc(now: Date = new Date()): string {
   return now.toISOString().slice(0, 10);
 }
+
+/** Where the facts a brief leans on stand on a UTC day */
+export type BriefStanding<T> = {
+  /** The brief's facts, in the order it lists them */
+  facts: T[];
+  /** The day its oldest fact was checked, or null when it has none */
+  checkedOn: string | null;
+  /** Off from the day any of its facts is due, until that fact is checked again */
+  paused: boolean;
+};
+
+/**
+ * Looks up a brief's facts among its track's. A fact that's past its recheck
+ * date, or that the track no longer has, pauses the brief.
+ */
+export function briefStanding<T extends { id: string; checkedOn: string }>(
+  brief: { facts: readonly string[] },
+  trackFacts: readonly T[],
+  today: string,
+): BriefStanding<T> {
+  const byId = new Map(trackFacts.map((fact) => [fact.id, fact]));
+  const facts = brief.facts.flatMap((id) => byId.get(id) ?? []);
+  const dates = facts.map((fact) => fact.checkedOn).sort();
+  return {
+    facts,
+    checkedOn: dates[0] ?? null,
+    paused:
+      facts.length < brief.facts.length ||
+      facts.some((fact) => !isCurrent(fact, today)),
+  };
+}
