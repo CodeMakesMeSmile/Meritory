@@ -11,6 +11,7 @@ import type { Card } from "./card.ts";
 import type { TrackFile } from "./chapter.ts";
 import type { LoadedChapter } from "./chapters.ts";
 import type { LoadedExercise } from "./exercises.ts";
+import type { CategorizedFact } from "./fact.ts";
 import type { LoadedRubric } from "./rubrics.ts";
 import { parseJson } from "./test-cases.ts";
 import { canonicalJson } from "./values.ts";
@@ -241,6 +242,7 @@ export function bundleTrack(
   chapters: LoadedChapter[],
   rubrics: LoadedRubric[],
   versions: Versions,
+  facts: readonly CategorizedFact[] = [],
 ): BundleTrack {
   const versioned = <T>(type: ItemType, id: string, content: T) => {
     const hash = itemHash(type, content);
@@ -269,5 +271,6 @@ export function bundleTrack(
       (rubric): BundleRubric =>
         versioned("rubric", rubric.id, rubricContent(rubric)),
     ),
+    ...(facts.length > 0 ? { facts: [...facts] } : {}),
   };
 }
