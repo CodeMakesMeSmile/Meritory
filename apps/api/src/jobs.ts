@@ -60,7 +60,7 @@ export interface JobDependencies {
   /** The skill map's levels, so the plan and the skill map agree */
   skillLevels: SkillLevels;
   /** Which chapters the learner has started, and their day */
-  recall: Pick<RecallStore, "cards" | "settings">;
+  recall: Pick<RecallStore, "cards" | "settings" | "start">;
   requests: SkillRequestStore;
   /** Unset leaves out the company look-up routes */
   company?: CompanyStore;
@@ -776,6 +776,8 @@ export async function registerJobRoutes(
       // A queued read still holds the posting
       await ai?.forget(gone.requestId);
       if (lookup) await ai?.forget(lookup.requestId);
+      // Company cards are kept by their recall key, so they're taken out here
+      await company?.removeJobCards(user.id, request.params.id);
       return reply.code(204).send();
     },
   );
@@ -784,6 +786,7 @@ export async function registerJobRoutes(
     await registerCompanyRoutes(scope, {
       jobs: store,
       company,
+      recall,
       ai,
       now,
       today,

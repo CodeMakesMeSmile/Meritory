@@ -297,6 +297,7 @@ describe("anthropic company lookup", () => {
     expect(result.facts).toEqual([
       {
         fact: "It was founded in 2014.",
+        question: null,
         quote: "Since 2014, our team has helped small shops.",
         url: "https://larkspur.example/about",
       },

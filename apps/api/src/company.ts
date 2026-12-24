@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { fromCompany, httpsHost, MAX_FACTS, SKIPPED_SITES } from "@meritory/ai";
 import {
   AddNoteBody,
+  COMPANY_TRACK,
+  CompanyCardsResponse,
   type CompanyFact,
   CompanyLookupBody,
   CompanyResponse,
@@ -10,6 +12,7 @@ import {
   JOB_ERRORS,
   JobParams,
   MAX_FACT,
+  SaveCardsBody,
   SaveFactsBody,
 } from "@meritory/contracts";
 import type {
@@ -18,6 +21,7 @@ import type {
   CompanyStore,
   FoundCompanyFact,
   JobStore,
+  RecallStore,
   StoredJob,
   StoredLookup,
 } from "@meritory/server";
@@ -27,6 +31,8 @@ import type { CurrentSession } from "./session.ts";
 export interface CompanyDependencies {
   jobs: JobStore;
   company: CompanyStore;
+  /** Where kept facts go once they're cards */
+  recall: Pick<RecallStore, "start">;
   ai?: Pick<AiService, "status" | "requestCompany" | "result" | "forget">;
   now: () => Date;
   today: (userId: string) => Promise<string>;
@@ -113,11 +119,17 @@ export function factsOf(
   if (!Array.isArray(list)) return null;
   const facts: FoundCompanyFact[] = [];
   for (const item of list) {
-    const { fact, quote, url } = (item ?? {}) as Record<string, unknown>;
+    const { fact, quote, url, question } = (item ?? {}) as Record<
+      string,
+      unknown
+    >;
     if (
       typeof fact !== "string" ||
       typeof quote !== "string" ||
-      typeof url !== "string"
+      typeof url !== "string" ||
+      (question !== null &&
+        question !== undefined &&
+        typeof question !== "string")
     ) {
       return null;
     }
@@ -133,6 +145,10 @@ export function factsOf(
     }
     facts.push({
       fact: text,
+      question:
+        typeof question === "string"
+          ? visible(question).slice(0, MAX_FACT) || null
+          : null,
       quote: said,
       url,
       fromCompany: fromCompany(url, website),
@@ -149,7 +165,7 @@ export async function registerCompanyRoutes(
   scope: FastifyInstance,
   deps: CompanyDependencies,
 ) {
-  const { jobs, company, ai, now, today, limits } = deps;
+  const { jobs, company, recall, ai, now, today, limits } = deps;
 
   /** Copies a finished look-up into the job's facts, or marks it failed */
   async function settle(user: User, job: StoredJob, lookup: StoredLookup) {
@@ -353,6 +369,105 @@ export async function registerCompanyRoutes(
         return refuse(reply, 404, {
           code: "not_found",
           message: "That fact doesn't exist.",
+        });
+      }
+      return reply.code(204).send();
+    },
+  );
+
+  async function cardsOf(job: StoredJob): Promise<CompanyCardsResponse> {
+    return {
+      company: job.company,
+      interviewOn: job.interviewOn,
+      cards: await company.cards(job.id),
+    };
+  }
+
+  scope.get<{ Params: JobParams }>(
+    "/jobs/:id/company/cards",
+    {
+      schema: {
+        summary:
+          "Kept facts as recall cards, each with its question and whether it's in recall",
+        tags: ["jobs"],
+        params: JobParams,
+        response: { 200: CompanyCardsResponse },
+      },
+      config: limits.reads,
+    },
+    async (request, reply) => {
+      const { user } = request.current as CurrentSession;
+      const job = await jobs.get(user.id, request.params.id);
+      if (!job) return refuse(reply, 404, NOT_FOUND);
+      return cardsOf(job);
+    },
+  );
+
+  scope.put<{ Params: JobParams; Body: SaveCardsBody }>(
+    "/jobs/:id/company/cards",
+    {
+      bodyLimit: 32 * 1024,
+      schema: {
+        summary:
+          "Add kept facts to recall as cards, or change cards already added. A card keeps its schedule when its words change.",
+        tags: ["jobs"],
+        params: JobParams,
+        body: SaveCardsBody,
+        response: { 200: CompanyCardsResponse },
+      },
+      config: limits.writes,
+    },
+    async (request, reply) => {
+      const { user } = request.current as CurrentSession;
+      const job = await jobs.get(user.id, request.params.id);
+      if (!job) return refuse(reply, 404, NOT_FOUND);
+      const changes = request.body.cards.map((card) => ({
+        id: card.id,
+        question: visible(card.question),
+        answer: visible(card.answer),
+      }));
+      if (changes.some((card) => card.question === "" || card.answer === "")) {
+        return refuse(reply, 422, {
+          code: "validation_failed",
+          message: "A card needs a question and an answer.",
+        });
+      }
+      const added = await company.saveCards(user.id, job.id, changes);
+      if (added === "not_found") return refuse(reply, 404, NOT_FOUND);
+      if (added === "not_kept") {
+        return refuse(reply, 422, {
+          code: JOB_ERRORS.notKept,
+          message: "Only a kept fact can be a card. Keep it first.",
+        });
+      }
+      // Cards already in recall are skipped, so they keep their schedule
+      await recall.start(
+        user.id,
+        { trackId: COMPANY_TRACK, chapterId: job.id, cards: added },
+        now(),
+      );
+      return cardsOf(job);
+    },
+  );
+
+  scope.delete<{ Params: FactParams }>(
+    "/jobs/:id/company/cards/:factId",
+    {
+      schema: {
+        summary: "Take a card out of recall. The fact stays kept.",
+        tags: ["jobs"],
+        params: FactParams,
+        response: { 204: { type: "null" } },
+      },
+      config: limits.writes,
+    },
+    async (request, reply) => {
+      const { user } = request.current as CurrentSession;
+      const { id, factId } = request.params;
+      if (!(await company.removeCard(user.id, id, factId))) {
+        return refuse(reply, 404, {
+          code: "not_found",
+          message: "That card isn't in recall.",
         });
       }
       return reply.code(204).send();

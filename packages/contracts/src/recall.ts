@@ -65,6 +65,20 @@ export const RecallDueResponse = Type.Object(
 );
 export type RecallDueResponse = Static<typeof RecallDueResponse>;
 
+/** The track company cards are stored under, with the job as the chapter and the fact as the card */
+export const COMPANY_TRACK = "job-company";
+
+/** A company card's words, which come from the learner's job rather than the lessons */
+export const CompanyCardText = Type.Object({
+  company: Type.String(),
+  question: Type.String(),
+  answer: Type.String(),
+  /** Null for the learner's own note */
+  url: Type.Union([Type.String(), Type.Null()]),
+  foundOn: Type.Union([Type.String(), Type.Null()]),
+});
+export type CompanyCardText = Static<typeof CompanyCardText>;
+
 export const RecallSessionCard = Type.Object({
   trackId: Type.String(),
   chapterId: Type.String(),
@@ -77,6 +91,8 @@ export const RecallSessionCard = Type.Object({
   dueAt: Time,
   /** When each rating would bring the card back, for the rating buttons */
   next: Type.Object({ again: Time, hard: Time, good: Time, easy: Time }),
+  /** Set only for a company card, when the session was asked for them */
+  company: Type.Optional(CompanyCardText),
 });
 export type RecallSessionCard = Static<typeof RecallSessionCard>;
 

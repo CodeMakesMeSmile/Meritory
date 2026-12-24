@@ -50,18 +50,21 @@ describe("facts from a reply", () => {
     expect(facts).toEqual([
       {
         fact: "Founded in 2014.",
+        question: null,
         quote: "Since 2014.",
         url: `${SITE}/about`,
         fromCompany: true,
       },
       {
         fact: "Third round is design.",
+        question: null,
         quote: "Third round.",
         url: "https://notes.example/x",
         fromCompany: false,
       },
       {
         fact: "Bell here.",
+        question: null,
         quote: "<b>bold</b>",
         url: `${SITE}/`,
         fromCompany: true,

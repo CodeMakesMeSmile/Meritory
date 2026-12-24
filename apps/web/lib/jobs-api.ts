@@ -1,8 +1,10 @@
 import type {
+  CompanyCardsResponse,
   CompanyResponse,
   ConfirmMatchBody,
   CreateJobBody,
   JobResponse,
+  SaveCardsBody,
   SaveFactsBody,
   SetRequestBody,
 } from "@meritory/contracts";
@@ -115,5 +117,16 @@ export const addNote = (id: string, fact: string) =>
 
 export const dropFact = (id: string, factId: string) =>
   send<null>(`${one(id)}/company/facts/${encodeURIComponent(factId)}`, {
+    method: "DELETE",
+  });
+
+export const saveCards = (id: string, cards: SaveCardsBody["cards"]) =>
+  send<CompanyCardsResponse>(`${one(id)}/company/cards`, {
+    method: "PUT",
+    body: { cards },
+  });
+
+export const removeCard = (id: string, factId: string) =>
+  send<null>(`${one(id)}/company/cards/${encodeURIComponent(factId)}`, {
     method: "DELETE",
   });

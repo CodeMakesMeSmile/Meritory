@@ -1,5 +1,6 @@
 import "server-only";
 import type {
+  CompanyCardsResponse,
   CompanyResponse,
   ContentResponse,
   InterviewDateResponse,
@@ -82,7 +83,11 @@ export function getDue(path: string): Promise<RecallDueResponse> {
 }
 
 export function getSession(path: string): Promise<RecallSessionResponse> {
-  return serverGet<RecallSessionResponse>("/v1/recall/session", path);
+  // Only the website can show company cards, so it alone asks for them
+  return serverGet<RecallSessionResponse>(
+    "/v1/recall/session?company=true",
+    path,
+  );
 }
 
 export function getInterviewDate(path: string): Promise<InterviewDateResponse> {
@@ -159,6 +164,23 @@ export async function getCompany(
   if (!res.ok)
     throw new Error(`GET /v1/jobs/:id/company failed with ${res.status}`);
   return (await res.json()) as CompanyResponse;
+}
+
+/** A job's kept facts as recall cards, or null for a job that isn't the learner's */
+export async function getCompanyCards(
+  id: string,
+  path: string,
+): Promise<CompanyCardsResponse | null> {
+  const cookie = (await headers()).get("cookie") ?? "";
+  const res = await fetch(
+    `${API_ORIGIN}/v1/jobs/${encodeURIComponent(id)}/company/cards`,
+    { headers: { cookie }, cache: "no-store" },
+  );
+  if (res.status === 401) redirect(`/sign-in?next=${encodeURIComponent(path)}`);
+  if (res.status === 404 || res.status === 400) return null;
+  if (!res.ok)
+    throw new Error(`GET /v1/jobs/:id/company/cards failed with ${res.status}`);
+  return (await res.json()) as CompanyCardsResponse;
 }
 
 /** The owner's requested skills, or null for anyone else */

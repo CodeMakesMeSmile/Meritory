@@ -25,6 +25,8 @@ export {
 export { WeekHoursResponse } from "./hours.ts";
 export {
   AddNoteBody,
+  CompanyCard,
+  CompanyCardsResponse,
   CompanyFact,
   CompanyLookupBody,
   CompanyResponse,
@@ -50,6 +52,7 @@ export {
   PlanSkill,
   RequestSkillBody,
   RequestStatus,
+  SaveCardsBody,
   SaveFactsBody,
   SetRequestBody,
   SkillRequestParams,
@@ -99,6 +102,8 @@ export {
 } from "./progress.ts";
 export {
   ChapterParams,
+  COMPANY_TRACK,
+  CompanyCardText,
   InterviewDateResponse,
   RECALL_ERRORS,
   RecallDueResponse,

@@ -1,10 +1,13 @@
 import { JOB_ERRORS, type JobSummary } from "@meritory/contracts";
 import { describe, expect, it } from "vitest";
 import {
+  addCardsLabel,
   askedLine,
+  cardsScheduleLine,
   companyProblem,
   factsShownLine,
   foundLine,
+  foundOnLine,
   interviewDay,
   jobProblem,
   matchLine,
@@ -141,6 +144,24 @@ describe("company facts copy", () => {
     ).toContain("20 notes");
     expect(companyProblem({ ok: false, reason: "offline" })).toContain(
       "offline",
+    );
+  });
+});
+
+describe("company cards", () => {
+  it("names the day a fact was found and what the button does", () => {
+    expect(foundOnLine("2026-12-23")).toBe("Found December 23");
+    expect(addCardsLabel(0)).toBe("Save cards");
+    expect(addCardsLabel(1)).toBe("Add 1 card");
+    expect(addCardsLabel(3)).toBe("Add 3 cards");
+  });
+
+  it("says when company cards stop", () => {
+    expect(cardsScheduleLine("2027-01-12")).toBe(
+      "Company cards follow your usual schedule and daily limits. They stop after your interview on January 12, and never change a skill level or Progress.",
+    );
+    expect(cardsScheduleLine(null)).toContain(
+      "They stop when you delete the job",
     );
   });
 });

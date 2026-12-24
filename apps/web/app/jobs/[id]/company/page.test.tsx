@@ -90,7 +90,10 @@ describe("Company facts", () => {
   it("shows each fact with its source, unticked until the learner ticks it", async () => {
     const html = await page();
     expect(html).toContain("Larkspur Payments. Tick each fact");
-    expect(html).toContain("Only ticked facts are kept for your prep.");
+    expect(html).toContain(
+      "Only ticked facts are kept, and they can become recall cards.",
+    );
+    expect(html).toContain('href="/jobs/j1/company/cards"');
     expect(html).toContain("Save 2 facts");
     expect(html).toContain(
       "&quot;Since 2014, our Toronto team has helped small shops get paid.&quot;",

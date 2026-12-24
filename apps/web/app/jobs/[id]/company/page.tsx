@@ -139,12 +139,22 @@ export default async function CompanyPage({
               />
             </section>
           )}
-          <Link
-            href={`${jobPath}/plan`}
-            className={`${linkClass} flex min-h-control items-center self-start`}
-          >
-            Back to your plan
-          </Link>
+          <div className="flex flex-col">
+            {facts.some((fact) => fact.kept) && (
+              <Link
+                href={`${path}/cards`}
+                className={`${linkClass} flex min-h-control items-center self-start`}
+              >
+                Make recall cards
+              </Link>
+            )}
+            <Link
+              href={`${jobPath}/plan`}
+              className={`${linkClass} flex min-h-control items-center self-start`}
+            >
+              Back to your plan
+            </Link>
+          </div>
         </div>
       </div>
     </AppShell>

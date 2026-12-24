@@ -217,6 +217,9 @@ const ExportedJob = Type.Object(
           kept: Type.Boolean(),
           edited: Type.Boolean(),
           mine: Type.Boolean(),
+          /** The question its recall card asks */
+          question: Type.Union([Type.String(), Type.Null()]),
+          inRecall: Type.Boolean(),
         },
         { additionalProperties: false },
       ),

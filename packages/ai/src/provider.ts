@@ -64,6 +64,8 @@ export interface CompanyRequest {
 /** A fact the model stated, with the source it cited, before any check */
 export interface FoundFact {
   fact: string;
+  /** A short question the fact answers, for its recall card, or null when none was given */
+  question: string | null;
   /** Up to 150 characters of the source's own words */
   quote: string;
   url: string;

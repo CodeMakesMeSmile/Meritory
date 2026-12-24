@@ -185,6 +185,8 @@ export interface ExportedJob {
     kept: boolean;
     edited: boolean;
     mine: boolean;
+    question: string | null;
+    inRecall: boolean;
   }[];
 }
 
@@ -566,6 +568,8 @@ export function createDataExport(db: Database["db"]): DataExport {
                   kept: item.kept,
                   edited: item.edited,
                   mine: item.mine,
+                  question: item.question,
+                  inRecall: item.cardVersion !== null,
                 })),
             })),
           };

@@ -912,11 +912,20 @@ export const companyFacts = pgTable(
     edited: boolean("edited").notNull().default(false),
     // Written by the learner rather than found
     mine: boolean("mine").notNull().default(false),
+    // The question its recall card asks, from the lookup or the learner
+    question: text("question"),
+    // Set once it's a recall card, and raised when the card's words change
+    cardVersion: integer("card_version"),
     createdAt: createdAt(),
   },
   (table) => [
     index("company_facts_job_idx").on(table.jobId, table.position),
     // A found fact always has its source
+    // Only a kept fact with a question is a card
+    check(
+      "company_facts_card",
+      sql`${table.cardVersion} is null or (${table.kept} and ${table.question} is not null)`,
+    ),
     check(
       "company_facts_sourced",
       sql`${table.mine} or (${table.quote} is not null and ${table.url} is not null and ${table.foundOn} is not null)`,

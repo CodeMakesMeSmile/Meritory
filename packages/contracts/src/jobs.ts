@@ -308,6 +308,49 @@ export const FactParams = Type.Object({
 });
 export type FactParams = Static<typeof FactParams>;
 
+/** A kept fact as a recall card, before or after it's added */
+export const CompanyCard = Type.Object({
+  id: Type.String({ pattern: UUID }),
+  /** Null until the lookup or the learner gives one */
+  question: Nullable(Type.String()),
+  answer: Type.String(),
+  url: Nullable(Type.String()),
+  foundOn: Nullable(CheckDate),
+  fromCompany: Type.Boolean(),
+  mine: Type.Boolean(),
+  added: Type.Boolean(),
+});
+export type CompanyCard = Static<typeof CompanyCard>;
+
+export const CompanyCardsResponse = Type.Object(
+  {
+    company: Type.String(),
+    interviewOn: Nullable(CheckDate),
+    cards: Type.Array(CompanyCard),
+  },
+  { $id: "CompanyCardsResponse" },
+);
+export type CompanyCardsResponse = Static<typeof CompanyCardsResponse>;
+
+/** Adds kept facts as cards, or changes cards already added */
+export const SaveCardsBody = Type.Object(
+  {
+    cards: Type.Array(
+      Type.Object(
+        {
+          id: Type.String({ pattern: UUID }),
+          question: Text(MAX_FACT),
+          answer: Text(MAX_FACT),
+        },
+        { additionalProperties: false },
+      ),
+      { minItems: 1, maxItems: 40 },
+    ),
+  },
+  { additionalProperties: false },
+);
+export type SaveCardsBody = Static<typeof SaveCardsBody>;
+
 /** Error codes the job routes answer with */
 export const JOB_ERRORS = {
   aiOff: "ai_off",
@@ -327,4 +370,5 @@ export const JOB_ERRORS = {
   badWebsite: "company_bad_website",
   notesFull: "company_notes_full",
   unknownFact: "company_unknown_fact",
+  notKept: "company_fact_not_kept",
 } as const;

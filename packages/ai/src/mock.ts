@@ -61,16 +61,19 @@ export function createMockProvider(model = "mock-1"): AiProvider {
         facts: [
           {
             fact: `${request.company} has its own website at ${host}.`,
+            question: `Where is ${request.company}'s website?`,
             quote: `Welcome to ${request.company}.`,
             url: `https://${host}/`,
           },
           {
             fact: `${request.company} lists open roles on its careers page.`,
+            question: `Where does ${request.company} list its open roles?`,
             quote: "See our open roles.",
             url: `https://${host}/careers`,
           },
           {
             fact: `${request.company} has been written about by others.`,
+            question: null,
             quote: `A look at ${request.company}.`,
             url: "https://news.example/company",
           },

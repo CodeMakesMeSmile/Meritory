@@ -1,5 +1,5 @@
 import rateLimit from "@fastify/rate-limit";
-import { ProgressResponse } from "@meritory/contracts";
+import { COMPANY_TRACK, ProgressResponse } from "@meritory/contracts";
 import {
   firstTryPasses,
   practiceResults,
@@ -91,10 +91,13 @@ export async function registerProgressRoutes(
       return {
         recall: {
           ...recallResults(
-            answers.map((answer) => ({
-              ...answer,
-              card: `${answer.trackId}/${answer.chapterId}/${answer.cardId}`,
-            })),
+            // Company cards are about one job, not a skill, so Progress leaves them out
+            answers
+              .filter((answer) => answer.trackId !== COMPANY_TRACK)
+              .map((answer) => ({
+                ...answer,
+                card: `${answer.trackId}/${answer.chapterId}/${answer.cardId}`,
+              })),
             weekStart(now, timeZone, learner.dayStartsAt),
             timeZone,
             learner.dayStartsAt,

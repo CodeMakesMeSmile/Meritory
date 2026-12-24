@@ -16,6 +16,7 @@ export interface CitedText {
 }
 
 const FACT_START = /^\s*FACT:\s*/i;
+const ASK = /\s+ASK:\s*/i;
 
 /** The host of an https link, or null for anything else */
 export function httpsHost(link: string): string | null {
@@ -77,7 +78,9 @@ export function factsFrom(blocks: CitedText[], website: string): FoundFact[] {
   const facts: FoundFact[] = [];
   for (const line of lines) {
     if (!FACT_START.test(line.text)) continue;
-    const fact = plain(line.text).slice(0, MAX_FACT);
+    const [said = "", asked = ""] = line.text.split(ASK);
+    const fact = plain(said).slice(0, MAX_FACT);
+    const question = plain(asked).slice(0, MAX_FACT) || null;
     const source = line.citations.find(
       (citation) => httpsHost(citation.url) !== null && !skipped(citation.url),
     );
@@ -86,6 +89,7 @@ export function factsFrom(blocks: CitedText[], website: string): FoundFact[] {
     seen.add(key);
     facts.push({
       fact,
+      question,
       quote: plain(source.quote).slice(0, 150),
       url: source.url,
     });

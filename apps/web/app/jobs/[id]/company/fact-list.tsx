@@ -158,7 +158,7 @@ export function FactList({
           <h1 className="text-display">Company facts</h1>
           <p className="text-small text-secondary">
             {company}. Tick each fact once you've read its source. Only ticked
-            facts are kept for your prep.
+            facts are kept, and they can become recall cards.
           </p>
         </div>
         <Button
