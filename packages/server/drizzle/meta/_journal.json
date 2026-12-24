@@ -148,6 +148,13 @@
       "when": 1798056941523,
       "tag": "0020_job_postings",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1798057087919,
+      "tag": "0021_skill_requests",
+      "breakpoints": true
     }
   ]
 }

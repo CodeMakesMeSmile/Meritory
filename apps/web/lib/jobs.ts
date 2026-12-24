@@ -2,6 +2,7 @@ import {
   JOB_ERRORS,
   type JobSummary,
   type PlanSkill,
+  type RequestStatus,
 } from "@meritory/contracts";
 import type { JobOutcome } from "./jobs-api";
 
@@ -100,4 +101,45 @@ export function askedLine(skill: PlanSkill): string {
   const times = TIMES[skill.asked - 1] ?? `${skill.asked} times`;
   const optional = skill.required ? "" : " Nice to have.";
   return `Asked for ${times}.${optional} ${LEVEL_WORDS[skill.level]}`;
+}
+
+export const REQUEST_STATUS: Record<RequestStatus, string> = {
+  requested: "Requested",
+  planned: "Planned",
+  added: "Added",
+  not_planned: "Not planned",
+};
+
+/** What each stage means, as the request dialog explains it */
+export const REQUEST_STEPS: [string, string][] = [
+  ["Requested", "We've counted it."],
+  ["Planned", "A lesson is being written."],
+  ["Added", "It's in Meritory, and in your plan."],
+  ["Not planned", "We won't write it for now."],
+];
+
+/** When the learner asked, such as December 23 */
+export function requestedLine(day: string): string {
+  const date = new Intl.DateTimeFormat("en-US", {
+    month: "long",
+    day: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(`${day}T12:00:00Z`));
+  return `You asked for this on ${date}.`;
+}
+
+/** The message for a request or status change that failed */
+export function requestProblem(
+  outcome: Extract<JobOutcome<unknown>, { ok: false }>,
+) {
+  if (outcome.reason === "offline") {
+    return "You're offline. Try again once you're connected.";
+  }
+  if (outcome.reason === "signed_out") {
+    return "You were signed out. Sign in again, then try once more.";
+  }
+  if (outcome.code === JOB_ERRORS.lineCovered) {
+    return "A lesson already covers this now. Refresh to see it in your plan.";
+  }
+  return "That didn't save. Try again in a minute.";
 }

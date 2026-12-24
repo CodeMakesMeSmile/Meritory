@@ -867,6 +867,59 @@ export const jobs = pgTable(
   ],
 );
 
+// A skill learners asked for that no lesson covers, private to the owner
+export const skillRequests = pgTable(
+  "skill_requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    // The name folded for matching, so the same skill is asked for once
+    key: text("key").notNull(),
+    // requested, planned, added, or not_planned
+    status: text("status").notNull().default("requested"),
+    // The lesson skill it became, all three set once it's added
+    trackId: text("track_id"),
+    chapterId: text("chapter_id"),
+    skillId: text("skill_id"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    uniqueIndex("skill_requests_key_idx").on(table.key),
+    check(
+      "skill_requests_status",
+      sql`${table.status} in ('requested', 'planned', 'added', 'not_planned')`,
+    ),
+    check(
+      "skill_requests_skill_whole",
+      sql`(${table.trackId} is null) = (${table.skillId} is null) and (${table.chapterId} is null) = (${table.skillId} is null)`,
+    ),
+  ],
+);
+
+// One requirement line a learner asked for, so deleting the job or account removes it from the counts
+export const skillRequestLinks = pgTable(
+  "skill_request_links",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    requestId: uuid("request_id")
+      .notNull()
+      .references(() => skillRequests.id, { onDelete: "cascade" }),
+    jobId: uuid("job_id")
+      .notNull()
+      .references(() => jobs.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    quote: text("quote").notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    uniqueIndex("skill_request_links_line_idx").on(table.jobId, table.quote),
+    index("skill_request_links_request_idx").on(table.requestId),
+  ],
+);
+
 // What a job's posting asks for, matched to a skill or to none
 export const jobRequirements = pgTable(
   "job_requirements",

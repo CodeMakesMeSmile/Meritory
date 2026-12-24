@@ -72,6 +72,16 @@ export {
   type StoredJob,
   type StoredRequirement,
 } from "./jobs/job-store.ts";
+export {
+  createSkillRequestStore,
+  type LineRequest,
+  MAX_REQUEST_NAME,
+  type RequestStatus,
+  type RequestSummary,
+  requestKey,
+  requestName,
+  type SkillRequestStore,
+} from "./jobs/skill-request-store.ts";
 export { readMailKey } from "./mail/mail-crypto.ts";
 export { createBoss, createQueuedMailer } from "./mail/mail-queue.ts";
 export { type MailWorkerLog, startMailWorker } from "./mail/mail-worker.ts";

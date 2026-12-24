@@ -14,6 +14,7 @@ import type {
   RecallSessionResponse,
   RecordResponse,
   SettingsResponse,
+  SkillRequestsResponse,
   SkillsResponse,
   StampsResponse,
   TodayResponse,
@@ -140,6 +141,22 @@ export async function getJobPlan(
   if (!res.ok)
     throw new Error(`GET /v1/jobs/:id/plan failed with ${res.status}`);
   return (await res.json()) as PlanResponse;
+}
+
+/** The owner's requested skills, or null for anyone else */
+export async function getSkillRequests(
+  path: string,
+): Promise<SkillRequestsResponse | null> {
+  const cookie = (await headers()).get("cookie") ?? "";
+  const res = await fetch(`${API_ORIGIN}/v1/skill-requests`, {
+    headers: { cookie },
+    cache: "no-store",
+  });
+  if (res.status === 401) redirect(`/sign-in?next=${encodeURIComponent(path)}`);
+  if (res.status === 403) return null;
+  if (!res.ok)
+    throw new Error(`GET /v1/skill-requests failed with ${res.status}`);
+  return (await res.json()) as SkillRequestsResponse;
 }
 
 export function getMistakes(path: string): Promise<MistakesResponse> {
