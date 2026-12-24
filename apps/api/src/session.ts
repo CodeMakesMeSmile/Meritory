@@ -17,6 +17,7 @@ import type {
   MistakeStore,
   PracticeStore,
   RecallStore,
+  RecordStore,
 } from "@meritory/server";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { type AiDependencies, registerAiRoutes } from "./ai.ts";
@@ -30,6 +31,7 @@ import { registerMistakeRoutes } from "./mistakes.ts";
 import { registerPracticeRoutes } from "./practice.ts";
 import { registerProgressRoutes } from "./progress.ts";
 import { registerRecallRoutes } from "./recall.ts";
+import { registerRecordRoutes } from "./record.ts";
 import { createSkillLevels, registerSkillsRoutes } from "./skills.ts";
 import { registerTodayRoutes } from "./today.ts";
 
@@ -99,6 +101,7 @@ export interface SessionDependencies {
   practice: PracticeStore;
   mistakes: MistakeStore;
   marks: MarkStore;
+  record: RecordStore;
   /** Checks coding answers, unset until the runner is set up */
   codeRunner?: CodeRunner;
   /** Says whether AI is open to an account. Only the worker calls the model. */
@@ -225,6 +228,10 @@ export async function registerSignedInRoutes(
         recall: deps.recall,
         now,
       }),
+    );
+
+    await scope.register((record) =>
+      registerRecordRoutes(record, { record: deps.record, now }),
     );
 
     await scope.register((skills) =>

@@ -97,6 +97,7 @@ describe("the request log", () => {
         practice: unused,
         mistakes: unused,
         marks: unused,
+        record: unused,
       },
       { logger: loggerOptions("info", { write: (line) => lines.push(line) }) },
     )) as unknown as typeof app;

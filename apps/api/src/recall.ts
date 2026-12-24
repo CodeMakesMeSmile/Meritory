@@ -393,7 +393,7 @@ export async function registerRecallRoutes(
         });
       }
       // Left alone when the learner picked a zone of their own
-      await deps.store.setDeviceTimeZone(user.id, timeZone);
+      await deps.store.setDeviceTimeZone(user.id, timeZone, deps.now());
       return reply.code(204).send();
     },
   );

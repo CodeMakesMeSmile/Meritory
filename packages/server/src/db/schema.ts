@@ -669,3 +669,59 @@ export const marks = pgTable(
     ),
   ],
 );
+
+// Practice days a week the learner aims for, missing until they pick one
+export const practiceGoals = pgTable(
+  "practice_goals",
+  {
+    userId: uuid("user_id")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    goal: smallint("goal").notNull(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [check("practice_goals_goal", sql`${table.goal} between 1 and 7`)],
+);
+
+// What days on record were judged by before each change, so a week keeps the settings it began with
+export const recordSettingsHistory = pgTable(
+  "record_settings_history",
+  {
+    id: bigint("id", { mode: "number" })
+      .primaryKey()
+      .generatedAlwaysAsIdentity(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    // These settings were in effect until this moment
+    until: timestamp("until", { withTimezone: true }).notNull(),
+    timeZone: text("time_zone").notNull(),
+    dayStartsAt: smallint("day_starts_at").notNull(),
+    goal: smallint("goal").notNull(),
+  },
+  (table) => [
+    index("record_settings_history_user_idx").on(table.userId, table.until),
+    check(
+      "record_settings_history_day_start",
+      sql`${table.dayStartsAt} between 0 and 23`,
+    ),
+    check("record_settings_history_goal", sql`${table.goal} between 1 and 7`),
+  ],
+);
+
+// Weeks the learner is away, which count neither for nor against days on record
+export const awayWeeks = pgTable(
+  "away_weeks",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    // The Monday the week is named for, on the learner's calendar
+    week: date("week", { mode: "string" }).notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.week] }),
+    check("away_weeks_monday", sql`extract(isodow from ${table.week}) = 1`),
+  ],
+);

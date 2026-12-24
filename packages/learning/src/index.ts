@@ -2,6 +2,7 @@ export {
   DAY_STARTS_AT_HOUR,
   DEFAULT_TIME_ZONE,
   dayReader,
+  dayStartOn,
   isKnownTimeZone,
   nextRecallDayStart,
   recallDayStart,
@@ -53,6 +54,23 @@ export {
   type QueueLimits,
   trackNewLeft,
 } from "./queue.ts";
+export {
+  AWAY_WEEKS_AHEAD,
+  AWAY_WEEKS_PER_QUARTER,
+  type AwayWeekProblem,
+  awayWeekProblem,
+  type JudgedWeek,
+  judgeRuns,
+  type LearnerRecord,
+  learnerRecord,
+  type PastRecordSettings,
+  PRACTICE_GOAL,
+  quarterOf,
+  type RecordInput,
+  type RecordSettings,
+  type RunTotals,
+  settingsReader,
+} from "./record.ts";
 export { effectiveReviewTime } from "./review-time.ts";
 export {
   DEFAULT_RECALL_TARGET,
@@ -90,4 +108,13 @@ export {
   type SkillStanding,
   skillStanding,
 } from "./skills.ts";
-export { type LearnerWeek, recentWeeks, weekStart } from "./week.ts";
+export {
+  type ClockWeek,
+  clockWeeks,
+  type LearnerClock,
+  type LearnerWeek,
+  mondayOf,
+  recentWeeks,
+  weekPracticeDays,
+  weekStart,
+} from "./week.ts";

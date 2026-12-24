@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { recentWeeks, weekStart } from "./week.ts";
+import {
+  clockWeeks,
+  type LearnerClock,
+  mondayOf,
+  recentWeeks,
+  weekPracticeDays,
+  weekStart,
+} from "./week.ts";
 
 const at = (iso: string) => new Date(iso);
 const TORONTO = "America/Toronto";
@@ -82,5 +89,129 @@ describe("recentWeeks", () => {
     expect(recentWeeks(now, 1, TORONTO, 4)).toEqual([
       { date: "2026-11-30", start: at("2026-11-30T09:00:00Z") },
     ]);
+  });
+});
+
+const TOKYO = "Asia/Tokyo";
+const inZone = (timeZone: string): LearnerClock => ({ timeZone, startHour: 4 });
+
+/** One clock until the change, then another */
+const moved =
+  (from: string, to: string, change: string) =>
+  (time: Date): LearnerClock =>
+    inZone(time < at(change) ? from : to);
+
+describe("mondayOf", () => {
+  it("finds the Monday on or before a date", () => {
+    expect(mondayOf("2026-12-07")).toBe("2026-12-07");
+    expect(mondayOf("2026-12-13")).toBe("2026-12-07");
+    expect(mondayOf("2027-01-01")).toBe("2026-12-28");
+  });
+});
+
+describe("clockWeeks", () => {
+  it("matches weekStart while the clock stays the same", () => {
+    const weeks = clockWeeks(
+      at("2026-11-25T20:00:00Z"),
+      at("2026-12-09T20:00:00Z"),
+      () => inZone(TORONTO),
+    );
+    expect(weeks.map((week) => [week.date, week.start, week.end])).toEqual([
+      ["2026-11-23", at("2026-11-23T09:00:00Z"), at("2026-11-30T09:00:00Z")],
+      ["2026-11-30", at("2026-11-30T09:00:00Z"), at("2026-12-07T09:00:00Z")],
+      ["2026-12-07", at("2026-12-07T09:00:00Z"), at("2026-12-14T09:00:00Z")],
+    ]);
+    expect(weeks[2]?.start).toEqual(
+      weekStart(at("2026-12-09T20:00:00Z"), TORONTO),
+    );
+  });
+
+  it("ends a week across the spring clock change by its own zone", () => {
+    const weeks = clockWeeks(
+      at("2026-03-04T17:00:00Z"),
+      at("2026-03-11T17:00:00Z"),
+      () => inZone(TORONTO),
+    );
+    expect(weeks.map((week) => week.end)).toEqual([
+      at("2026-03-09T08:00:00Z"),
+      at("2026-03-16T08:00:00Z"),
+    ]);
+  });
+
+  it("keeps the zone a week began in when the learner moves east during it", () => {
+    // Moves from Toronto to Tokyo on Wednesday 2026-12-09
+    const weeks = clockWeeks(
+      at("2026-12-08T17:00:00Z"),
+      at("2026-12-16T03:00:00Z"),
+      moved(TORONTO, TOKYO, "2026-12-09T17:00:00Z"),
+    );
+    expect(weeks).toEqual([
+      {
+        date: "2026-12-07",
+        start: at("2026-12-07T09:00:00Z"),
+        // Monday at 4 a.m. in Toronto, where the week began
+        end: at("2026-12-14T09:00:00Z"),
+        clock: inZone(TORONTO),
+      },
+      {
+        date: "2026-12-14",
+        start: at("2026-12-14T09:00:00Z"),
+        // The next Monday at 4 a.m. in Tokyo
+        end: at("2026-12-20T19:00:00Z"),
+        clock: inZone(TOKYO),
+      },
+    ]);
+  });
+
+  it("leaves no gap when the learner moves west", () => {
+    const weeks = clockWeeks(
+      at("2026-12-08T03:00:00Z"),
+      at("2026-12-16T17:00:00Z"),
+      moved(TOKYO, TORONTO, "2026-12-09T03:00:00Z"),
+    );
+    expect(weeks.map((week) => [week.start, week.end])).toEqual([
+      [at("2026-12-06T19:00:00Z"), at("2026-12-13T19:00:00Z")],
+      [at("2026-12-13T19:00:00Z"), at("2026-12-21T09:00:00Z")],
+    ]);
+  });
+
+  it("gives one week when there's nothing before now", () => {
+    const now = at("2026-12-09T20:00:00Z");
+    expect(clockWeeks(now, now, () => inZone(TORONTO))).toHaveLength(1);
+  });
+});
+
+describe("weekPracticeDays", () => {
+  it("counts recall days with practice, with 4 a.m. as the boundary", () => {
+    const weeks = clockWeeks(
+      at("2026-12-01T17:00:00Z"),
+      at("2026-12-09T17:00:00Z"),
+      () => inZone(TORONTO),
+    );
+    const days = weekPracticeDays(weeks, [
+      at("2026-12-01T17:00:00Z"),
+      at("2026-12-01T18:00:00Z"),
+      // 3:59 a.m. on Monday is still Sunday, in the week that's ending
+      at("2026-12-07T08:59:00Z"),
+      // 4 a.m. starts the new week
+      at("2026-12-07T09:00:00Z"),
+      at("2026-12-08T17:00:00Z"),
+    ]);
+    expect(days).toEqual([2, 2]);
+  });
+
+  it("folds a day past the week's start into its first day after a move west", () => {
+    const weeks = clockWeeks(
+      at("2026-12-08T03:00:00Z"),
+      at("2026-12-16T17:00:00Z"),
+      moved(TOKYO, TORONTO, "2026-12-09T03:00:00Z"),
+    );
+    const days = weekPracticeDays(weeks, [
+      // Sunday 3 p.m. in Toronto, after the Tokyo week ended
+      at("2026-12-13T20:00:00Z"),
+      // Monday noon in Toronto
+      at("2026-12-14T17:00:00Z"),
+    ]);
+    expect(days).toEqual([0, 1]);
   });
 });

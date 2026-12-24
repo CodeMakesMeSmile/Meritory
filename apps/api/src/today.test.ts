@@ -299,6 +299,7 @@ async function start(
     practice: stores.practice as never,
     mistakes: stores.mistakes as never,
     marks: UNREACHABLE as never,
+    record: UNREACHABLE as never,
     now,
   });
   return app;

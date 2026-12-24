@@ -160,7 +160,7 @@ export async function registerSettingsRoutes(
       if (sent.length) change.learner = learner;
       if (body.timeZone !== undefined) change.timeZone = body.timeZone;
       if (date !== undefined) change.interviewDate = date;
-      await deps.store.saveSettings(user.id, change);
+      await deps.store.saveSettings(user.id, change, deps.now());
       return answer(await deps.store.settings(user.id));
     },
   );
@@ -178,7 +178,7 @@ export async function registerSettingsRoutes(
     },
     async (request) => {
       const { user } = request.current as CurrentSession;
-      await deps.store.resetSettings(user.id);
+      await deps.store.resetSettings(user.id, deps.now());
       return answer(await deps.store.settings(user.id));
     },
   );

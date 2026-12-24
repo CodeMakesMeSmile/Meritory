@@ -122,3 +122,7 @@ export {
   UNDO_WINDOW_MS,
   type UndoResult,
 } from "./recall/recall-store.ts";
+export {
+  createRecordStore,
+  type RecordStore,
+} from "./record/record-store.ts";
