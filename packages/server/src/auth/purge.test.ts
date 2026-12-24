@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { inArray, like } from "drizzle-orm";
+import { eq, inArray, like } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
 import { createDatabase } from "../db/client.ts";
-import { rateLimits, verifications } from "../db/schema.ts";
+import { rateLimits, sessions, verifications } from "../db/schema.ts";
+import { testUsers } from "../testing.ts";
 import {
   NOTICE_GAP_SECONDS,
   NOTICE_PREFIX,
@@ -17,6 +18,7 @@ const url = process.env.TEST_DATABASE_URL;
 describe.skipIf(!url)("purge against Postgres", () => {
   const database = createDatabase(url ?? "");
   const { db } = database;
+  const users = testUsers(db);
   const run = randomUUID();
   const now = new Date("2026-11-22T12:00:00.000Z");
   const ago = (seconds: number) => now.getTime() - seconds * 1000;
@@ -43,6 +45,7 @@ describe.skipIf(!url)("purge against Postgres", () => {
     await db
       .delete(verifications)
       .where(like(verifications.identifier, `%${run}%`));
+    await users.removeAll();
     await database.close();
   });
 
@@ -79,5 +82,40 @@ describe.skipIf(!url)("purge against Postgres", () => {
     expect(kept.map((row) => row.identifier).sort()).toEqual(
       [codes.live, codes.other].sort(),
     );
+  });
+
+  it("removes sign-ins whose time has passed and keeps the live ones", async () => {
+    const [me, other] = [await users.create(), await users.create()];
+    const signIn = (userId: string, name: string, expiresAt: Date) => ({
+      userId,
+      token: `${run}-${name}`,
+      expiresAt,
+      ipAddress: "203.0.113.7",
+      userAgent: "A test browser",
+    });
+    await db.insert(sessions).values([
+      signIn(me, "expired", new Date(ago(1))),
+      signIn(me, "long-gone", new Date(ago(30 * 24 * 3600))),
+      // Still valid at this exact moment
+      signIn(me, "ends-now", now),
+      signIn(me, "live", new Date(ago(-3600))),
+      signIn(other, "other-expired", new Date(ago(60))),
+      signIn(other, "other-live", new Date(ago(-60))),
+    ]);
+
+    const removed = await purgeExpired(db, now);
+    expect(removed.sessions).toBeGreaterThanOrEqual(3);
+
+    const left = async (userId: string) =>
+      (
+        await db
+          .select({ token: sessions.token })
+          .from(sessions)
+          .where(eq(sessions.userId, userId))
+      )
+        .map((row) => row.token.slice(run.length + 1))
+        .sort();
+    expect(await left(me)).toEqual(["ends-now", "live"]);
+    expect(await left(other)).toEqual(["other-live"]);
   });
 });

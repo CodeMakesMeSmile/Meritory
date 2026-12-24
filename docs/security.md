@@ -53,6 +53,7 @@ React escapes every value it renders as text or as an attribute. Keep it that wa
 - Writes the app may retry carry an id the app made, such as a recall review's UUID. The server stores it once, answers a retry the same way, and refuses the id with a different body.
 - Recall routes have a per-user rate limit from `@fastify/rate-limit`. It counts in memory, which only works while one API server runs.
 - Session cookies stay HttpOnly, SameSite=Lax, and Secure on https.
+- A sign-in that has expired is removed within the hour, with the IP address and user agent it held.
 - Better Auth refuses requests from other sites on its own routes. Its check is set on explicitly, because Better Auth turns it off under tests by default.
 - The API passes on only the Better Auth routes our apps use, from a fixed list. A route that a library update adds stays closed until it's added to that list.
 
