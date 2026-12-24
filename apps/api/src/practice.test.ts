@@ -111,6 +111,52 @@ async function start(options: {
   return app;
 }
 
+/** The served chapters, with a brief on the design exercise whose one fact was checked that day */
+const withBrief = (checkedOn: string): ServedContent["chapters"] =>
+  content.chapters.map((chapter) => ({
+    ...chapter,
+    exercises: (chapter.exercises ?? []).map((exercise) =>
+      exercise.id === DESIGN.exerciseId
+        ? {
+            ...exercise,
+            brief: {
+              patterns: [{ id: "split-a-cost" }, { id: "who-owes-whom" }],
+              facts: ["rounding"],
+              known: [{ id: "rounding", checkedOn }],
+            },
+          }
+        : exercise,
+    ),
+  }));
+
+const BRIEF_ROWS = [
+  "split-a-cost",
+  "who-owes-whom",
+  "who-knows-it",
+  "monthly-cost",
+  "new-things",
+];
+
+const recordOption = (name: string) => ({
+  name,
+  cells: Object.fromEntries(BRIEF_ROWS.map((row) => [row, `${name}: ${row}`])),
+});
+
+/** A finished record against the brief above, as the text a session saves */
+const record = (over: Record<string, unknown> = {}) =>
+  JSON.stringify({
+    options: [
+      recordOption("A spreadsheet"),
+      recordOption("A small database"),
+      { name: "", cells: {} },
+    ],
+    pick: 0,
+    decision: "We will keep the spreadsheet.",
+    consequences: "Nothing new to run, and no history of changes.",
+    revisit: "More than one group uses it.",
+    ...over,
+  });
+
 const startBody = (over: Record<string, unknown> = {}) => ({
   id: randomUUID(),
   ...CODING,
@@ -273,6 +319,62 @@ describe("practice routes refuse bad requests before the database", () => {
       });
       expect(res.statusCode, JSON.stringify(payload)).toBe(status);
     }
+  });
+
+  it("won't start a brief whose fact is due for a recheck", async () => {
+    // Checked on 1 June, so due on 1 December, the day before the test's clock
+    const api = await start({
+      practice: UNREACHABLE,
+      chapters: withBrief("2026-06-01"),
+      now: () => NOW,
+    });
+    const res = await api.inject({
+      method: "POST",
+      url: "/v1/practice/sessions",
+      headers: { cookie: "session=good", origin: ORIGIN },
+      payload: startBody(DESIGN),
+    });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().code).toBe("practice_paused");
+  });
+
+  it("won't start a brief when the track no longer has one of its facts", async () => {
+    const chapters = withBrief("2026-11-20").map((chapter) => ({
+      ...chapter,
+      exercises: (chapter.exercises ?? []).map((exercise) =>
+        exercise.brief
+          ? { ...exercise, brief: { ...exercise.brief, known: [] } }
+          : exercise,
+      ),
+    }));
+    const api = await start({
+      practice: UNREACHABLE,
+      chapters,
+      now: () => NOW,
+    });
+    const res = await api.inject({
+      method: "POST",
+      url: "/v1/practice/sessions",
+      headers: { cookie: "session=good", origin: ORIGIN },
+      payload: startBody(DESIGN),
+    });
+    expect(res.json().code).toBe("practice_paused");
+  });
+
+  it("won't rehearse a decision record against the clock", async () => {
+    const api = await start({
+      practice: UNREACHABLE,
+      chapters: withBrief("2026-11-20"),
+      now: () => NOW,
+    });
+    const res = await api.inject({
+      method: "POST",
+      url: "/v1/practice/sessions",
+      headers: { cookie: "session=good", origin: ORIGIN },
+      payload: startBody({ ...DESIGN, mode: "rehearsal", minutes: 45 }),
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().message).toContain("decision record");
   });
 });
 
@@ -662,6 +764,60 @@ describe.skipIf(!url)("practice routes against Postgres", () => {
     });
     expect(res.statusCode).toBe(409);
     expect(res.json().code).toBe("practice_not_rehearsal");
+  });
+
+  it("finishes a brief only with a whole decision record", async () => {
+    const { anna } = await twoLearners(withBrief("2026-11-20"));
+    const started = await anna(
+      "POST",
+      "/v1/practice/sessions",
+      startBody(DESIGN),
+    );
+    expect(started.statusCode).toBe(201);
+    const base = `/v1/practice/sessions/${started.json().id}/finish`;
+    const scores = Object.fromEntries(designCriteria().map((c) => [c, 4]));
+    for (const answer of [
+      undefined,
+      "Keep the spreadsheet.",
+      record({ pick: null }),
+      record({ revisit: "" }),
+      record({
+        options: [
+          recordOption("Only one"),
+          { name: "", cells: {} },
+          { name: "", cells: {} },
+        ],
+      }),
+      record({ score: 4 }),
+      ...HTML_ATTACKS.slice(0, 3),
+    ]) {
+      const res = await anna("POST", base, { scores, answer, ...DEBRIEF });
+      expect(res.statusCode, String(answer)).toBe(400);
+      expect(res.json().code).toBe("practice_record_incomplete");
+    }
+    const answer = record();
+    const done = await anna("POST", base, { scores, answer, ...DEBRIEF });
+    expect(done.statusCode).toBe(200);
+    expect(done.json()).toMatchObject({ passed: true, answer });
+  });
+
+  it("keeps a record's text as it was sent, attack strings included", async () => {
+    const { anna } = await twoLearners(withBrief("2026-11-20"));
+    const id = (
+      await anna("POST", "/v1/practice/sessions", startBody(DESIGN))
+    ).json().id;
+    const scores = Object.fromEntries(designCriteria().map((c) => [c, 4]));
+    const answer = record({
+      decision: HTML_ATTACKS[0],
+      revisit: SQL_ATTACKS[0],
+    });
+    const done = await anna("POST", `/v1/practice/sessions/${id}/finish`, {
+      scores,
+      answer,
+      ...DEBRIEF,
+    });
+    expect(done.statusCode).toBe(200);
+    expect(JSON.parse(done.json().answer).decision).toBe(HTML_ATTACKS[0]);
   });
 
   it("checks scores against the rubric the session started on", async () => {
