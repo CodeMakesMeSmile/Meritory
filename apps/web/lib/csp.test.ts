@@ -35,6 +35,11 @@ describe("contentSecurityPolicy", () => {
     expect(policy.get("form-action")).toEqual(["'self'"]);
   });
 
+  it("plays audio only from the site or this page's own memory", () => {
+    const policy = directives(contentSecurityPolicy("abc", false));
+    expect(policy.get("media-src")).toEqual(["'self'", "blob:"]);
+  });
+
   it("loosens only what the dev server needs", () => {
     const policy = directives(contentSecurityPolicy("abc", true));
     expect(policy.get("script-src")).toContain("'unsafe-eval'");
