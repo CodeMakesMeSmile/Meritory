@@ -1,6 +1,6 @@
-import { and, eq, gte, isNotNull, max, ne, sql } from "drizzle-orm";
+import { and, eq, gte, sql } from "drizzle-orm";
 import type { Database, Tx } from "../db/client.ts";
-import { marks, practiceSessions } from "../db/schema.ts";
+import { marks, type practiceSessions } from "../db/schema.ts";
 
 /** Marks for each kind of checked work */
 export const MARK_POINTS = {
@@ -8,7 +8,6 @@ export const MARK_POINTS = {
   "mistake-corrected": 2,
   debrief: 5,
   "coding-revision": 3,
-  "record-revision": 3,
   story: 5,
   // TODO: MER-52 award these when a mock loop finishes with its debrief, once mock loops exist
   "mock-loop": 20,
@@ -16,7 +15,7 @@ export const MARK_POINTS = {
 
 export type MarkReason = keyof typeof MARK_POINTS;
 
-/** Revisions that earn marks on one exercise */
+/** Coding revisions that earn marks on one exercise */
 export const REVISION_LIMIT = 2;
 
 /** The rubric a story is checked against */
@@ -122,43 +121,6 @@ export async function awardRevision(
     const key = `${exerciseKey(session)}/${slot}`;
     if (
       await award(tx, session.userId, "coding-revision", key, ranAt, { runId })
-    )
-      return true;
-  }
-  return false;
-}
-
-/**
- * A decision record that scores higher than every earlier one for its
- * exercise, up to the limit for the exercise. The first record has nothing
- * to beat, so it earns only its Debrief marks.
- */
-export async function awardRecordRevision(
-  tx: Tx,
-  session: SessionRow,
-  now: Date,
-) {
-  if (session.total === null) return false;
-  const [earlier] = await tx
-    .select({ best: max(practiceSessions.total) })
-    .from(practiceSessions)
-    .where(
-      and(
-        eq(practiceSessions.userId, session.userId),
-        eq(practiceSessions.trackId, session.trackId),
-        eq(practiceSessions.exerciseId, session.exerciseId),
-        isNotNull(practiceSessions.finishedAt),
-        ne(practiceSessions.id, session.id),
-      ),
-    );
-  const best = earlier?.best ?? null;
-  if (best === null || session.total <= best) return false;
-  for (let slot = 1; slot <= REVISION_LIMIT; slot++) {
-    const key = `${exerciseKey(session)}/${slot}`;
-    if (
-      await award(tx, session.userId, "record-revision", key, now, {
-        sessionId: session.id,
-      })
     )
       return true;
   }

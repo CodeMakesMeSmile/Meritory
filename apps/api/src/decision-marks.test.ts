@@ -224,31 +224,24 @@ describe.skipIf(!url)(
       };
     }
 
-    it("earns 5 marks for the first record, and 3 for each of two revisions that score higher", async () => {
+    it("earns 5 marks for the first record, and nothing more when the learner scores a revision higher", async () => {
       clock = NOW;
       const me = await learner();
       expect((await me.finish(3, 3)).passed).toBe(true);
       expect(await me.marks()).toBe(5);
-      // The same score again earns nothing
-      await me.finish(3, 3);
-      expect(await me.marks()).toBe(5);
       await me.finish(4, 3);
-      expect(await me.marks()).toBe(8);
       await me.finish(4, 4);
-      expect(await me.marks()).toBe(11);
-      // The scale tops out at 8, and two revisions are the limit anyway
-      await me.finish(4, 4);
-      expect(await me.marks()).toBe(11);
+      expect(await me.marks()).toBe(5);
     });
 
-    it("gives the sibling scenario its own first marks and its own revisions", async () => {
+    it("gives the sibling scenario its own first marks", async () => {
       clock = NOW;
       const me = await learner();
       await me.finish(4, 4);
       await me.finish(3, 3, "seed-swap");
       expect(await me.marks()).toBe(10);
       await me.finish(4, 4, "seed-swap");
-      expect(await me.marks()).toBe(13);
+      expect(await me.marks()).toBe(10);
     });
 
     it("raises the track's own rank and leaves the other track at Draft", async () => {
