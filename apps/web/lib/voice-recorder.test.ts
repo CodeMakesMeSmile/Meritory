@@ -1,9 +1,7 @@
+import { MAX_RECORDING_SECONDS } from "@meritory/recall-client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  clock,
   createVoiceRecorder,
-  MAX_RECORDING_SECONDS,
-  spokenLength,
   type VoiceCapture,
   type VoiceEnv,
   type VoiceState,
@@ -246,21 +244,5 @@ describe("a spoken answer", () => {
 
     expect(sent).not.toHaveBeenCalled();
     expect(stored).not.toHaveBeenCalled();
-  });
-});
-
-describe("lengths", () => {
-  it("shows minutes and seconds", () => {
-    expect(clock(0)).toBe("0:00");
-    expect(clock(7.9)).toBe("0:07");
-    expect(clock(67)).toBe("1:07");
-    expect(clock(MAX_RECORDING_SECONDS)).toBe("3:00");
-  });
-
-  it("says a length in words", () => {
-    expect(spokenLength(1)).toBe("1 second");
-    expect(spokenLength(42)).toBe("42 seconds");
-    expect(spokenLength(60)).toBe("1 minute");
-    expect(spokenLength(125)).toBe("2 minutes and 5 seconds");
   });
 });

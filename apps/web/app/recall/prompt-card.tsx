@@ -2,6 +2,7 @@
 
 import type { RecallRating } from "@meritory/contracts";
 import {
+  NOTHING_ANSWERED,
   promptOf,
   RATING_LABELS,
   RATINGS,
@@ -205,8 +206,7 @@ export function PromptCard({
                   Your answer
                 </h3>
                 <p className="whitespace-pre-wrap break-words text-small">
-                  {typed ||
-                    "Nothing typed or recorded. Compare the key points with what you thought."}
+                  {typed || NOTHING_ANSWERED}
                 </p>
               </div>
             )}

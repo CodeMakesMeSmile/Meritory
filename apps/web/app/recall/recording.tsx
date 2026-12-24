@@ -1,17 +1,20 @@
 "use client";
 
+import {
+  clock,
+  NO_MICROPHONE_NOTE,
+  recordedNote,
+  recordingNote,
+  spokenLength,
+} from "@meritory/recall-client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, linkClass } from "@/components/button";
 import {
   browserVoiceEnv,
-  clock,
   createVoiceRecorder,
-  spokenLength,
   type VoiceRecorder,
   type VoiceState,
 } from "@/lib/voice-recorder";
-
-const STAYS = "stays on this device and is never sent";
 
 /** A spoken answer for the card in front of the learner, gone when the card is */
 export function useVoiceRecorder() {
@@ -114,15 +117,10 @@ export function RecordingControls({
         </p>
       )}
       {recording && (
-        <p className="text-small text-secondary">
-          It stops by itself at 3 minutes. Recordings stay on this device and
-          are never sent.
-        </p>
+        <p className="text-small text-secondary">{recordingNote("device")}</p>
       )}
       {recorded && (
-        <p className="text-small text-secondary">
-          You can listen once the key points show. It {STAYS}.
-        </p>
+        <p className="text-small text-secondary">{recordedNote("device")}</p>
       )}
       {state.status === "blocked" && (
         <p role="alert" className="text-small text-secondary">
@@ -133,8 +131,7 @@ export function RecordingControls({
       )}
       {state.status === "no_microphone" && (
         <p role="alert" className="text-small text-secondary">
-          No microphone could be used, so nothing was recorded. You can still
-          type your answer, or say it out loud.
+          {NO_MICROPHONE_NOTE}
         </p>
       )}
     </div>

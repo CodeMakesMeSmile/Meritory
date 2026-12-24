@@ -1,5 +1,4 @@
-/** A spoken answer stops by itself here, so one card never holds much memory */
-export const MAX_RECORDING_SECONDS = 180;
+import { MAX_RECORDING_SECONDS } from "@meritory/recall-client";
 
 export type VoiceState =
   | { status: "idle" }
@@ -81,25 +80,6 @@ export function browserVoiceEnv(): VoiceEnv | null {
 }
 
 const REFUSED = new Set(["NotAllowedError", "SecurityError"]);
-
-/** 67 seconds as 1:07 */
-export function clock(seconds: number): string {
-  const whole = Math.max(0, Math.floor(seconds));
-  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
-}
-
-/** The same length said in words, for a screen reader */
-export function spokenLength(seconds: number): string {
-  const whole = Math.max(0, Math.floor(seconds));
-  const minutes = Math.floor(whole / 60);
-  const rest = whole % 60;
-  const said = (count: number, unit: string) =>
-    `${count} ${unit}${count === 1 ? "" : "s"}`;
-  if (minutes === 0) return said(rest, "second");
-  return rest === 0
-    ? said(minutes, "minute")
-    : `${said(minutes, "minute")} and ${said(rest, "second")}`;
-}
 
 /**
  * Records one spoken answer and keeps it in this page's memory only. Nothing
