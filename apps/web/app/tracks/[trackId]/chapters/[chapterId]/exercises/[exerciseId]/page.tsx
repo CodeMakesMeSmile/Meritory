@@ -7,17 +7,20 @@ import { AppShell } from "@/components/app-shell";
 import { linkClass } from "@/components/button";
 import { Markdown } from "@/components/markdown";
 import { StampNamesProvider } from "@/components/stamp-names";
+import { CODING_MINUTES } from "@/lib/code-rehearsal";
 import { chapterPath, findChapter, trackLabel } from "@/lib/content";
 import { NONCE_HEADER } from "@/lib/csp";
 import { exercisePath, findExercise } from "@/lib/practice";
 import { rehearsalMinutes } from "@/lib/rehearsal";
 import {
+  getCodingRehearsal,
   getContent,
   getSettings,
   getTransferChecks,
   requireMe,
 } from "@/lib/server-api";
 import { CodePractice } from "./code-practice";
+import { CodeRehearsal } from "./code-rehearsal";
 import { DesignPractice } from "./design-practice";
 import { Rehearsal } from "./rehearsal";
 
@@ -96,11 +99,25 @@ export default async function ExercisePage({ params, searchParams }: Props) {
     ]);
   if (!found) notFound();
   const { track, chapter, exercise, rubric } = found;
-  const minutes =
-    exercise.kind === "design" && rubric
-      ? rehearsalMinutes(rubric.id, settings?.settings.rehearsalMinutes)
-      : null;
+  const coding = exercise.kind === "coding";
+  const minutes = !rubric
+    ? null
+    : coding
+      ? CODING_MINUTES
+      : rehearsalMinutes(rubric.id, settings?.settings.rehearsalMinutes);
   const rehearsing = minutes !== null && query.mode === "rehearse";
+  // The server decides again at the start, so a failed read only hides the reason
+  const check =
+    rehearsing && coding
+      ? await getCodingRehearsal(here, {
+          trackId: track.id,
+          chapterId: chapter.id,
+          exerciseId: exercise.id,
+        }).catch((error: unknown) => {
+          unstable_rethrow(error);
+          return null;
+        })
+      : null;
   const chapterLink = {
     title: chapter.title,
     href: chapterPath(track.id, chapter.id),
@@ -193,19 +210,47 @@ export default async function ExercisePage({ params, searchParams }: Props) {
               />
             )
           ) : exercise.kind === "coding" && rubric ? (
-            <CodePractice
-              trackId={track.id}
-              chapterId={chapter.id}
-              exerciseId={exercise.id}
-              signature={exercise.signature}
-              languages={exercise.languages}
-              preferred={settings?.settings.codeLanguage ?? "typescript"}
-              nonce={requestHeaders.get(NONCE_HEADER) ?? undefined}
-              rubric={rubric}
-              requires={exercise.requires ?? []}
-              chapter={chapterLink}
-              intro={statement}
-            />
+            rehearsing ? (
+              <CodeRehearsal
+                trackId={track.id}
+                chapterId={chapter.id}
+                exerciseId={exercise.id}
+                signature={exercise.signature}
+                languages={exercise.languages}
+                preferred={settings?.settings.codeLanguage ?? "typescript"}
+                nonce={requestHeaders.get(NONCE_HEADER) ?? undefined}
+                minutes={check?.minutes ?? CODING_MINUTES}
+                blocked={check?.blocked}
+                rubric={rubric}
+                requires={exercise.requires ?? []}
+                chapter={chapterLink}
+                intro={
+                  <>
+                    {statement}
+                    <ModeTabs path={path} rehearsing />
+                  </>
+                }
+              />
+            ) : (
+              <CodePractice
+                trackId={track.id}
+                chapterId={chapter.id}
+                exerciseId={exercise.id}
+                signature={exercise.signature}
+                languages={exercise.languages}
+                preferred={settings?.settings.codeLanguage ?? "typescript"}
+                nonce={requestHeaders.get(NONCE_HEADER) ?? undefined}
+                rubric={rubric}
+                requires={exercise.requires ?? []}
+                chapter={chapterLink}
+                intro={
+                  <>
+                    {statement}
+                    <ModeTabs path={path} rehearsing={false} />
+                  </>
+                }
+              />
+            )
           ) : (
             statement
           )}

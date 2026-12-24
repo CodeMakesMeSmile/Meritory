@@ -224,6 +224,68 @@ describe("Debrief", () => {
     );
   });
 
+  it("shows a coding rehearsal's approach after its hidden tests, and both rehearsal causes", () => {
+    const html = render({
+      timed: true,
+      run: codingRun(8),
+      runNote:
+        "From the hidden tests, which ran once when the clock reached 0:00.",
+      approach: { plan: "One pass\nwith a map", cost: "O(n) time" },
+      resultNote: "It doesn't change your skill levels.",
+      time: {
+        heading: "Used all 30 minutes",
+        note: "The rehearsal timer ran out before you finished.",
+      },
+    });
+    const words = text(html);
+    expect(words).toContain("8 of 11 cases passed");
+    expect(words).toContain(
+      "From the hidden tests, which ran once when the clock reached 0:00.",
+    );
+    expect(words).not.toContain("From your last run");
+    expect(words.indexOf("8 of 11 cases passed")).toBeLessThan(
+      words.indexOf("Your approach"),
+    );
+    expect(words.indexOf("Your approach")).toBeLessThan(
+      words.indexOf("Score yourself"),
+    );
+    expect(words).toContain("One pass with a map O(n) time");
+    expect(words).toContain("Written before the editor opened.");
+    expect(words).toContain("Level 2, set by the tests");
+    expect(words).toContain("Not a pass yet");
+    expect(words).toContain("It doesn&#x27;t change your skill levels.");
+    expect(words).toContain("Used all 30 minutes");
+    expect(words).toContain("Could you explain every line?");
+    expect(words).toContain(
+      "Didn&#x27;t know the approach means it&#x27;s one to study in the chapter. Knew it but froze means it&#x27;s one to rehearse again.",
+    );
+    // The built label for a case that didn't pass stays as it is
+    expect(html).toMatch(/text-danger">Failed</);
+  });
+
+  it("says so when a coding rehearsal has no approach", () => {
+    const words = text(render({ timed: true, approach: null }));
+    expect(words).toContain(
+      "The clock ran out before the editor opened, so there&#x27;s no approach to show.",
+    );
+    expect(text(render({}))).not.toContain("Your approach");
+  });
+
+  it("shows an approach as plain text", () => {
+    for (const attack of ATTACKS) {
+      const html = render({
+        timed: true,
+        approach: { plan: attack, cost: attack },
+      });
+      const safe = escapeHtml(attack);
+      expect(html).toContain(`whitespace-pre-wrap">${safe}</p>`);
+      expect(html).toContain(`<p class="text-body">${safe}</p>`);
+      expect(html).not.toContain("<script>alert");
+      expect(html).not.toContain("<img src=x");
+      expect(html).not.toContain("<svg onload");
+    }
+  });
+
   it("names the missing cause when a miss is saved without one", () => {
     const html = render({
       run: codingRun(8),

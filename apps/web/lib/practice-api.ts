@@ -1,10 +1,13 @@
 import type {
+  ApproachBody,
   FinishPracticeBody,
   PracticeListResponse,
   PracticeSession,
   PracticeTimeBody,
   PracticeTimeResponse,
+  RehearsalCodeBody,
   StartPracticeBody,
+  SubmitRehearsalResponse,
 } from "@meritory/contracts";
 
 export type PracticeOutcome<T> =
@@ -14,10 +17,11 @@ export type PracticeOutcome<T> =
 async function send<T>(
   path: string,
   init: { method: "GET" | "POST"; body?: unknown; keepalive?: boolean },
+  area: "practice" | "code" = "practice",
 ): Promise<PracticeOutcome<T>> {
   let res: Response;
   try {
-    res = await fetch(`/api/v1/practice/${path}`, {
+    res = await fetch(`/api/v1/${area}/${path}`, {
       method: init.method,
       cache: "no-store",
       headers:
@@ -79,6 +83,32 @@ export function draftPractice(id: string, answer: string) {
     body: { answer },
     keepalive: true,
   });
+}
+
+/** Keeps a coding rehearsal's plan and cost, which opens its editor */
+export function saveApproach(id: string, body: ApproachBody) {
+  return send<PracticeSession>(`sessions/${encodeURIComponent(id)}/approach`, {
+    method: "POST",
+    body,
+  });
+}
+
+/** Keeps a coding rehearsal's code as written so far, also while the page is closing */
+export function draftCode(id: string, body: RehearsalCodeBody) {
+  return send<null>(`sessions/${encodeURIComponent(id)}/code`, {
+    method: "POST",
+    body,
+    keepalive: true,
+  });
+}
+
+/** Locks a coding rehearsal's code, which runs its hidden tests once */
+export function submitRehearsal(id: string, body: RehearsalCodeBody) {
+  return send<SubmitRehearsalResponse>(
+    `rehearsals/${encodeURIComponent(id)}/submit`,
+    { method: "POST", body },
+    "code",
+  );
 }
 
 export function finishPractice(id: string, body: FinishPracticeBody) {

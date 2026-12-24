@@ -1,6 +1,11 @@
 import rateLimit from "@fastify/rate-limit";
 import { scoreResult, selfCriteria, testScores } from "@meritory/content/score";
 import {
+  ApproachBody,
+  CODE_ERRORS,
+  CODING_REHEARSAL_MINUTES,
+  CodingRehearsalQuery,
+  CodingRehearsalResponse,
   type ErrorResponse,
   FinishPracticeBody,
   LockPracticeBody,
@@ -12,17 +17,21 @@ import {
   PracticeSession,
   PracticeTimeBody,
   PracticeTimeResponse,
+  type RehearsalBlock,
+  RehearsalCodeBody,
   StartPracticeBody,
   TransferChecksResponse,
 } from "@meritory/contracts";
 import { addDays, isKnowledgeGap, TRANSFER_DAYS } from "@meritory/learning";
-import type {
-  MistakeStore,
-  PracticeStore,
-  ScheduledCheck,
-  StoredMistake,
-  StoredPracticeSession,
-  StoredRun,
+import {
+  type FinishedPractice,
+  type MistakeStore,
+  type PracticeStore,
+  rehearsalWork,
+  type ScheduledCheck,
+  type StoredMistake,
+  type StoredPracticeSession,
+  type StoredRun,
 } from "@meritory/server";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import {
@@ -70,6 +79,9 @@ export const PRACTICE_LIMITS = {
 /** An answer of 20,000 characters can take up to 80 KB as UTF-8 */
 const ANSWER_BODY_LIMIT = 96 * 1024;
 
+/** Rehearsal code of 12,000 characters can take up to 48 KB as UTF-8 */
+const CODE_BODY_LIMIT = 64 * 1024;
+
 const NOT_FOUND: ErrorResponse = {
   code: "not_found",
   message: "That practice session doesn't exist.",
@@ -80,6 +92,22 @@ const FINISHED: ErrorResponse = {
   message: "This session is finished, so it can't change. Start a new one.",
 };
 
+const CODING_REHEARSAL: ErrorResponse = {
+  code: PRACTICE_ERRORS.codingRehearsal,
+  message: "A coding rehearsal locks when its code is submitted.",
+};
+
+export const NOT_CODING_REHEARSAL: ErrorResponse = {
+  code: PRACTICE_ERRORS.notCodingRehearsal,
+  message: "Only a coding rehearsal has an approach and hidden tests.",
+};
+
+export const REHEARSAL_CODE_TOO_LONG: ErrorResponse = {
+  code: CODE_ERRORS.codeTooLarge,
+  message:
+    "Your code and approach together are too long to keep. Shorten the code, then try again.",
+};
+
 function refuse(reply: FastifyReply, status: number, body: ErrorResponse) {
   return reply.code(status).send(body);
 }
@@ -88,6 +116,20 @@ const iso = (date: Date | null) => (date ? date.toISOString() : null);
 
 export function runJson(run: StoredRun) {
   return { ...run, ranAt: run.ranAt.toISOString() };
+}
+
+/** A coding rehearsal's approach and code, read from where its answer keeps them */
+function workJson(session: StoredPracticeSession) {
+  const timedCoding = session.kind === "coding" && session.mode === "rehearsal";
+  const work = timedCoding ? rehearsalWork(session.answer) : null;
+  return {
+    answer: timedCoding ? null : session.answer,
+    approach: work?.plan ? { plan: work.plan, cost: work.cost } : null,
+    code:
+      work?.language && work.code !== undefined
+        ? { language: work.language, text: work.code }
+        : null,
+  };
 }
 
 function sessionJson(
@@ -106,7 +148,7 @@ function sessionJson(
     endsAt: iso(session.endsAt),
     lockedAt: iso(session.lockedAt),
     finishedAt: iso(session.finishedAt),
-    answer: session.answer,
+    ...workJson(session),
     scores: session.scores,
     total: session.total,
     max: session.max,
@@ -314,6 +356,37 @@ export async function mixedPractice(
   };
 }
 
+/**
+ * Why a coding rehearsal can't start here. It's for a problem the learner
+ * hasn't solved, from a chapter they've finished a session in.
+ */
+export function rehearsalBlock(
+  finished: readonly Pick<
+    FinishedPractice,
+    "trackId" | "chapterId" | "exerciseId" | "passed"
+  >[],
+  { trackId, chapterId, exerciseId }: ExerciseKey,
+): RehearsalBlock | null {
+  const inTrack = finished.filter((session) => session.trackId === trackId);
+  if (
+    inTrack.some(
+      (session) => session.exerciseId === exerciseId && session.passed === true,
+    )
+  ) {
+    return "solved";
+  }
+  return inTrack.some((session) => session.chapterId === chapterId)
+    ? null
+    : "chapter-not-practised";
+}
+
+const BLOCKED: Record<RehearsalBlock, string> = {
+  solved:
+    "You've already passed this one. A rehearsal is for a problem you haven't solved.",
+  "chapter-not-practised":
+    "Finish a practice session in this chapter first. Then its problems open for rehearsal.",
+};
+
 /** The check a finish today would set */
 async function nextCheckFor(
   deps: PracticeReads,
@@ -374,15 +447,15 @@ export async function registerPracticeRoutes(
         });
       }
       const timed = mode === "rehearsal";
-      if (
-        timed !== (minutes !== undefined) ||
-        (timed && exercise.kind !== "design")
-      ) {
+      const coding = exercise.kind === "coding";
+      // The server sets a coding rehearsal's clock, so only a written one sends minutes
+      if ((timed && !coding) !== (minutes !== undefined)) {
         return refuse(reply, 400, {
           code: "validation_failed",
-          message: timed
-            ? "A rehearsal needs a design exercise and its minutes."
-            : "Only a rehearsal has minutes.",
+          message:
+            timed && !coding
+              ? "A written rehearsal needs its minutes."
+              : "Only a written rehearsal has minutes.",
         });
       }
       if (mixed) {
@@ -410,6 +483,25 @@ export async function registerPracticeRoutes(
         }
       }
       const now = deps.now();
+      if (timed && coding) {
+        // An open rehearsal is picked up again whatever has happened since it started
+        const open = await deps.store.openRehearsal(
+          user.id,
+          trackId,
+          exerciseId,
+          now,
+        );
+        const blocked = open
+          ? null
+          : rehearsalBlock(await deps.store.finished(user.id), request.body);
+        if (blocked) {
+          return refuse(reply, 409, {
+            code: PRACTICE_ERRORS.rehearsalNotOpen,
+            message: BLOCKED[blocked],
+          });
+        }
+      }
+      const clock = coding ? CODING_REHEARSAL_MINUTES : (minutes ?? 0);
       const today = await deps.today(user.id);
       const checks = await dueMistakeChecks(
         deps.mistakes,
@@ -435,9 +527,7 @@ export async function registerPracticeRoutes(
           mode,
           mixed: mixed ?? false,
           startedAt: now,
-          endsAt: timed
-            ? new Date(now.getTime() + (minutes ?? 0) * 60_000)
-            : null,
+          endsAt: timed ? new Date(now.getTime() + clock * 60_000) : null,
         },
         today,
         checking?.mistake.id,
@@ -539,6 +629,8 @@ export async function registerPracticeRoutes(
             code: PRACTICE_ERRORS.notRehearsal,
             message: "Only a rehearsal locks its answer.",
           });
+        case "coding":
+          return refuse(reply, 409, CODING_REHEARSAL);
         case "already_finished":
           return refuse(reply, 409, FINISHED);
         default:
@@ -582,6 +674,139 @@ export async function registerPracticeRoutes(
             code: PRACTICE_ERRORS.notRehearsal,
             message: "Only a rehearsal keeps a draft.",
           });
+        case "coding":
+          return refuse(reply, 409, CODING_REHEARSAL);
+        case "already_finished":
+          return refuse(reply, 409, FINISHED);
+        default:
+          return refuse(reply, 404, NOT_FOUND);
+      }
+    },
+  );
+
+  scope.get<{ Querystring: CodingRehearsalQuery }>(
+    "/practice/coding-rehearsal",
+    {
+      schema: {
+        summary: "Whether a coding rehearsal can start on an exercise",
+        tags: ["practice"],
+        querystring: CodingRehearsalQuery,
+        response: { 200: CodingRehearsalResponse },
+      },
+      config: perMinute(PRACTICE_LIMITS.reads, "practice-reads"),
+    },
+    async (request, reply) => {
+      const deps = view(request);
+      const { user } = request.current as CurrentSession;
+      const exercise = findExercise(deps.chapters, request.query);
+      if (exercise?.kind !== "coding") {
+        return refuse(reply, 404, {
+          code: "not_found",
+          message: "That coding exercise doesn't exist.",
+        });
+      }
+      const { trackId, exerciseId } = request.query;
+      const open = await deps.store.openRehearsal(
+        user.id,
+        trackId,
+        exerciseId,
+        deps.now(),
+      );
+      return {
+        minutes: CODING_REHEARSAL_MINUTES,
+        blocked: open
+          ? null
+          : rehearsalBlock(await deps.store.finished(user.id), request.query),
+      };
+    },
+  );
+
+  scope.post<{ Params: PracticeParams; Body: ApproachBody }>(
+    "/practice/sessions/:id/approach",
+    {
+      bodyLimit: 16 * 1024,
+      schema: {
+        summary:
+          "Keep a coding rehearsal's plan and cost, which opens its editor",
+        tags: ["practice"],
+        params: PracticeParams,
+        body: ApproachBody,
+        response: { 200: PracticeSession },
+      },
+      config: perMinute(PRACTICE_LIMITS.changes, "practice-changes"),
+    },
+    async (request, reply) => {
+      const deps = view(request);
+      const { user } = request.current as CurrentSession;
+      const result = await deps.store.saveApproach(
+        user.id,
+        request.params.id,
+        request.body,
+        deps.now(),
+      );
+      switch (result.kind) {
+        case "saved":
+          return described(deps, user.id, result.session);
+        case "already_given":
+          return refuse(reply, 409, {
+            code: PRACTICE_ERRORS.approachLocked,
+            message: "Your approach locked when the editor opened.",
+          });
+        case "locked":
+        case "too_late":
+          return refuse(reply, 409, {
+            code: PRACTICE_ERRORS.deadlinePassed,
+            message: "The clock ran out, so the approach can't change.",
+          });
+        case "not_coding_rehearsal":
+          return refuse(reply, 409, NOT_CODING_REHEARSAL);
+        case "already_finished":
+          return refuse(reply, 409, FINISHED);
+        default:
+          return refuse(reply, 404, NOT_FOUND);
+      }
+    },
+  );
+
+  scope.post<{ Params: PracticeParams; Body: RehearsalCodeBody }>(
+    "/practice/sessions/:id/code",
+    {
+      bodyLimit: CODE_BODY_LIMIT,
+      schema: {
+        summary: "Keep a coding rehearsal's code as written so far",
+        tags: ["practice"],
+        params: PracticeParams,
+        body: RehearsalCodeBody,
+      },
+      config: perMinute(PRACTICE_LIMITS.drafts, "practice-drafts"),
+    },
+    async (request, reply) => {
+      const deps = view(request);
+      const { user } = request.current as CurrentSession;
+      const result = await deps.store.saveCodeDraft(
+        user.id,
+        request.params.id,
+        request.body,
+        deps.now(),
+      );
+      switch (result.kind) {
+        case "saved":
+          return reply.code(204).send();
+        case "locked":
+        case "too_late":
+          return refuse(reply, 409, {
+            code: PRACTICE_ERRORS.deadlinePassed,
+            message: "The clock ran out, so the code can't change.",
+          });
+        case "no_approach":
+          return refuse(reply, 409, {
+            code: PRACTICE_ERRORS.approachNeeded,
+            message: "Give your approach before you write code.",
+          });
+        case "too_long":
+          return refuse(reply, 413, REHEARSAL_CODE_TOO_LONG);
+        case "not_coding_rehearsal":
+          return refuse(reply, 409, NOT_CODING_REHEARSAL);
         case "already_finished":
           return refuse(reply, 409, FINISHED);
         default:
@@ -702,7 +927,10 @@ export async function registerPracticeRoutes(
       if (coding && session.runs.length === 0) {
         return refuse(reply, 409, {
           code: PRACTICE_ERRORS.noRun,
-          message: "Run the tests before you finish.",
+          message:
+            session.mode === "rehearsal"
+              ? "The hidden tests haven't run yet. Run them before you finish."
+              : "Run the tests before you finish.",
         });
       }
       const result = resultOf(

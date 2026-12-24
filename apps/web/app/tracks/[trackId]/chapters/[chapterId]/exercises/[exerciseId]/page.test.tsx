@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const api = vi.hoisted(() => ({
   content: null as unknown,
   checks: null as unknown,
+  rehearsal: null as unknown,
 }));
 
 vi.mock("next/navigation", () => ({
@@ -21,6 +22,10 @@ vi.mock("@/lib/server-api", () => ({
   getTransferChecks: async () => {
     if (api.checks === "down") throw new Error("GET failed");
     return api.checks;
+  },
+  getCodingRehearsal: async () => {
+    if (api.rehearsal === "down") throw new Error("GET failed");
+    return api.rehearsal;
   },
 }));
 
@@ -174,6 +179,7 @@ describe("exercise page", () => {
   beforeEach(() => {
     api.content = content();
     api.checks = { checks: [] };
+    api.rehearsal = { minutes: 30, blocked: null };
   });
 
   const due = (exerciseId: string) => ({
@@ -248,8 +254,8 @@ describe("exercise page", () => {
     expect(html).toContain("Score my answer");
   });
 
-  it("gives a coding exercise an editor, with no rehearsal", async () => {
-    const html = await render("pair-sum", "rehearse");
+  it("gives a coding exercise an editor, with rehearsal on its own tab", async () => {
+    const html = await render("pair-sum");
     expect(html).toContain("Find two numbers.");
     expect(html).toContain("Run tests");
     expect(html).toContain("TypeScript");
@@ -260,7 +266,40 @@ describe("exercise page", () => {
     // The code shows while the editor loads after the page
     expect(html).toContain('aria-busy="true"');
     expect(html).not.toContain("Score my answer");
-    expect(html).not.toContain("Answer mode");
+    expect(currentTab(html)).toBe(`${PATH}/pair-sum`);
+    expect(html).toContain(`href="${PATH}/pair-sum?mode=rehearse"`);
+    expect(html).not.toContain("Start rehearsal");
+  });
+
+  it("rehearses a coding exercise in 30 minutes, with no editor or tests before it starts", async () => {
+    const html = await render("pair-sum", "rehearse");
+    expect(currentTab(html)).toBe(`${PATH}/pair-sum?mode=rehearse`);
+    expect(html).toContain("Find two numbers.");
+    expect(html).toContain("Rehearse in 30 minutes");
+    expect(html).toContain("Start rehearsal");
+    expect(html).toContain("Past rehearsals");
+    expect(html).not.toContain("Run tests");
+    expect(html).not.toContain("export function pairSum");
+    expect(html).not.toContain("<textarea");
+  });
+
+  it("says why a coding rehearsal can't start, in place of the button", async () => {
+    api.rehearsal = { minutes: 30, blocked: "chapter-not-practised" };
+    const early = await render("pair-sum", "rehearse");
+    expect(early).toContain("finished a practice session in this chapter");
+    expect(early).not.toContain("Start rehearsal");
+    api.rehearsal = { minutes: 30, blocked: "solved" };
+    const solved = await render("pair-sum", "rehearse");
+    expect(solved).toContain("You&#x27;ve already passed this one");
+    expect(solved).toContain("Back to the chapter");
+    expect(solved).not.toContain("Start rehearsal");
+  });
+
+  it("still offers the start when the check can't be read, since the server decides", async () => {
+    api.rehearsal = "down";
+    const html = await render("pair-sum", "rehearse");
+    expect(html).toContain("Rehearse in 30 minutes");
+    expect(html).toContain("Start rehearsal");
   });
 
   it("is not found for an unknown exercise", async () => {

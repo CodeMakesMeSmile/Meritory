@@ -24,6 +24,8 @@ export function CodeEditor({
   describedBy,
   onChange,
   onFull,
+  max,
+  focused,
 }: {
   ref?: Ref<CodeEditorHandle>;
   code: string;
@@ -33,6 +35,10 @@ export function CodeEditor({
   describedBy: string;
   onChange: (code: string) => void;
   onFull: () => void;
+  /** The most characters it holds, when that's under the usual cap */
+  max?: number;
+  /** Takes the cursor as soon as it's on the page */
+  focused?: boolean;
 }) {
   const parent = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
@@ -52,6 +58,7 @@ export function CodeEditor({
         handlers.current.onChange(value);
       },
       onFull: () => handlers.current.onFull(),
+      max,
     };
   }
 
@@ -75,6 +82,7 @@ export function CodeEditor({
     view.current = editor;
     shown.current = { code, language };
     highlight(editor, language);
+    if (focused) editor.focus();
     return () => {
       editor.destroy();
       view.current = null;

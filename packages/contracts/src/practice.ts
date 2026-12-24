@@ -1,6 +1,11 @@
 import { ID_PATTERN } from "@meritory/content";
 import Type, { type Static } from "typebox";
-import { CODE_LANGUAGES, type CodeLanguage, CodeRunResponse } from "./code.ts";
+import {
+  CODE_ERRORS,
+  CODE_LANGUAGES,
+  type CodeLanguage,
+  CodeRunResponse,
+} from "./code.ts";
 
 export const UUID =
   "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$";
@@ -19,6 +24,18 @@ export const MAX_RUNS = 100;
 
 /** Rehearsal answers still count this long after the clock runs out, for a slow connection */
 export const DEADLINE_GRACE_MS = 30_000;
+
+/** The clock on a coding rehearsal, which the server sets */
+export const CODING_REHEARSAL_MINUTES = 30;
+
+/** A rehearsal plan is a few sentences */
+export const MAX_PLAN = 2000;
+
+/** The time and space cost is one line */
+export const MAX_COST = 200;
+
+/** A rehearsal's code is kept with its approach, so it's shorter than practice code */
+export const MAX_REHEARSAL_CODE = 12000;
 
 /** What went wrong, one pick, asked only on a miss */
 export const PRACTICE_CAUSES = [
@@ -43,6 +60,24 @@ const Lesson = Type.String({
   pattern: "^[^\\u0000-\\u001f\\u007f]*$",
 });
 
+// At least one character that isn't a space
+const NOT_BLANK = "(?=\\s*\\S)";
+const Plan = Type.String({
+  maxLength: MAX_PLAN,
+  pattern: `^${NOT_BLANK}[^\\x00]*$`,
+});
+const Cost = Type.String({
+  maxLength: MAX_COST,
+  pattern: `^${NOT_BLANK}[^\\u0000-\\u001f\\u007f]*$`,
+});
+const Language = Type.Unsafe<CodeLanguage>(
+  Type.String({ pattern: `^(${CODE_LANGUAGES.join("|")})$` }),
+);
+const RehearsalCode = Type.String({
+  maxLength: MAX_REHEARSAL_CODE,
+  pattern: "^[^\\x00]*$",
+});
+
 export const PracticeMode = Type.Union([
   Type.Literal("practice"),
   Type.Literal("rehearsal"),
@@ -59,7 +94,7 @@ export const StartPracticeBody = Type.Object(
     mode: PracticeMode,
     /** Served by mixed practice, which only offers its own pick */
     mixed: Type.Optional(Type.Boolean()),
-    /** The rehearsal clock, only for a rehearsal */
+    /** The clock for a written rehearsal. A coding rehearsal's is set by the server. */
     minutes: Type.Optional(Type.Integer({ minimum: 1, maximum: 90 })),
   },
   { additionalProperties: false },
@@ -85,9 +120,7 @@ const Status = Type.Union([
 
 export const PracticeRun = Type.Object({
   id: Type.String(),
-  language: Type.Unsafe<CodeLanguage>(
-    Type.String({ pattern: `^(${CODE_LANGUAGES.join("|")})$` }),
-  ),
+  language: Language,
   status: Status,
   passed: Type.Integer({ minimum: 0 }),
   total: Type.Integer({ minimum: 0 }),
@@ -137,6 +170,12 @@ export const PracticeSession = Type.Object(
     lockedAt: Nullable(Time),
     finishedAt: Nullable(Time),
     answer: Nullable(Type.String()),
+    /** What a coding rehearsal's learner planned before the editor opened */
+    approach: Nullable(
+      Type.Object({ plan: Type.String(), cost: Type.String() }),
+    ),
+    /** A coding rehearsal's code as last kept, which is what locks */
+    code: Nullable(Type.Object({ language: Language, text: Type.String() })),
     scores: Type.Record(Type.String(), Type.Integer()),
     total: Nullable(Type.Integer()),
     max: Nullable(Type.Integer()),
@@ -207,6 +246,76 @@ export const LockPracticeBody = Type.Object(
   { additionalProperties: false },
 );
 export type LockPracticeBody = Static<typeof LockPracticeBody>;
+
+export const ApproachBody = Type.Object(
+  { plan: Plan, cost: Cost },
+  { additionalProperties: false },
+);
+export type ApproachBody = Static<typeof ApproachBody>;
+
+export const RehearsalCodeBody = Type.Object(
+  { language: Language, code: RehearsalCode },
+  { additionalProperties: false },
+);
+export type RehearsalCodeBody = Static<typeof RehearsalCodeBody>;
+
+const ExerciseQuery = {
+  trackId: ContentId,
+  chapterId: ContentId,
+  exerciseId: ContentId,
+};
+
+export const CodingRehearsalQuery = Type.Object(ExerciseQuery, {
+  additionalProperties: false,
+});
+export type CodingRehearsalQuery = Static<typeof CodingRehearsalQuery>;
+
+/** Why a coding rehearsal can't start on an exercise */
+export const REHEARSAL_BLOCKS = ["chapter-not-practised", "solved"] as const;
+export type RehearsalBlock = (typeof REHEARSAL_BLOCKS)[number];
+
+/** Whether a coding rehearsal can start on an exercise, and how long it runs */
+export const CodingRehearsalResponse = Type.Object(
+  {
+    minutes: Type.Integer({ minimum: 1 }),
+    /** Empty when it can start, or when one is already open */
+    blocked: Nullable(
+      Type.Unsafe<RehearsalBlock>(
+        Type.String({ pattern: `^(${REHEARSAL_BLOCKS.join("|")})$` }),
+      ),
+    ),
+  },
+  { $id: "CodingRehearsalResponse", additionalProperties: false },
+);
+export type CodingRehearsalResponse = Static<typeof CodingRehearsalResponse>;
+
+/** Why a locked rehearsal's tests haven't run yet */
+export const NOT_RUN_REASONS = [
+  CODE_ERRORS.runnerOffline,
+  CODE_ERRORS.runnerBusy,
+  CODE_ERRORS.runnerFailed,
+  CODE_ERRORS.runInProgress,
+] as const;
+export type NotRunReason = (typeof NOT_RUN_REASONS)[number];
+
+/** A coding rehearsal once it's locked, with its one run when the tests have run */
+export const SubmitRehearsalResponse = Type.Object(
+  {
+    lockedAt: Time,
+    /** The code that locked, which is the last one kept in time when the lock came late */
+    code: Type.Object({ language: Language, text: Type.String() }),
+    run: Nullable(PracticeRun),
+    /** The runner's answer with its messages, only from the request that ran the tests */
+    result: Nullable(CodeRunResponse),
+    notRun: Nullable(
+      Type.Unsafe<NotRunReason>(
+        Type.String({ pattern: `^(${NOT_RUN_REASONS.join("|")})$` }),
+      ),
+    ),
+  },
+  { $id: "SubmitRehearsalResponse", additionalProperties: false },
+);
+export type SubmitRehearsalResponse = Static<typeof SubmitRehearsalResponse>;
 
 export const FinishPracticeBody = Type.Object(
   {
@@ -313,4 +422,10 @@ export const PRACTICE_ERRORS = {
   noRun: "practice_no_run",
   causeDoesntFit: "practice_cause_doesnt_fit",
   lineNeeded: "practice_line_needed",
+  rehearsalNotOpen: "practice_rehearsal_not_open",
+  testsHidden: "practice_tests_hidden",
+  notCodingRehearsal: "practice_not_coding_rehearsal",
+  codingRehearsal: "practice_coding_rehearsal",
+  approachNeeded: "practice_approach_needed",
+  approachLocked: "practice_approach_locked",
 } as const;

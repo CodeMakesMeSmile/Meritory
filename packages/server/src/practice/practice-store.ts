@@ -154,18 +154,90 @@ export type RunResult =
   /** Marked when the run earned a revision mark */
   | { kind: "saved"; run: StoredRun; marked: boolean }
   | Closed
-  | { kind: "not_coding" }
+  | { kind: "not_coding" | "rehearsal" }
   | { kind: "full" };
 
 export type DraftResult =
   | { kind: "saved" | "locked" | "too_late" }
   | Closed
-  | { kind: "not_rehearsal" };
+  | { kind: "not_rehearsal" | "coding" };
 
 export type LockResult =
   | { kind: "locked" | "too_late"; session: StoredPracticeSession }
   | Closed
-  | { kind: "not_rehearsal" };
+  | { kind: "not_rehearsal" | "coding" };
+
+/** A coding rehearsal's approach and code, kept together as JSON in the session's answer */
+export interface RehearsalWork {
+  /** Empty when the clock ran out before the editor opened */
+  plan: string;
+  cost: string;
+  language?: StoredRun["language"];
+  code?: string;
+}
+
+export interface RehearsalCode {
+  language: StoredRun["language"];
+  code: string;
+}
+
+type NotCodingRehearsal = { kind: "not_coding_rehearsal" };
+
+export type ApproachResult =
+  | { kind: "saved"; session: StoredPracticeSession }
+  | Closed
+  | NotCodingRehearsal
+  | { kind: "locked" | "too_late" | "already_given" };
+
+export type CodeDraftResult =
+  | { kind: "saved" | "locked" | "too_late" | "no_approach" | "too_long" }
+  | Closed
+  | NotCodingRehearsal;
+
+export type CodeLockResult =
+  /** With the code that locked, which is the last one kept in time when the lock came late */
+  | { kind: "locked"; session: StoredPracticeSession; code: RehearsalCode }
+  | Closed
+  | NotCodingRehearsal
+  | { kind: "too_long" };
+
+export type HiddenRunResult =
+  | { kind: "saved" | "already_ran"; run: StoredRun }
+  | Closed
+  | { kind: "not_locked" };
+
+/** The most the answer column holds */
+const MAX_STORED_ANSWER = 20000;
+
+const LANGUAGES: readonly string[] = ["typescript", "python"];
+
+/** Reads what a coding rehearsal kept in its answer, or nothing when it kept none */
+export function rehearsalWork(answer: string | null): RehearsalWork | null {
+  if (answer === null) return null;
+  try {
+    const value: unknown = JSON.parse(answer);
+    if (typeof value !== "object" || value === null) return null;
+    const { plan, cost, language, code } = value as Record<string, unknown>;
+    if (typeof plan !== "string" || typeof cost !== "string") return null;
+    return {
+      plan,
+      cost,
+      ...(typeof language === "string" && LANGUAGES.includes(language)
+        ? { language: language as StoredRun["language"] }
+        : {}),
+      ...(typeof code === "string" ? { code } : {}),
+    };
+  } catch {
+    return null;
+  }
+}
+
+const isCodingRehearsal = (
+  session: SessionRow,
+): session is SessionRow & { endsAt: Date } =>
+  session.kind === "coding" &&
+  session.mode === "rehearsal" &&
+  session.endsAt !== null;
 
 /** The most time one session can hold, a whole day */
 export const MAX_ACTIVE_SECONDS = 86_400;
@@ -228,6 +300,20 @@ function scheduled(row: ScheduledCheck | undefined): ScheduledCheck | null {
 
 const lesserOf = (a: Date, b: Date) => (a.getTime() < b.getTime() ? a : b);
 
+type RunRow = Omit<StoredRun, "language" | "status"> & {
+  sessionId: string;
+  language: string;
+  status: string;
+};
+
+function storedRun({ sessionId: _session, ...run }: RunRow): StoredRun {
+  return {
+    ...run,
+    language: run.language as StoredRun["language"],
+    status: run.status as RunStatus,
+  };
+}
+
 /** Adds each session's scores and runs, leaving the code of each run in the database */
 async function withDetails(
   db: Reader,
@@ -279,13 +365,7 @@ async function withDetails(
         .filter((score) => score.sessionId === row.id)
         .map((score) => [score.criterionId, score.level]),
     ),
-    runs: runs
-      .filter((run) => run.sessionId === row.id)
-      .map(({ sessionId: _session, ...run }) => ({
-        ...run,
-        language: run.language as StoredRun["language"],
-        status: run.status as RunStatus,
-      })),
+    runs: runs.filter((run) => run.sessionId === row.id).map(storedRun),
     checkFor:
       missed.find((mistake) => mistake.id === row.mistakeId)?.exerciseId ??
       checking.find((check) => check.sessionId === row.id)?.exerciseId ??
@@ -574,6 +654,8 @@ export function createPracticeStore(
         if (!session) return { kind: "not_found" };
         if (session.finishedAt) return { kind: "already_finished" };
         if (session.kind !== "coding") return { kind: "not_coding" };
+        // A rehearsal's tests run once, from its lock
+        if (session.mode === "rehearsal") return { kind: "rehearsal" };
         const [saved] = await tx
           .select({ runs: count() })
           .from(practiceRuns)
@@ -588,22 +670,190 @@ export function createPracticeStore(
           .insert(practiceRuns)
           .values({ ...run, sessionId, passed, total: run.tests.length })
           .returning(RUN_COLUMNS);
-        const { sessionId: _session, ...stored } = row as typeof row & object;
+        const stored = storedRun(row as RunRow);
         // Only a revision can rise, so the session's first run earns nothing
         const before = best?.passed ?? null;
         const marked =
           before !== null &&
           passed > before &&
           (await awardRevision(tx, session, stored.id, stored.ranAt));
+        return { kind: "saved", marked, run: stored };
+      });
+    },
+
+    /** The open rehearsal on an exercise, and whether its clock is still running */
+    async openRehearsal(
+      userId: string,
+      trackId: string,
+      exerciseId: string,
+      now: Date,
+    ): Promise<{ id: string; running: boolean } | null> {
+      const row = await openSession(db, {
+        userId,
+        trackId,
+        exerciseId,
+        mode: "rehearsal",
+      });
+      if (!row?.endsAt) return null;
+      return {
+        id: row.id,
+        running:
+          row.lockedAt === null &&
+          now.getTime() <= row.endsAt.getTime() + limits.deadlineGraceMs,
+      };
+    },
+
+    /** Keeps a coding rehearsal's plan and cost, once, which opens its editor */
+    async saveApproach(
+      userId: string,
+      id: string,
+      approach: { plan: string; cost: string },
+      now: Date,
+    ): Promise<ApproachResult> {
+      return db.transaction(async (tx) => {
+        const session = await ownSessionForUpdate(tx, userId, id);
+        if (!session) return { kind: "not_found" };
+        if (session.finishedAt) return { kind: "already_finished" };
+        if (!isCodingRehearsal(session))
+          return { kind: "not_coding_rehearsal" };
+        const plan = approach.plan.trim();
+        const cost = approach.cost.trim();
+        const work = rehearsalWork(session.answer);
+        if (work?.plan) {
+          // A retry of the save that opened the editor gets the same answer
+          return work.plan === plan && work.cost === cost
+            ? { kind: "saved", session: await detailsOf(tx, session) }
+            : { kind: "already_given" };
+        }
+        if (session.lockedAt) return { kind: "locked" };
+        if (now.getTime() > session.endsAt.getTime() + limits.deadlineGraceMs)
+          return { kind: "too_late" };
+        const [row] = await tx
+          .update(practiceSessions)
+          .set({ answer: JSON.stringify({ plan, cost }) })
+          .where(eq(practiceSessions.id, id))
+          .returning();
         return {
           kind: "saved",
-          marked,
-          run: {
-            ...stored,
-            language: stored.language as StoredRun["language"],
-            status: stored.status as RunStatus,
-          },
+          session: await detailsOf(tx, row as SessionRow),
         };
+      });
+    },
+
+    /** Keeps a coding rehearsal's code as written so far, so a late lock still has it */
+    async saveCodeDraft(
+      userId: string,
+      id: string,
+      sent: RehearsalCode,
+      now: Date,
+    ): Promise<CodeDraftResult> {
+      return db.transaction(async (tx) => {
+        const session = await ownSessionForUpdate(tx, userId, id);
+        if (!session) return { kind: "not_found" };
+        if (session.finishedAt) return { kind: "already_finished" };
+        if (!isCodingRehearsal(session))
+          return { kind: "not_coding_rehearsal" };
+        if (session.lockedAt) return { kind: "locked" };
+        if (now.getTime() > session.endsAt.getTime() + limits.deadlineGraceMs)
+          return { kind: "too_late" };
+        const work = rehearsalWork(session.answer);
+        if (!work?.plan) return { kind: "no_approach" };
+        const answer = JSON.stringify({ ...work, ...sent });
+        if (answer.length > MAX_STORED_ANSWER) return { kind: "too_long" };
+        await tx
+          .update(practiceSessions)
+          .set({ answer })
+          .where(eq(practiceSessions.id, id));
+        return { kind: "saved" };
+      });
+    },
+
+    /**
+     * Locks a coding rehearsal's code, which counts only up to the deadline
+     * and its grace, and only once the approach is in. Its tests run on what
+     * this keeps, never on anything sent later.
+     */
+    async lockCode(
+      userId: string,
+      id: string,
+      sent: RehearsalCode,
+      now: Date,
+    ): Promise<CodeLockResult> {
+      return db.transaction(async (tx) => {
+        const session = await ownSessionForUpdate(tx, userId, id);
+        if (!session) return { kind: "not_found" };
+        if (session.finishedAt) return { kind: "already_finished" };
+        if (!isCodingRehearsal(session))
+          return { kind: "not_coding_rehearsal" };
+        const work = rehearsalWork(session.answer);
+        if (session.lockedAt) {
+          return {
+            kind: "locked",
+            session: await detailsOf(tx, session),
+            code: {
+              language: work?.language ?? sent.language,
+              code: work?.code ?? "",
+            },
+          };
+        }
+        const late =
+          now.getTime() > session.endsAt.getTime() + limits.deadlineGraceMs;
+        const drafted = {
+          language: work?.language ?? sent.language,
+          code: work?.code ?? "",
+        };
+        // A late lock keeps the last draft, and no approach means no code yet
+        const code = !work?.plan
+          ? { language: sent.language, code: "" }
+          : late
+            ? drafted
+            : sent;
+        const answer = JSON.stringify({
+          plan: work?.plan ?? "",
+          cost: work?.cost ?? "",
+          ...code,
+        });
+        if (answer.length > MAX_STORED_ANSWER) return { kind: "too_long" };
+        const [row] = await tx
+          .update(practiceSessions)
+          .set({
+            lockedAt: late ? session.endsAt : lesserOf(now, session.endsAt),
+            answer,
+          })
+          .where(eq(practiceSessions.id, id))
+          .returning();
+        return {
+          kind: "locked",
+          session: await detailsOf(tx, row as SessionRow),
+          code,
+        };
+      });
+    },
+
+    /** Saves a locked rehearsal's one run, which earns no marks */
+    async addHiddenRun(
+      userId: string,
+      sessionId: string,
+      run: NewRun,
+    ): Promise<HiddenRunResult> {
+      return db.transaction(async (tx) => {
+        const session = await ownSessionForUpdate(tx, userId, sessionId);
+        if (!session) return { kind: "not_found" };
+        if (session.finishedAt) return { kind: "already_finished" };
+        if (!isCodingRehearsal(session) || !session.lockedAt)
+          return { kind: "not_locked" };
+        const [earlier] = await tx
+          .select(RUN_COLUMNS)
+          .from(practiceRuns)
+          .where(eq(practiceRuns.sessionId, sessionId))
+          .limit(1);
+        if (earlier) return { kind: "already_ran", run: storedRun(earlier) };
+        const passed = run.tests.filter((t) => t.status === "pass").length;
+        const [row] = await tx
+          .insert(practiceRuns)
+          .values({ ...run, sessionId, passed, total: run.tests.length })
+          .returning(RUN_COLUMNS);
+        return { kind: "saved", run: storedRun(row as RunRow) };
       });
     },
 
@@ -620,6 +870,7 @@ export function createPracticeStore(
         if (session.finishedAt) return { kind: "already_finished" };
         if (session.mode !== "rehearsal" || !session.endsAt)
           return { kind: "not_rehearsal" };
+        if (session.kind === "coding") return { kind: "coding" };
         if (session.lockedAt)
           return { kind: "locked", session: await detailsOf(tx, session) };
         const late =
@@ -654,6 +905,7 @@ export function createPracticeStore(
         if (session.finishedAt) return { kind: "already_finished" };
         if (session.mode !== "rehearsal" || !session.endsAt)
           return { kind: "not_rehearsal" };
+        if (session.kind === "coding") return { kind: "coding" };
         if (session.lockedAt) return { kind: "locked" };
         if (now.getTime() > session.endsAt.getTime() + limits.deadlineGraceMs)
           return { kind: "too_late" };

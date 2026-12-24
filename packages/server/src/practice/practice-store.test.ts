@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { SQL_ATTACKS } from "@meritory/security-testing";
+import { HTML_ATTACKS, SQL_ATTACKS } from "@meritory/security-testing";
 import { eq } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
 import { createDatabase } from "../db/client.ts";
@@ -10,6 +10,7 @@ import {
   type FinishInput,
   type NewPracticeSession,
   type NewRun,
+  rehearsalWork,
   type ScheduledCheck,
 } from "./practice-store.ts";
 
@@ -89,6 +90,12 @@ describe.skipIf(!url)("practice store against Postgres", () => {
   });
 
   const finish = { scores: { approach: 3 }, total: 3, max: 4, passed: false };
+
+  async function startedPractice(userId: string) {
+    const input = coding(userId, { exerciseId: "council-seats" });
+    await store.start(input);
+    return input;
+  }
 
   it("starts a session with the versions it began on", async () => {
     const userId = await users.create();
@@ -241,6 +248,232 @@ describe.skipIf(!url)("practice store against Postgres", () => {
     expect((await store.addRun(userId, input.id, run())).kind).toBe(
       "already_finished",
     );
+  });
+
+  const timedCoding = (userId: string) =>
+    coding(userId, { mode: "rehearsal", endsAt: later(30 * MINUTE) });
+
+  const APPROACH = { plan: "One pass with a map", cost: "O(n) time" };
+  const TS = { language: "typescript" as const, code: "export {}" };
+
+  it("keeps a coding rehearsal's approach and code as JSON in its answer", async () => {
+    const userId = await users.create();
+    const input = timedCoding(userId);
+    await store.start(input);
+    expect(
+      (await store.saveCodeDraft(userId, input.id, TS, later(MINUTE))).kind,
+    ).toBe("no_approach");
+    const padded = { plan: `  ${APPROACH.plan}\n`, cost: ` ${APPROACH.cost} ` };
+    const saved = await store.saveApproach(userId, input.id, padded, start);
+    expect(saved).toMatchObject({
+      kind: "saved",
+      session: { answer: '{"plan":"One pass with a map","cost":"O(n) time"}' },
+    });
+    expect(
+      (await store.saveApproach(userId, input.id, APPROACH, later(MINUTE)))
+        .kind,
+    ).toBe("saved");
+    expect(
+      (
+        await store.saveApproach(
+          userId,
+          input.id,
+          { ...APPROACH, plan: "Sort first" },
+          later(MINUTE),
+        )
+      ).kind,
+    ).toBe("already_given");
+    expect(
+      (await store.saveCodeDraft(userId, input.id, TS, later(MINUTE))).kind,
+    ).toBe("saved");
+    expect((await store.session(userId, input.id))?.answer).toBe(
+      '{"plan":"One pass with a map","cost":"O(n) time","language":"typescript","code":"export {}"}',
+    );
+  });
+
+  it("keeps attack strings in an approach and code as plain text", async () => {
+    const userId = await users.create();
+    const input = timedCoding(userId);
+    await store.start(input);
+    const plan = [...SQL_ATTACKS, ...HTML_ATTACKS].join("\n");
+    const cost = `${SQL_ATTACKS[2]} ${HTML_ATTACKS[0]}`;
+    const code = { language: "python" as const, code: plan };
+    await store.saveApproach(userId, input.id, { plan, cost }, start);
+    await store.saveCodeDraft(userId, input.id, code, later(MINUTE));
+    const session = await store.session(userId, input.id);
+    expect(rehearsalWork(session?.answer ?? null)).toEqual({
+      plan,
+      cost,
+      ...code,
+    });
+  });
+
+  it("reads nothing from an answer that isn't a rehearsal's work", () => {
+    for (const answer of [null, "", "A written answer", "[]", '{"plan":1}']) {
+      expect(rehearsalWork(answer)).toBeNull();
+    }
+    expect(
+      rehearsalWork('{"plan":"p","cost":"c","language":"ruby","code":7}'),
+    ).toEqual({ plan: "p", cost: "c" });
+  });
+
+  it("locks rehearsal code on what came in time", async () => {
+    const userId = await users.create();
+    const onTime = timedCoding(userId);
+    await store.start(onTime);
+    await store.saveApproach(userId, onTime.id, APPROACH, start);
+    const locked = await store.lockCode(
+      userId,
+      onTime.id,
+      TS,
+      later(30 * MINUTE + 20_000),
+    );
+    expect(locked).toMatchObject({
+      kind: "locked",
+      code: TS,
+      session: { lockedAt: later(30 * MINUTE) },
+    });
+    // A retry leaves the first lock as it was
+    const again = await store.lockCode(
+      userId,
+      onTime.id,
+      { ...TS, code: "changed" },
+      later(31 * MINUTE),
+    );
+    expect(again).toMatchObject({ kind: "locked", code: TS });
+    await store.finish(userId, onTime.id, finish, later(32 * MINUTE));
+
+    const late = timedCoding(userId);
+    await store.start(late);
+    await store.saveApproach(userId, late.id, APPROACH, start);
+    const draft = { language: "python" as const, code: "pass" };
+    await store.saveCodeDraft(userId, late.id, draft, later(29 * MINUTE));
+    expect(
+      (
+        await store.saveCodeDraft(
+          userId,
+          late.id,
+          TS,
+          later(30 * MINUTE + 31_000),
+        )
+      ).kind,
+    ).toBe("too_late");
+    expect(
+      await store.lockCode(userId, late.id, TS, later(30 * MINUTE + 31_000)),
+    ).toMatchObject({
+      kind: "locked",
+      code: draft,
+      session: { lockedAt: later(30 * MINUTE) },
+    });
+    expect(
+      (await store.saveCodeDraft(userId, late.id, TS, later(MINUTE))).kind,
+    ).toBe("locked");
+  });
+
+  it("locks with no code when the approach never came", async () => {
+    const userId = await users.create();
+    const input = timedCoding(userId);
+    await store.start(input);
+    const locked = await store.lockCode(userId, input.id, TS, later(MINUTE));
+    expect(locked).toMatchObject({
+      kind: "locked",
+      code: { language: "typescript", code: "" },
+      session: {
+        answer: '{"plan":"","cost":"","language":"typescript","code":""}',
+      },
+    });
+    expect(
+      (await store.saveApproach(userId, input.id, APPROACH, later(MINUTE)))
+        .kind,
+    ).toBe("locked");
+  });
+
+  it("saves a locked rehearsal's one run, for its owner only", async () => {
+    const userId = await users.create();
+    const other = await users.create();
+    const input = timedCoding(userId);
+    await store.start(input);
+    expect((await store.addHiddenRun(userId, input.id, run())).kind).toBe(
+      "not_locked",
+    );
+    expect((await store.addRun(userId, input.id, run())).kind).toBe(
+      "rehearsal",
+    );
+    await store.lockCode(userId, input.id, TS, later(MINUTE));
+    expect((await store.addHiddenRun(other, input.id, run())).kind).toBe(
+      "not_found",
+    );
+    const saved = await store.addHiddenRun(userId, input.id, run());
+    expect(saved).toMatchObject({
+      kind: "saved",
+      run: { passed: 1, total: 2 },
+    });
+    const again = await store.addHiddenRun(
+      userId,
+      input.id,
+      run({ status: "pass", ranAt: later(2 * MINUTE) }),
+    );
+    expect(again).toMatchObject({
+      kind: "already_ran",
+      run: { status: "fail", passed: 1 },
+    });
+    expect((await store.session(userId, input.id))?.runs).toHaveLength(1);
+    const practice = coding(userId, { exerciseId: "council-seats" });
+    await store.start(practice);
+    expect((await store.addHiddenRun(userId, practice.id, run())).kind).toBe(
+      "not_locked",
+    );
+  });
+
+  it("keeps the written routes and the coding ones apart", async () => {
+    const userId = await users.create();
+    const written = rehearsal(userId);
+    const timed = timedCoding(userId);
+    await store.start(written);
+    await store.start(timed);
+    expect((await store.lock(userId, timed.id, "x", start)).kind).toBe(
+      "coding",
+    );
+    expect((await store.saveDraft(userId, timed.id, "x", start)).kind).toBe(
+      "coding",
+    );
+    for (const id of [written.id, (await startedPractice(userId)).id]) {
+      expect((await store.saveApproach(userId, id, APPROACH, start)).kind).toBe(
+        "not_coding_rehearsal",
+      );
+      expect((await store.saveCodeDraft(userId, id, TS, start)).kind).toBe(
+        "not_coding_rehearsal",
+      );
+      expect((await store.lockCode(userId, id, TS, start)).kind).toBe(
+        "not_coding_rehearsal",
+      );
+    }
+  });
+
+  it("says whether an exercise's rehearsal is still on the clock", async () => {
+    const userId = await users.create();
+    const other = await users.create();
+    const key = [userId, "dsa", "share-the-bill"] as const;
+    expect(await store.openRehearsal(...key, start)).toBeNull();
+    const input = timedCoding(userId);
+    await store.start(input);
+    expect(await store.openRehearsal(...key, later(MINUTE))).toEqual({
+      id: input.id,
+      running: true,
+    });
+    expect(
+      await store.openRehearsal(other, "dsa", "share-the-bill", start),
+    ).toBeNull();
+    expect(
+      await store.openRehearsal(...key, later(30 * MINUTE + 31_000)),
+    ).toEqual({ id: input.id, running: false });
+    await store.lockCode(userId, input.id, TS, later(MINUTE));
+    expect(await store.openRehearsal(...key, later(2 * MINUTE))).toEqual({
+      id: input.id,
+      running: false,
+    });
+    await store.finish(userId, input.id, finish, later(3 * MINUTE));
+    expect(await store.openRehearsal(...key, later(4 * MINUTE))).toBeNull();
   });
 
   it("locks a rehearsal answer before the deadline and its grace", async () => {

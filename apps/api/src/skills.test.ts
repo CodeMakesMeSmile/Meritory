@@ -236,17 +236,25 @@ describe.skipIf(!url)("skills against Postgres", () => {
       },
       day,
     );
-    if (!design) {
-      await practice.addRun(userId, id, {
-        language: "python",
-        status: tests.every((test) => test === "pass") ? "pass" : "fail",
-        tests: tests.map((status, i) => ({ name: `case ${i}`, status })),
-        code: "pass",
-        durationMs: 10,
-        ranAt: time,
-      });
+    const run = {
+      language: "python" as const,
+      status: tests.every((test) => test === "pass")
+        ? ("pass" as const)
+        : ("fail" as const),
+      tests: tests.map((status, i) => ({ name: `case ${i}`, status })),
+      code: "pass",
+      durationMs: 10,
+      ranAt: time,
+    };
+    if (design) {
+      if (mode === "rehearsal") await practice.lock(userId, id, "Answer", time);
+    } else if (mode === "rehearsal") {
+      // A coding rehearsal's one run comes from its lock
+      await practice.lockCode(userId, id, run, time);
+      await practice.addHiddenRun(userId, id, run);
+    } else {
+      await practice.addRun(userId, id, run);
     }
-    if (mode === "rehearsal") await practice.lock(userId, id, "Answer", time);
     const done = await practice.finish(
       userId,
       id,
@@ -393,6 +401,22 @@ describe.skipIf(!url)("skills against Postgres", () => {
       level: "independent",
       passes: [{ exerciseId: "council-seats", as: "transfer-check" }],
     });
+  });
+
+  it("lists a passed coding rehearsal without raising the level", async () => {
+    const { id, skill } = await learner();
+    await recalledOn(id, ["pair-a", "pair-b"]);
+    expect((await skill("find-pairs")).level).toBe("learning");
+    await practised(id, "share-the-bill", { mode: "rehearsal" });
+    expect(await skill("find-pairs")).toMatchObject({
+      level: "learning",
+      passes: [
+        { exerciseId: "share-the-bill", as: "rehearsal", scoredBy: "tests" },
+      ],
+    });
+    // The same pass in practice is what counts
+    await practised(id, "share-the-bill");
+    expect((await skill("find-pairs")).level).toBe("independent");
   });
 
   it("labels a design pass as self-scored, and lists rehearsals without counting them", async () => {
