@@ -1,3 +1,4 @@
+import { namedTracks } from "@meritory/recall-client";
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import Link from "next/link";
@@ -5,6 +6,7 @@ import { unstable_rethrow } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
 import { buttonClass, linkClass } from "@/components/button";
 import { Markdown } from "@/components/markdown";
+import { StampNamesProvider } from "@/components/stamp-names";
 import { chapterPath, findChapter } from "@/lib/content";
 import { NONCE_HEADER } from "@/lib/csp";
 import { findExercise } from "@/lib/practice";
@@ -141,34 +143,36 @@ export default async function MixedPracticePage() {
 
   return (
     <AppShell page="home" user={me}>
-      <div className="mx-auto flex max-w-170 flex-col gap-8">
-        <header className="flex flex-col gap-2">
-          <Breadcrumb />
-          <h1 className="text-display">{exercise.title}</h1>
-          <p className="text-small text-secondary">
-            {exercise.kind === "design" ? "Written answer" : "Coding"},{" "}
-            {DIFFICULTY[exercise.difficulty]}. The chapter stays hidden until
-            you finish, so pick the pattern from the problem.
-          </p>
-        </header>
-        {exercise.kind === "design" ? (
-          <DesignPractice
-            key={exercise.id}
-            {...shared}
-            version={exercise.version}
-            answer={exercise.answer}
-          />
-        ) : (
-          <CodePractice
-            key={exercise.id}
-            {...shared}
-            signature={exercise.signature}
-            languages={exercise.languages}
-            preferred={settings?.settings.codeLanguage ?? "typescript"}
-            nonce={requestHeaders.get(NONCE_HEADER) ?? undefined}
-          />
-        )}
-      </div>
+      <StampNamesProvider tracks={namedTracks([track])} timeZone={me.timeZone}>
+        <div className="mx-auto flex max-w-170 flex-col gap-8">
+          <header className="flex flex-col gap-2">
+            <Breadcrumb />
+            <h1 className="text-display">{exercise.title}</h1>
+            <p className="text-small text-secondary">
+              {exercise.kind === "design" ? "Written answer" : "Coding"},{" "}
+              {DIFFICULTY[exercise.difficulty]}. The chapter stays hidden until
+              you finish, so pick the pattern from the problem.
+            </p>
+          </header>
+          {exercise.kind === "design" ? (
+            <DesignPractice
+              key={exercise.id}
+              {...shared}
+              version={exercise.version}
+              answer={exercise.answer}
+            />
+          ) : (
+            <CodePractice
+              key={exercise.id}
+              {...shared}
+              signature={exercise.signature}
+              languages={exercise.languages}
+              preferred={settings?.settings.codeLanguage ?? "typescript"}
+              nonce={requestHeaders.get(NONCE_HEADER) ?? undefined}
+            />
+          )}
+        </div>
+      </StampNamesProvider>
     </AppShell>
   );
 }

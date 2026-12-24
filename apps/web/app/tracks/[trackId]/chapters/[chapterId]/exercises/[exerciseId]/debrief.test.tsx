@@ -1,9 +1,15 @@
 import { ATTACKS, escapeHtml } from "@meritory/security-testing";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { StampNamesProvider } from "@/components/stamp-names";
 import { checkAnswers, type DebriefAnswers, NO_ANSWERS } from "@/lib/debrief";
 import type { Rubric } from "@/lib/practice";
-import { Debrief, type DebriefProps, type DebriefRun } from "./debrief";
+import {
+  Debrief,
+  type DebriefProps,
+  type DebriefRun,
+  StampsEarned,
+} from "./debrief";
 
 const coding = {
   id: "coding-practice",
@@ -444,5 +450,102 @@ describe("Debrief", () => {
       });
       expect(html).toContain(escapeHtml(attack));
     }
+  });
+
+  it("shows the marks a save earned, with the stamp it pressed", () => {
+    const words = text(
+      render({
+        initial: {
+          status: "saved",
+          gains: {
+            marks: 5,
+            stamps: [
+              { kind: "first-entry", earnedAt: "2026-11-03T15:00:00.000Z" },
+            ],
+          },
+        },
+      }),
+    );
+    expect(words).toContain(
+      "+5 marks Honest debriefs count as evidence, pass or not. First entry stamp, 3 Nov 2026",
+    );
+    expect(words.indexOf("Debrief saved")).toBeLessThan(
+      words.indexOf("+5 marks"),
+    );
+    expect(words).not.toContain("Recorded");
+  });
+
+  it("gives each of several stamps its own date, and no date for the Debrief", () => {
+    const words = text(
+      renderToStaticMarkup(
+        <StampsEarned
+          open
+          onClose={() => {}}
+          stamps={[
+            {
+              kind: "on-record",
+              weeks: 12,
+              earnedAt: "2026-12-14T15:00:00.000Z",
+            },
+            { kind: "first-entry", earnedAt: "2026-12-23T15:00:00.000Z" },
+          ]}
+        />,
+      ),
+    );
+    expect(words).toContain("From this Debrief. They stay on Progress");
+    expect(words).toContain("On record for 12 weeks , 14 Dec 2026");
+    expect(words).toContain("First entry , 23 Dec 2026");
+  });
+
+  it("names a rank stamp with the track from the page", () => {
+    const html = renderToStaticMarkup(
+      <StampNamesProvider
+        tracks={[{ id: "dsa", title: "Data structures", chapters: [] }]}
+        timeZone="America/Toronto"
+      >
+        <Debrief
+          kind="design"
+          rubric={design}
+          requires={[]}
+          sessionId="6eb9b581-dd5d-4009-9975-04eccd55e61a"
+          scores={{ requirements: 3, "trade-offs": 3 }}
+          answers={NO_ANSWERS}
+          onAnswers={() => {}}
+          time={{ heading: "20 minutes", note: "Counted while open." }}
+          extra={{}}
+          chapter={{ title: "Caching", href: "/tracks/dsa/chapters/caching" }}
+          onBack={() => {}}
+          onSaved={() => {}}
+          onPracticeAgain={() => {}}
+          initial={{
+            status: "saved",
+            gains: {
+              marks: 5,
+              stamps: [
+                {
+                  kind: "rank",
+                  trackId: "dsa",
+                  rank: "checked",
+                  earnedAt: "2026-11-03T03:00:00.000Z",
+                },
+              ],
+            },
+          }}
+        />
+      </StampNamesProvider>,
+    );
+    // The learner's own day, which is still November 2 in Toronto
+    expect(text(html)).toContain("DSA track checked stamp, 2 Nov 2026");
+    expect(html).toContain("DSA TRACK");
+    expect(html).toMatch(/<svg[^>]*aria-hidden="true"[^>]*pressed-seal/);
+  });
+
+  it.each([
+    ["nothing new was earned", { marks: 0, stamps: [] }],
+    ["the reads around the save failed", { marks: null, stamps: [] }],
+  ])("shows no marks when %s", (_, gains) => {
+    const words = text(render({ initial: { status: "saved", gains } }));
+    expect(words).toContain("Debrief saved");
+    expect(words).not.toMatch(/marks|stamp/i);
   });
 });

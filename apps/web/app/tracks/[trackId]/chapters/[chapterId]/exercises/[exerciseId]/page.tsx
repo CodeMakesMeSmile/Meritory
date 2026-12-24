@@ -1,3 +1,4 @@
+import { namedTracks } from "@meritory/recall-client";
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import Link from "next/link";
@@ -5,6 +6,7 @@ import { notFound, unstable_rethrow } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
 import { linkClass } from "@/components/button";
 import { Markdown } from "@/components/markdown";
+import { StampNamesProvider } from "@/components/stamp-names";
 import { chapterPath, findChapter, trackLabel } from "@/lib/content";
 import { NONCE_HEADER } from "@/lib/csp";
 import { exercisePath, findExercise } from "@/lib/practice";
@@ -114,99 +116,101 @@ export default async function ExercisePage({ params, searchParams }: Props) {
 
   return (
     <AppShell page="chapter" user={me}>
-      <div className="mx-auto flex max-w-170 flex-col gap-8">
-        <header className="flex flex-col gap-2">
-          <nav aria-label="Breadcrumb">
-            <ol className="flex flex-wrap items-center gap-2 text-small text-secondary">
-              <li>
-                <Link
-                  href="/"
-                  className={`${linkClass} flex h-control items-center`}
-                >
-                  Home
-                </Link>
-              </li>
-              <li aria-hidden="true">/</li>
-              <li className="text-gold">{trackLabel(track)}</li>
-              <li aria-hidden="true">/</li>
-              <li>
-                <Link
-                  href={chapterLink.href}
-                  className={`${linkClass} flex h-control items-center`}
-                >
-                  {chapterLink.title}
-                </Link>
-              </li>
-            </ol>
-          </nav>
-          <h1 className="text-display">{exercise.title}</h1>
-          <p className="text-small text-secondary">
-            {exercise.kind === "design" ? "Written answer" : "Coding"},{" "}
-            {DIFFICULTY[exercise.difficulty].toLowerCase()}
-          </p>
-          {checking && (
+      <StampNamesProvider tracks={namedTracks([track])} timeZone={me.timeZone}>
+        <div className="mx-auto flex max-w-170 flex-col gap-8">
+          <header className="flex flex-col gap-2">
+            <nav aria-label="Breadcrumb">
+              <ol className="flex flex-wrap items-center gap-2 text-small text-secondary">
+                <li>
+                  <Link
+                    href="/"
+                    className={`${linkClass} flex h-control items-center`}
+                  >
+                    Home
+                  </Link>
+                </li>
+                <li aria-hidden="true">/</li>
+                <li className="text-gold">{trackLabel(track)}</li>
+                <li aria-hidden="true">/</li>
+                <li>
+                  <Link
+                    href={chapterLink.href}
+                    className={`${linkClass} flex h-control items-center`}
+                  >
+                    {chapterLink.title}
+                  </Link>
+                </li>
+              </ol>
+            </nav>
+            <h1 className="text-display">{exercise.title}</h1>
             <p className="text-small text-secondary">
-              Transfer check for {checking.forTitle}
+              {exercise.kind === "design" ? "Written answer" : "Coding"},{" "}
+              {DIFFICULTY[exercise.difficulty].toLowerCase()}
             </p>
-          )}
-        </header>
-        {exercise.kind === "design" && rubric ? (
-          rehearsing && minutes !== null ? (
-            <Rehearsal
+            {checking && (
+              <p className="text-small text-secondary">
+                Transfer check for {checking.forTitle}
+              </p>
+            )}
+          </header>
+          {exercise.kind === "design" && rubric ? (
+            rehearsing && minutes !== null ? (
+              <Rehearsal
+                trackId={track.id}
+                chapterId={chapter.id}
+                exerciseId={exercise.id}
+                version={exercise.version}
+                minutes={minutes}
+                rubric={rubric}
+                requires={exercise.requires ?? []}
+                answer={exercise.answer}
+                chapter={chapterLink}
+                intro={
+                  <>
+                    {statement}
+                    <ModeTabs path={path} rehearsing={rehearsing} />
+                  </>
+                }
+              />
+            ) : (
+              <DesignPractice
+                trackId={track.id}
+                chapterId={chapter.id}
+                exerciseId={exercise.id}
+                version={exercise.version}
+                rubric={rubric}
+                requires={exercise.requires ?? []}
+                answer={exercise.answer}
+                chapter={chapterLink}
+                intro={
+                  <>
+                    {statement}
+                    {minutes !== null && (
+                      <ModeTabs path={path} rehearsing={rehearsing} />
+                    )}
+                  </>
+                }
+              />
+            )
+          ) : exercise.kind === "coding" && rubric ? (
+            <CodePractice
               trackId={track.id}
               chapterId={chapter.id}
               exerciseId={exercise.id}
-              version={exercise.version}
-              minutes={minutes}
+              signature={exercise.signature}
+              languages={exercise.languages}
+              preferred={settings?.settings.codeLanguage ?? "typescript"}
+              nonce={requestHeaders.get(NONCE_HEADER) ?? undefined}
               rubric={rubric}
               requires={exercise.requires ?? []}
-              answer={exercise.answer}
               chapter={chapterLink}
-              intro={
-                <>
-                  {statement}
-                  <ModeTabs path={path} rehearsing={rehearsing} />
-                </>
-              }
+              intro={statement}
             />
           ) : (
-            <DesignPractice
-              trackId={track.id}
-              chapterId={chapter.id}
-              exerciseId={exercise.id}
-              version={exercise.version}
-              rubric={rubric}
-              requires={exercise.requires ?? []}
-              answer={exercise.answer}
-              chapter={chapterLink}
-              intro={
-                <>
-                  {statement}
-                  {minutes !== null && (
-                    <ModeTabs path={path} rehearsing={rehearsing} />
-                  )}
-                </>
-              }
-            />
-          )
-        ) : exercise.kind === "coding" && rubric ? (
-          <CodePractice
-            trackId={track.id}
-            chapterId={chapter.id}
-            exerciseId={exercise.id}
-            signature={exercise.signature}
-            languages={exercise.languages}
-            preferred={settings?.settings.codeLanguage ?? "typescript"}
-            nonce={requestHeaders.get(NONCE_HEADER) ?? undefined}
-            rubric={rubric}
-            requires={exercise.requires ?? []}
-            chapter={chapterLink}
-            intro={statement}
-          />
-        ) : (
-          statement
-        )}
-      </div>
+            statement
+          )}
+        </div>
+      </StampNamesProvider>
     </AppShell>
   );
 }
