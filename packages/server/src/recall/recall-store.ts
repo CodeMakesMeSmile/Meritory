@@ -8,6 +8,7 @@ import {
   type RecallCard,
   type RecallRating,
   type RecallRevlog,
+  recallDate,
   reviewRecallCard,
   SCHEDULER_VERSION,
   SUGGESTED_SETTINGS,
@@ -31,12 +32,15 @@ import {
 import { alias } from "drizzle-orm/pg-core";
 import type { Database } from "../db/client.ts";
 import {
+  jobs,
   learnerSettings,
   recallCards,
   recallReviews,
   users,
 } from "../db/schema.ts";
-import { type CardChecks, syncCardMistake } from "./card-mistakes.ts";
+import { awardReview, removeReviewMark } from "../marks/mark-store.ts";
+import { keepingRecordHistory } from "../record/record-store.ts";
+import { type CardChecks, clockOf, syncCardMistake } from "./card-mistakes.ts";
 
 /** How long after a review Undo still works, past WCAG's 20-hour time limit exception */
 export const UNDO_WINDOW_MS = 24 * 60 * 60 * 1000;
@@ -207,7 +211,10 @@ function isUniqueViolation(error: unknown): boolean {
 export interface StoredSettings {
   learner: LearnerSettings;
   timeZone: string;
+  /** The active job's interview date when it has one, otherwise the one set in Settings */
   interviewDate: string | null;
+  /** The active job, set only when its date is the one in use */
+  interviewJob?: { id: string; title: string; company: string } | null;
 }
 
 export interface SettingsChange {
@@ -387,6 +394,12 @@ export function createRecallStore(db: Database["db"]) {
           acceptedAt: now,
         })
         .returning();
+      // A new card is due from the moment it's added, so its first review counts
+      if (before.dueAt.getTime() <= reviewTime.getTime()) {
+        const { timeZone, startHour } = await clockOf(tx, userId);
+        const day = recallDate(reviewTime, timeZone, startHour);
+        await awardReview(tx, userId, input, day, input.id, reviewTime);
+      }
       await tx
         .update(recallCards)
         .set({
@@ -417,26 +430,34 @@ export function createRecallStore(db: Database["db"]) {
     },
 
     /** Saves the device's time zone, unless the learner picked one of their own */
-    async setDeviceTimeZone(userId: string, timeZone: string): Promise<void> {
-      await db
-        .update(users)
-        .set({ timeZone })
-        .where(
-          and(
-            eq(users.id, userId),
-            notExists(
-              db
-                .select({ userId: learnerSettings.userId })
-                .from(learnerSettings)
-                .where(
-                  and(
-                    eq(learnerSettings.userId, userId),
-                    eq(learnerSettings.followDeviceTimeZone, false),
-                  ),
+    async setDeviceTimeZone(
+      userId: string,
+      timeZone: string,
+      now = new Date(),
+    ): Promise<void> {
+      await db.transaction((tx) =>
+        keepingRecordHistory(tx, userId, now, () =>
+          tx
+            .update(users)
+            .set({ timeZone })
+            .where(
+              and(
+                eq(users.id, userId),
+                notExists(
+                  db
+                    .select({ userId: learnerSettings.userId })
+                    .from(learnerSettings)
+                    .where(
+                      and(
+                        eq(learnerSettings.userId, userId),
+                        eq(learnerSettings.followDeviceTimeZone, false),
+                      ),
+                    ),
                 ),
+              ),
             ),
-          ),
-        );
+        ),
+      );
     },
 
     /** Study settings, with suggested values filling any the learner left alone */
@@ -446,46 +467,66 @@ export function createRecallStore(db: Database["db"]) {
           timeZone: users.timeZone,
           interviewDate: users.interviewDate,
           own: learnerSettings,
+          job: {
+            id: jobs.id,
+            title: jobs.title,
+            company: jobs.company,
+            interviewOn: jobs.interviewOn,
+          },
         })
         .from(users)
         .leftJoin(learnerSettings, eq(learnerSettings.userId, users.id))
+        .leftJoin(jobs, and(eq(jobs.userId, users.id), eq(jobs.active, true)))
         .where(eq(users.id, userId));
+      const job = row?.job?.interviewOn ? row.job : null;
       return {
         learner: readSettings(row?.own ?? undefined),
         timeZone: row?.timeZone ?? DEFAULT_TIME_ZONE,
-        interviewDate: row?.interviewDate ?? null,
+        interviewDate: job?.interviewOn ?? row?.interviewDate ?? null,
+        // Only set when a job's date is in use, so other settings read as before
+        ...(job && {
+          interviewJob: { id: job.id, title: job.title, company: job.company },
+        }),
       };
     },
 
     /** Saves checked settings together, so a refusal changes nothing */
-    async saveSettings(userId: string, change: SettingsChange): Promise<void> {
-      await db.transaction(async (tx) => {
-        const profile: Partial<typeof users.$inferInsert> = {};
-        if (change.timeZone !== undefined) profile.timeZone = change.timeZone;
-        if (change.interviewDate !== undefined) {
-          profile.interviewDate = change.interviewDate;
-        }
-        if (Object.keys(profile).length) {
-          await tx.update(users).set(profile).where(eq(users.id, userId));
-        }
-        if (change.learner) {
-          const columns = settingsColumns(change.learner);
-          await tx
-            .insert(learnerSettings)
-            .values({ userId, ...columns })
-            .onConflictDoUpdate({
-              target: learnerSettings.userId,
-              set: columns,
-            });
-        }
-      });
+    async saveSettings(
+      userId: string,
+      change: SettingsChange,
+      now = new Date(),
+    ): Promise<void> {
+      await db.transaction((tx) =>
+        keepingRecordHistory(tx, userId, now, async () => {
+          const profile: Partial<typeof users.$inferInsert> = {};
+          if (change.timeZone !== undefined) profile.timeZone = change.timeZone;
+          if (change.interviewDate !== undefined) {
+            profile.interviewDate = change.interviewDate;
+          }
+          if (Object.keys(profile).length) {
+            await tx.update(users).set(profile).where(eq(users.id, userId));
+          }
+          if (change.learner) {
+            const columns = settingsColumns(change.learner);
+            await tx
+              .insert(learnerSettings)
+              .values({ userId, ...columns })
+              .onConflictDoUpdate({
+                target: learnerSettings.userId,
+                set: columns,
+              });
+          }
+        }),
+      );
     },
 
     /** Puts every study setting back to its suggested value */
-    async resetSettings(userId: string): Promise<void> {
-      await db
-        .delete(learnerSettings)
-        .where(eq(learnerSettings.userId, userId));
+    async resetSettings(userId: string, now = new Date()): Promise<void> {
+      await db.transaction((tx) =>
+        keepingRecordHistory(tx, userId, now, () =>
+          tx.delete(learnerSettings).where(eq(learnerSettings.userId, userId)),
+        ),
+      );
     },
 
     start,
@@ -799,6 +840,7 @@ export function createRecallStore(db: Database["db"]) {
           undoes: reviewId,
           acceptedAt: now,
         });
+        await removeReviewMark(tx, reviewId);
         const undo = alias(recallReviews, "undo");
         const [counted] = await tx
           .select({ id: recallReviews.id })

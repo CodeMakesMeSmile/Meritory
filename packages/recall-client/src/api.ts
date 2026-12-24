@@ -1,9 +1,12 @@
 import type {
   InterviewDateResponse,
+  JobsResponse,
   LearnerSettingsValues,
+  MeResponse,
   MistakeRecallBody,
   MistakeRecallResponse,
   MistakesResponse,
+  PlanResponse,
   ProgressResponse,
   RecallDueResponse,
   RecallRating,
@@ -137,8 +140,24 @@ export function createRecallApi(options: RecallApiOptions = {}) {
   });
 
   return {
-    loadSession() {
-      return call<RecallSessionResponse>("/recall/session");
+    /** With company, cards from the learner's jobs come too, for a client that can show them */
+    loadSession(options: { company?: boolean } = {}) {
+      return call<RecallSessionResponse>(
+        options.company ? "/recall/session?company=true" : "/recall/session",
+      );
+    },
+
+    /** The account, with whether it gets the lessons */
+    loadMe() {
+      return call<MeResponse>("/me");
+    },
+
+    loadJobs() {
+      return call<JobsResponse>("/jobs");
+    },
+
+    loadPlan(jobId: string) {
+      return call<PlanResponse>(`/jobs/${encodeURIComponent(jobId)}/plan`);
     },
 
     loadDue() {

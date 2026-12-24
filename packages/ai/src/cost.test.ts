@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { costMicroUsd, readPrices } from "./cost.ts";
+import { costMicroUsd, KNOWN_PRICES, readPrices } from "./cost.ts";
 
 describe("costs", () => {
   it("prices Haiku 5.5 by its list prices", () => {
@@ -17,6 +17,14 @@ describe("costs", () => {
     expect(
       costMicroUsd({ inputTokens: 100_001, outputTokens: 0 }, prices),
     ).toBe(50_001);
+  });
+
+  it("adds one cent for each web search", () => {
+    const prices = KNOWN_PRICES["claude-haiku-5-5"];
+    if (!prices) throw new Error("missing prices");
+    expect(
+      costMicroUsd({ inputTokens: 0, outputTokens: 0, webSearches: 5 }, prices),
+    ).toBe(50_000);
   });
 
   it("rounds up, so a tiny call still counts", () => {

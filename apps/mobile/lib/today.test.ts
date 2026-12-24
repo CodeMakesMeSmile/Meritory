@@ -28,6 +28,13 @@ const items: TodayItem[] = [
     due: 4,
     offered: 0,
   },
+  {
+    kind: "company",
+    jobId: "j1",
+    company: "Larkspur Payments",
+    due: 1,
+    offered: 0,
+  },
   { kind: "mixed", patterns: 2 },
   {
     kind: "priority",
@@ -40,10 +47,11 @@ const items: TodayItem[] = [
 ];
 
 describe("onPhone", () => {
-  it("opens recall and mistakes, and sends the rest to the website", () => {
+  it("opens recall, company cards, and mistakes, and sends the rest to the website", () => {
     expect(items.filter(onPhone).map((item) => item.kind)).toEqual([
       "mistakes",
       "recall",
+      "company",
     ]);
   });
 });

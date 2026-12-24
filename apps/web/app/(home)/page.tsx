@@ -12,6 +12,7 @@ import {
   nothingLeftLine,
   plural,
   queueNote,
+  SAMPLE_NOTE,
   todayMeta,
   todayReason,
   todayTitle,
@@ -70,6 +71,7 @@ function hrefOf(item: TodayItem): string | undefined {
     case "mixed":
       return "/practice/mixed";
     case "recall":
+    case "company":
       // Start recall covers every chapter's cards, so a chapter doesn't open alone
       return undefined;
   }
@@ -138,6 +140,8 @@ const keyOf = (item: TodayItem) => {
       return `check/${item.id}`;
     case "recall":
       return `recall/${item.trackId}/${item.chapterId}`;
+    case "company":
+      return `company/${item.jobId}`;
     case "priority":
       return `priority/${item.trackId}/${item.skillId}`;
     default:
@@ -285,16 +289,32 @@ function ChaptersCard({
 }
 
 /** What the counts say, worked out the same way for the header and the list */
-function homeState(due: RecallDueResponse | null, chapters: Chapters) {
+function homeState(
+  due: RecallDueResponse | null,
+  chapters: Chapters,
+  today?: TodayResponse | null,
+) {
   const started = (due?.chapters.length ?? 0) > 0;
-  const next = chapters.find(
-    ({ track, chapter }) => !countsFor(due, track, chapter),
-  );
-  return { started, first: chapters[0], next };
+  // The active job can pick the next chapter, and Today says which
+  const picked = today?.next
+    ? chapters.find(
+        ({ track, chapter }) =>
+          track.id === today.next?.trackId &&
+          chapter.id === today.next?.chapterId,
+      )
+    : undefined;
+  const next =
+    picked ??
+    chapters.find(({ track, chapter }) => !countsFor(due, track, chapter));
+  // A new learner starts where the active job's plan does
+  return { started, first: picked ?? chapters[0], next };
 }
 
+const hasKind = (today: TodayResponse, kind: TodayItem["kind"]) =>
+  [...today.top, ...today.more].some((item) => item.kind === kind);
+
 const hasRecall = (today: TodayResponse) =>
-  [...today.top, ...today.more].some((item) => item.kind === "recall");
+  hasKind(today, "recall") || hasKind(today, "company");
 
 /** Start recall when cards are due, since Start here holds the first chapter's button */
 function HomeAction({
@@ -308,7 +328,10 @@ function HomeAction({
 }) {
   const due = use(load);
   const today = use(todayLoad);
-  if (!due || !today || !homeState(due, chapters).started) return null;
+  if (!due || !today) return null;
+  // Company cards can be due before any chapter is started
+  if (hasKind(today, "company")) return <RecallButton />;
+  if (!homeState(due, chapters).started) return null;
   return hasRecall(today) ? <RecallButton /> : null;
 }
 
@@ -440,7 +463,7 @@ function HomeBody({
 }) {
   const due = use(load);
   const today = use(todayLoad);
-  const { started, first, next } = homeState(due, chapters);
+  const { started, first, next } = homeState(due, chapters, today);
   if (!due || !today) {
     return (
       <div role="alert" className="flex flex-col gap-3">
@@ -515,6 +538,9 @@ function TodayList({
       <ul aria-label="Today" className="flex flex-col gap-3">
         {entries(today.top)}
       </ul>
+      <p className="text-small text-secondary">
+        Any checked work counts toward this week.
+      </p>
       {today.more.length > 0 && (
         <details className="group">
           <summary className="focus-ring flex h-control w-fit cursor-pointer list-none items-center gap-2 [&::-webkit-details-marker]:hidden">
@@ -612,6 +638,9 @@ export default async function Home({
           <div className="flex flex-col gap-1">
             <h1 className="text-display">Today</h1>
             <LocalDate />
+            {me.lessons === false && (
+              <p className="text-small text-secondary">{SAMPLE_NOTE}</p>
+            )}
           </div>
           <Suspense fallback={null}>
             <HomeAction load={load} todayLoad={todayLoad} chapters={chapters} />

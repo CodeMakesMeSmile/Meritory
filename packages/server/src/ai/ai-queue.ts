@@ -1,4 +1,8 @@
-import type { FeedbackRequest } from "@meritory/ai";
+import type {
+  CompanyRequest,
+  FeedbackRequest,
+  RequirementsRequest,
+} from "@meritory/ai";
 import type { PgBoss, Queue } from "pg-boss";
 import type { AiLedger } from "./ai-ledger.ts";
 import { type AiSettings, isOwner, monthStart } from "./ai-settings.ts";
@@ -23,12 +27,11 @@ export interface AiQueueNames {
 
 const NAMES: AiQueueNames = { queue: AI_QUEUE, deadLetter: AI_DEAD_QUEUE };
 
-/** A queued AI job. The submission stays in Postgres and never goes in a log. */
-export interface AiJob {
-  kind: "feedback";
-  userId: string;
-  request: FeedbackRequest;
-}
+/** A queued AI job. Its text stays in Postgres and never goes in a log. */
+export type AiJob =
+  | { kind: "feedback"; userId: string; request: FeedbackRequest }
+  | { kind: "requirements"; userId: string; request: RequirementsRequest }
+  | { kind: "company"; userId: string; request: CompanyRequest };
 
 /** What the app tells the person about AI */
 export type AiStatus = "ready" | "not_allowed" | "cap_reached" | "off";
@@ -86,18 +89,31 @@ export function createAiService({
     return spent >= settings.monthlyCapMicroUsd ? "cap_reached" : "ready";
   }
 
+  /** Queues the job only when AI is ready for this account. The request id is the job id, so a repeat isn't sent twice. */
+  async function send(
+    user: AiUser,
+    job: AiJob,
+  ): Promise<{ status: AiStatus; jobId: string | null }> {
+    const current = await status(user);
+    if (current !== "ready") return { status: current, jobId: null };
+    const { requestId } = job.request;
+    await boss.send(names.queue, { ...job }, { id: requestId });
+    return { status: current, jobId: requestId };
+  }
+
   return {
     status,
-    /** Queues the job only when AI is ready for this account. The request id is the job id, so a repeat isn't sent twice. */
-    async requestFeedback(
-      user: AiUser,
-      request: FeedbackRequest,
-    ): Promise<{ status: AiStatus; jobId: string | null }> {
-      const current = await status(user);
-      if (current !== "ready") return { status: current, jobId: null };
-      const job: AiJob = { kind: "feedback", userId: user.id, request };
-      await boss.send(names.queue, { ...job }, { id: request.requestId });
-      return { status: current, jobId: request.requestId };
+    requestFeedback: (user: AiUser, request: FeedbackRequest) =>
+      send(user, { kind: "feedback", userId: user.id, request }),
+    requestRequirements: (user: AiUser, request: RequirementsRequest) =>
+      send(user, { kind: "requirements", userId: user.id, request }),
+    requestCompany: (user: AiUser, request: CompanyRequest) =>
+      send(user, { kind: "company", userId: user.id, request }),
+    /** Removes a job and its reply, so text the learner deleted isn't kept */
+    async forget(jobId: string) {
+      await boss.deleteJob(names.queue, jobId);
+      await boss.deleteJob(names.deadLetter, jobId);
+      await ledger.forget(jobId);
     },
     /** The reply to one of this account's jobs, or null while it waits */
     result(user: AiUser, jobId: string) {

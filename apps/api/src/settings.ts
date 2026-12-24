@@ -19,6 +19,7 @@ import type { FastifyInstance } from "fastify";
 import { interviewAnswer } from "./learner-day.ts";
 import type { RecallDependencies } from "./recall.ts";
 import type { CurrentSession } from "./session.ts";
+import { perView, type View } from "./view.ts";
 
 /** Settings writes each user may make in a minute */
 export const SETTINGS_WRITES_PER_MINUTE = 20;
@@ -45,16 +46,19 @@ const perMinute = (max: number, groupId: string) => ({
 
 export async function registerSettingsRoutes(
   scope: FastifyInstance,
-  deps: RecallDependencies,
+  view: View<RecallDependencies>,
 ) {
-  const tracks = new Set(deps.chapters.map((chapter) => chapter.trackId));
+  const tracksOf = perView(
+    (deps: RecallDependencies) =>
+      new Set(deps.chapters.map((chapter) => chapter.trackId)),
+  );
 
-  function answer(stored: StoredSettings): SettingsResponse {
+  function answer(stored: StoredSettings, now: Date): SettingsResponse {
     return {
       settings: stored.learner,
       suggested: SUGGESTED_SETTINGS,
       timeZone: stored.timeZone,
-      interview: interviewAnswer(stored, deps.now()).answer,
+      interview: interviewAnswer(stored, now).answer,
     };
   }
 
@@ -69,8 +73,9 @@ export async function registerSettingsRoutes(
       config: perMinute(60, "recall-reads"),
     },
     async (request) => {
+      const deps = view(request);
       const { user } = request.current as CurrentSession;
-      return answer(await deps.store.settings(user.id));
+      return answer(await deps.store.settings(user.id), deps.now());
     },
   );
 
@@ -104,6 +109,7 @@ export async function registerSettingsRoutes(
       config: perMinute(SETTINGS_WRITES_PER_MINUTE, "settings-writes"),
     },
     async (request, reply) => {
+      const deps = view(request);
       const { user } = request.current as CurrentSession;
       const body = request.body;
       const stored = await deps.store.settings(user.id);
@@ -114,7 +120,7 @@ export async function registerSettingsRoutes(
       };
       const problems: SettingProblem[] = checkSettings(learner);
       for (const track of Object.keys(body.trackNewLimits ?? {})) {
-        if (!tracks.has(track)) {
+        if (!tracksOf(deps).has(track)) {
           problems.push({
             field: `trackNewLimits.${track}`,
             message: "That track doesn't exist.",
@@ -160,8 +166,8 @@ export async function registerSettingsRoutes(
       if (sent.length) change.learner = learner;
       if (body.timeZone !== undefined) change.timeZone = body.timeZone;
       if (date !== undefined) change.interviewDate = date;
-      await deps.store.saveSettings(user.id, change);
-      return answer(await deps.store.settings(user.id));
+      await deps.store.saveSettings(user.id, change, deps.now());
+      return answer(await deps.store.settings(user.id), deps.now());
     },
   );
 
@@ -177,9 +183,10 @@ export async function registerSettingsRoutes(
       config: perMinute(SETTINGS_WRITES_PER_MINUTE, "settings-writes"),
     },
     async (request) => {
+      const deps = view(request);
       const { user } = request.current as CurrentSession;
-      await deps.store.resetSettings(user.id);
-      return answer(await deps.store.settings(user.id));
+      await deps.store.resetSettings(user.id, deps.now());
+      return answer(await deps.store.settings(user.id), deps.now());
     },
   );
 }

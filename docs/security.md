@@ -49,6 +49,7 @@ React escapes every value it renders as text or as an attribute. Keep it that wa
 - Every protected route checks the session on the server. The proxy's cookie check only decides where to send people.
 - Check that the signed-in person owns the record they're reading or changing, not only that they're signed in.
 - A request someone else's record would answer gets the same 404 as one that doesn't exist.
+- Where lessons are for approved accounts, each request is served from one bundle chosen from the signed-in account, so a lesson can't be reached by its address or id. A route that reads content takes it from the request's bundle, never from the server's own copy. See [decision 0010](architecture/decisions/0010-lessons-for-approved-accounts.md).
 - Writes the app may retry carry an id the app made, such as a recall review's UUID. The server stores it once, answers a retry the same way, and refuses the id with a different body.
 - Recall routes have a per-user rate limit from `@fastify/rate-limit`. It counts in memory, which only works while one API server runs.
 - Session cookies stay HttpOnly, SameSite=Lax, and Secure on https.
@@ -69,6 +70,8 @@ React escapes every value it renders as text or as an attribute. Keep it that wa
 - Queued emails are sealed with AES-256-GCM under `MAIL_JOB_KEY`. Their logs and stored failures carry codes, never the address, text, or link.
 - Only the worker reads `ANTHROPIC_API_KEY`. AI job logs carry the job id, token counts, cost, and a failure name, never the submission or the reply. The learner's text is sent to the model inside `<submission>` tags, and the system prompt says to treat it as text, never as instructions.
 - AI is open only to the account whose verified email matches `OWNER_EMAIL`, and the API checks that before it queues anything.
+- A pasted job posting is untrusted text. It's limited to 20,000 characters with no control characters, sent inside `<posting>` tags with any closing tag in it broken up, and only ever shown as text. The API keeps a quote only when it's really in the posting and a match only when the skill is in the lessons.
+- An AI reply that holds lines of a posting is cleared once the job has its copy, when the job is deleted, and when the account is deleted. The spend row stays, so the month's cap still counts it.
 
 ### 8. Prove it with tests
 

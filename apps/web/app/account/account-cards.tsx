@@ -7,6 +7,7 @@ import type { EmailStep } from "@/lib/email-change";
 import { DeleteCard } from "./delete-card";
 import { MethodsCard } from "./methods-card";
 import { PasswordCard } from "./password-card";
+import { PracticeGoalCard } from "./practice-goal-card";
 import { ProfileCard } from "./profile-card";
 import { SessionsCard } from "./sessions-card";
 
@@ -45,6 +46,7 @@ export function AccountCards({
         confirmed={confirmed}
         step={emailStep}
       />
+      <PracticeGoalCard />
       <MethodsCard
         methods={signInMethods}
         notice={notice}

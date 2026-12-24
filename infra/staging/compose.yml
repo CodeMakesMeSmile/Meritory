@@ -90,6 +90,8 @@ services:
     environment:
       DATABASE_URL: postgres://meritory:${POSTGRES_PASSWORD}@postgres:5432/meritory
       MAIL_JOB_KEY: ${MAIL_JOB_KEY}
+      # For links in the practice emails
+      WEB_ORIGIN: ${WEB_ORIGIN:?set it in .env}
       SMTP_HOST: email-smtp.ca-central-1.amazonaws.com
       SMTP_PORT: "587"
       SMTP_USER: ${SMTP_USER:?set it in .env}

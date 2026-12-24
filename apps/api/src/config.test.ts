@@ -185,3 +185,34 @@ describe("readConfig", () => {
     ).toThrow(/BREACHED_PASSWORD_CHECK/);
   });
 });
+
+describe("who gets the lessons", () => {
+  it("is every account unless set, so a copy run alone needs no approvals", () => {
+    const config = readConfig(base);
+    expect(config.lessonsFor).toBe("everyone");
+    expect(config.sampleBundlePath).toMatch(/sample\.json$/);
+  });
+
+  it("holds them for approved accounts when an owner is named", () => {
+    const config = readConfig({
+      ...base,
+      LESSONS_FOR: "approved",
+      OWNER_EMAIL: "owner@example.com",
+      SAMPLE_BUNDLE_PATH: "/sample/bundle.json",
+    });
+    expect(config.lessonsFor).toBe("approved");
+    expect(config.sampleBundlePath).toBe("/sample/bundle.json");
+  });
+
+  it("refuses to start with no owner to approve anyone, or a value it doesn't know", () => {
+    expect(() => readConfig({ ...base, LESSONS_FOR: "approved" })).toThrow(
+      /OWNER_EMAIL/,
+    );
+    expect(() =>
+      readConfig({ ...base, LESSONS_FOR: "approved", OWNER_EMAIL: " " }),
+    ).toThrow(/OWNER_EMAIL/);
+    expect(() => readConfig({ ...base, LESSONS_FOR: "nobody" })).toThrow(
+      /LESSONS_FOR/,
+    );
+  });
+});

@@ -5,6 +5,7 @@ import {
   createDataExport,
   createPracticeStore,
   createRecallStore,
+  createRecordStore,
   type DataExport,
   type LearnerExport,
 } from "@meritory/server";
@@ -72,6 +73,30 @@ function exportOf(userId: string): LearnerExport {
         undone: false,
       },
     ],
+    marks: [
+      { reason: "recall-review", points: 1, earnedAt: NOW.toISOString() },
+    ],
+    practiceGoal: { current: 4, history: [] },
+    awayWeeks: [{ week: "2026-12-28", createdAt: NOW.toISOString() }],
+    ranks: [
+      {
+        trackId: `track-${userId}`,
+        rank: "checked",
+        reachedAt: NOW.toISOString(),
+      },
+    ],
+    stamps: [
+      {
+        kind: "first-entry",
+        trackId: null,
+        skillId: null,
+        rank: null,
+        weeks: null,
+        earnedAt: NOW.toISOString(),
+      },
+    ],
+    practiceEmails: { weeklySummary: true, reminderDay: "friday" },
+    jobs: [],
   };
 }
 
@@ -106,6 +131,10 @@ async function start(
     recall: UNREACHABLE as never,
     practice: UNREACHABLE as never,
     mistakes: UNREACHABLE as never,
+    marks: UNREACHABLE as never,
+    record: UNREACHABLE as never,
+    ranks: UNREACHABLE as never,
+    stamps: UNREACHABLE as never,
     now: () => NOW,
   });
   return app;
@@ -172,6 +201,16 @@ describe("data export", () => {
             id: "review-id",
             revlog: { s: 1 },
           })),
+          marks: data.marks.map((mark) => ({ ...mark, key: "mark-key" })),
+          stamps: data.stamps.map((stamp) => ({
+            ...stamp,
+            id: "stamp-id",
+            key: "stamp-key",
+          })),
+          practiceEmails: {
+            ...data.practiceEmails,
+            summarySentFor: "2026-11-30",
+          },
         } as LearnerExport;
       },
     });
@@ -181,6 +220,10 @@ describe("data export", () => {
     expect(res?.body).not.toContain("review-id");
     expect(res?.body).not.toContain("revlog");
     expect(res?.body).not.toContain('"userId"');
+    expect(res?.body).not.toContain("mark-key");
+    expect(res?.body).not.toContain("stamp-id");
+    expect(res?.body).not.toContain("stamp-key");
+    expect(res?.body).not.toContain("summarySentFor");
   });
 
   it("answers 404 when the account is gone", async () => {
@@ -224,6 +267,7 @@ describe.skipIf(!url)("data export against Postgres", () => {
     listed: 20,
   });
   const recall = createRecallStore(database.db);
+  const record = createRecordStore(database.db);
   const people = testUsers(database.db);
 
   afterAll(async () => {
@@ -250,12 +294,20 @@ describe.skipIf(!url)("data export against Postgres", () => {
     return id;
   }
 
-  it("never puts another learner's sessions or settings in the file", async () => {
+  it("never puts another learner's sessions, settings, or record in the file", async () => {
     const anna = await people.create();
     const bryn = await people.create();
     await practised(anna, "anna-exercise");
     const brynSession = await practised(bryn, "bryn-exercise");
     await recall.saveSettings(bryn, { timeZone: "Asia/Tokyo" });
+    await record.setGoal(anna, 3, NOW);
+    await record.setGoal(bryn, 6, NOW);
+    await record.setGoal(bryn, 2, NOW);
+    await record.addAwayWeek(bryn, "2027-01-04");
+    await record.setEmails(bryn, {
+      weeklySummary: true,
+      reminderDay: "friday",
+    });
     await start(createDataExport(database.db), {
       anna: signedIn(anna),
       bryn: signedIn(bryn),
@@ -270,9 +322,17 @@ describe.skipIf(!url)("data export against Postgres", () => {
       "anna-exercise",
     ]);
     expect(data.settings.timeZone).toBe("UTC");
+    expect(data.practiceGoal).toEqual({ current: 3, history: [] });
+    expect(data.awayWeeks).toEqual([]);
+    expect(data.practiceEmails).toEqual({
+      weeklySummary: false,
+      reminderDay: null,
+    });
     expect(res?.body).not.toContain(bryn);
     expect(res?.body).not.toContain(brynSession);
     expect(res?.body).not.toContain("bryn-exercise");
     expect(res?.body).not.toContain("Asia/Tokyo");
+    expect(res?.body).not.toContain("2027-01-04");
+    expect(res?.body).not.toContain("friday");
   });
 });

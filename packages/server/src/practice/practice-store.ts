@@ -23,6 +23,7 @@ import {
   practiceTime,
   transferChecks,
 } from "../db/schema.ts";
+import { awardFinished, awardRevision } from "../marks/mark-store.ts";
 import {
   closeUncheckable,
   dueForCheck,
@@ -150,7 +151,8 @@ export type StartResult =
 type Closed = { kind: "not_found" } | { kind: "already_finished" };
 
 export type RunResult =
-  | { kind: "saved"; run: StoredRun }
+  /** Marked when the run earned a revision mark */
+  | { kind: "saved"; run: StoredRun; marked: boolean }
   | Closed
   | { kind: "not_coding" }
   | { kind: "full" };
@@ -578,13 +580,24 @@ export function createPracticeStore(
           .where(eq(practiceRuns.sessionId, sessionId));
         if ((saved?.runs ?? 0) >= limits.maxRuns) return { kind: "full" };
         const passed = run.tests.filter((t) => t.status === "pass").length;
+        const [best] = await tx
+          .select({ passed: max(practiceRuns.passed) })
+          .from(practiceRuns)
+          .where(eq(practiceRuns.sessionId, sessionId));
         const [row] = await tx
           .insert(practiceRuns)
           .values({ ...run, sessionId, passed, total: run.tests.length })
           .returning(RUN_COLUMNS);
         const { sessionId: _session, ...stored } = row as typeof row & object;
+        // Only a revision can rise, so the session's first run earns nothing
+        const before = best?.passed ?? null;
+        const marked =
+          before !== null &&
+          passed > before &&
+          (await awardRevision(tx, session, stored.id, stored.ranAt));
         return {
           kind: "saved",
+          marked,
           run: {
             ...stored,
             language: stored.language as StoredRun["language"],
@@ -827,6 +840,7 @@ export function createPracticeStore(
           now,
         );
         await closeUncheckable(tx, userId, turn.uncheckable, now);
+        await awardFinished(tx, row as SessionRow, turn.today, now);
         if (!checking && !inHand && next) {
           await tx
             .insert(transferChecks)

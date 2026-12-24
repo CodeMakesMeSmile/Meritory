@@ -1,7 +1,9 @@
 import { SETTINGS_DESCRIPTION } from "@meritory/recall-client";
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
+import Link from "next/link";
 import { AppShell } from "@/components/app-shell";
+import { linkClass } from "@/components/button";
 import { allChapters } from "@/lib/content";
 import { getContent, getSettings, requireMe } from "@/lib/server-api";
 import { readTheme, THEME_COOKIE } from "@/lib/theme";
@@ -36,6 +38,14 @@ export default async function SettingsPage() {
           tracks={tracks}
           theme={readTheme(jar.get(THEME_COOKIE)?.value)}
         />
+        {me.owner && (
+          <Link
+            href="/settings/approved"
+            className={`${linkClass} flex min-h-control items-center self-start`}
+          >
+            Approved accounts
+          </Link>
+        )}
       </div>
     </AppShell>
   );

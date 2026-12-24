@@ -50,6 +50,11 @@ export function todayReason(item: TodayItem, today: string): string {
       const due = `${plural(item.due, "card")} due today`;
       return item.offered > 0 ? `${due} and ${item.offered} new` : due;
     }
+    case "company": {
+      if (item.due === 0) return plural(item.offered, "new company card");
+      const due = `${plural(item.due, "company card")} due today`;
+      return item.offered > 0 ? `${due} and ${item.offered} new` : due;
+    }
     case "mixed":
       return `Mixes ${plural(item.patterns, "pattern")} you've practised on their own`;
     case "priority":
@@ -66,6 +71,7 @@ export function todayMeta(item: TodayItem): string | null {
     case "mistakes":
       return plural(item.titles.length, "mistake");
     case "recall":
+    case "company":
       return plural(item.due + item.offered, "card");
     case "mixed":
       return null;
@@ -74,7 +80,10 @@ export function todayMeta(item: TodayItem): string | null {
 
 /** Whether an item is due work, which gets the DUE tag */
 export const isDue = (item: TodayItem) =>
-  item.kind === "check" || item.kind === "mistakes" || item.kind === "recall";
+  item.kind === "check" ||
+  item.kind === "mistakes" ||
+  item.kind === "recall" ||
+  item.kind === "company";
 
 /** The line under "That's everything for today" */
 export function nothingLeftLine(due: RecallDueResponse): string {
@@ -88,6 +97,10 @@ export function nothingLeftLine(due: RecallDueResponse): string {
         : "";
   return `You've done today's work.${tomorrow}`;
 }
+
+/** Said on Home to an account that has only the sample track */
+export const SAMPLE_NOTE =
+  "You have the sample track. The full lessons open when your account is approved.";
 
 /** The line over the items after the top 3, such as "3 more today" */
 export const moreToday = (count: number) => `${count} more today`;
@@ -113,6 +126,8 @@ export function todayTitle(
       const found = find(item.trackId, item.chapterId);
       return { title: found?.chapter.title ?? "", track: found?.track };
     }
+    case "company":
+      return { title: item.company };
     case "mixed":
       return { title: "Mixed practice" };
     case "priority": {

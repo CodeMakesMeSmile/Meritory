@@ -216,3 +216,25 @@ describe("todayTitle", () => {
     });
   });
 });
+
+describe("company cards on Today", () => {
+  const item = {
+    kind: "company",
+    jobId: "j1",
+    company: "Larkspur Payments",
+    due: 2,
+    offered: 1,
+  } as const;
+
+  it("names the company and counts its cards like a chapter's", () => {
+    expect(todayTitle(item, [])).toEqual({ title: "Larkspur Payments" });
+    expect(todayReason(item, "2026-12-23")).toBe(
+      "2 company cards due today and 1 new",
+    );
+    expect(todayReason({ ...item, due: 0 }, "2026-12-23")).toBe(
+      "1 new company card",
+    );
+    expect(todayMeta(item)).toBe("3 cards");
+    expect(isDue(item)).toBe(true);
+  });
+});

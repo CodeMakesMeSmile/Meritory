@@ -1,5 +1,5 @@
 import rateLimit from "@fastify/rate-limit";
-import { ProgressResponse } from "@meritory/contracts";
+import { COMPANY_TRACK, ProgressResponse } from "@meritory/contracts";
 import {
   firstTryPasses,
   practiceResults,
@@ -13,13 +13,16 @@ import type { PracticeStore, RecallStore } from "@meritory/server";
 import type { FastifyInstance } from "fastify";
 import type { ServedChapter } from "./content.ts";
 import { interviewAnswer } from "./learner-day.ts";
+import type { TrackRanks } from "./ranks.ts";
 import { servedCards } from "./served-cards.ts";
 import type { CurrentSession } from "./session.ts";
+import { perView, type View } from "./view.ts";
 
 export interface ProgressDependencies {
   practice: PracticeStore;
   recall: RecallStore;
   chapters: ServedChapter[];
+  ranks: TrackRanks;
   /** The server's clock, which tests replace */
   now: () => Date;
 }
@@ -35,16 +38,18 @@ const gate = (passed: number, goal: number) => ({
 
 export async function registerProgressRoutes(
   scope: FastifyInstance,
-  deps: ProgressDependencies,
+  view: View<ProgressDependencies>,
 ) {
-  const trackIds = [...new Set(deps.chapters.map(({ trackId }) => trackId))];
-  const medium = new Set(
-    deps.chapters.flatMap(({ trackId, exercises = [] }) =>
-      exercises
-        .filter((exercise) => exercise.difficulty === "medium")
-        .map((exercise) => `${trackId}/${exercise.id}`),
+  const indexOf = perView((deps: ProgressDependencies) => ({
+    trackIds: [...new Set(deps.chapters.map(({ trackId }) => trackId))],
+    medium: new Set(
+      deps.chapters.flatMap(({ trackId, exercises = [] }) =>
+        exercises
+          .filter((exercise) => exercise.difficulty === "medium")
+          .map((exercise) => `${trackId}/${exercise.id}`),
+      ),
     ),
-  );
+  }));
 
   await scope.register(rateLimit, {
     global: false,
@@ -70,6 +75,8 @@ export async function registerProgressRoutes(
       },
     },
     async (request) => {
+      const deps = view(request);
+      const { trackIds, medium } = indexOf(deps);
       const { user } = request.current as CurrentSession;
       const now = deps.now();
       const { day, queue } = await servedCards(
@@ -80,18 +87,22 @@ export async function registerProgressRoutes(
       );
       const { learner, timeZone } = day.stored;
       const since = progressStart(now, timeZone, learner.dayStartsAt);
-      const [answers, finished] = await Promise.all([
+      const [answers, finished, ranks] = await Promise.all([
         deps.recall.answersSince(user.id, since),
         deps.practice.finished(user.id),
+        deps.ranks.all(user.id),
       ]);
       const byTrack = practiceResults(finished, since);
       return {
         recall: {
           ...recallResults(
-            answers.map((answer) => ({
-              ...answer,
-              card: `${answer.trackId}/${answer.chapterId}/${answer.cardId}`,
-            })),
+            // Company cards are about one job, not a skill, so Progress leaves them out
+            answers
+              .filter((answer) => answer.trackId !== COMPANY_TRACK)
+              .map((answer) => ({
+                ...answer,
+                card: `${answer.trackId}/${answer.chapterId}/${answer.cardId}`,
+              })),
             weekStart(now, timeZone, learner.dayStartsAt),
             timeZone,
             learner.dayStartsAt,
@@ -107,6 +118,7 @@ export async function registerProgressRoutes(
           const results = byTrack.get(trackId);
           return results ? [{ trackId, ...results }] : [];
         }),
+        ranks,
         gates: {
           firstTries: gate(
             firstTryPasses(finished, (trackId, exerciseId) =>

@@ -14,6 +14,7 @@ import {
   practiceSessions,
   recallCards,
 } from "../db/schema.ts";
+import { awardCorrected } from "../marks/mark-store.ts";
 
 type RecallStep = Exclude<MistakeStep, "check">;
 
@@ -135,6 +136,10 @@ export async function settleMistake(
           .update(mistakes)
           .set(change)
           .where(eq(mistakes.id, checked.id));
+      }
+      // A passed check is the only close that checks the fix again
+      if (session.passed) {
+        await awardCorrected(tx, session, checked.id, now);
       }
       return true;
     }

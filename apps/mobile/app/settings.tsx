@@ -9,6 +9,7 @@ import {
   digitsOnly,
   ENTER_A_NUMBER,
   hourLabel,
+  interviewJobLine,
   interviewStatusLine,
   interviewTargetHelp,
   interviewWeeksHelp,
@@ -569,6 +570,7 @@ function InterviewDate({
   const [target, setTarget] = useState(String(settings.interviewTarget));
   const [weeks, setWeeks] = useState(String(settings.interviewWeeks));
   const [picking, setPicking] = useState(false);
+  const fromJob = interviewJobLine(interview);
   const [errors, setErrors] = useState<Errors>({});
   const [notice, setNotice] = useState<Notice>(null);
   const [pending, setPending] = useState<"save" | "remove" | null>(null);
@@ -614,7 +616,7 @@ function InterviewDate({
     }
     void send(
       {
-        interviewDate: date,
+        ...(fromJob ? {} : { interviewDate: date }),
         interviewTarget: interviewTarget ?? undefined,
         interviewWeeks: interviewWeeks ?? undefined,
       },
@@ -622,8 +624,10 @@ function InterviewDate({
     );
   }
 
+  // The active job's date wins, and is changed on the website
   const line = interviewStatusLine(interview, settings);
-  const removable = interview.date !== null && interview.status !== "passed";
+  const removable =
+    !fromJob && interview.date !== null && interview.status !== "passed";
   const stray = Object.entries(errors)
     .filter(
       ([field]) =>
@@ -633,14 +637,18 @@ function InterviewDate({
 
   return (
     <Section title="Interview date" description={INTERVIEW_DESCRIPTION}>
-      <PickField
-        id="interview-date"
-        label="Date of your interview"
-        value={date ? dayAndYear(date) : ""}
-        hint="Opens a calendar"
-        error={errors.interviewDate}
-        onPress={() => setPicking(true)}
-      />
+      {fromJob ? (
+        <AppText>{fromJob} Change it on the job's plan on the website.</AppText>
+      ) : (
+        <PickField
+          id="interview-date"
+          label="Date of your interview"
+          value={date ? dayAndYear(date) : ""}
+          hint="Opens a calendar"
+          error={errors.interviewDate}
+          onPress={() => setPicking(true)}
+        />
+      )}
       <NumberField
         label="Recall target before it"
         value={target}

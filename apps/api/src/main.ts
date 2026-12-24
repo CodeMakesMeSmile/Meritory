@@ -9,17 +9,25 @@ import {
   createAccountSessions,
   createAiLedger,
   createAiService,
+  createApprovalStore,
   createAuth,
   createBoss,
   createBreachCheck,
+  createCompanyStore,
   createDatabase,
   createDataExport,
+  createJobStore,
+  createMarkStore,
   createMistakeStore,
   createPracticeStore,
   createQueuedMailer,
+  createRankStore,
   createRecallStore,
+  createRecordStore,
   createSessionLookup,
   createSignInMethods,
+  createSkillRequestStore,
+  createStampStore,
   isOwner,
   readAiSettings,
 } from "@meritory/server";
@@ -37,6 +45,14 @@ const content = await loadContent(config.contentBundlePath).catch(
     process.exit(1);
   },
 );
+// Loaded only where lessons are held back, so nothing else needs the file
+const sample =
+  config.lessonsFor === "approved"
+    ? await loadContent(config.sampleBundlePath).catch((error: Error) => {
+        console.error(error.message);
+        process.exit(1);
+      })
+    : undefined;
 const database = createDatabase(config.databaseUrl);
 const boss = createBoss({
   url: config.databaseUrl,
@@ -94,6 +110,8 @@ const app = await buildApp(
     dataExport: createDataExport(database.db),
     currentSession: createSessionLookup(auth),
     content,
+    sample,
+    approvals: createApprovalStore(database.db),
     recall,
     practice: createPracticeStore(database.db, {
       maxRuns: MAX_RUNS,
@@ -101,6 +119,13 @@ const app = await buildApp(
       listed: LISTED_SESSIONS,
     }),
     mistakes: createMistakeStore(database.db),
+    marks: createMarkStore(database.db),
+    record: createRecordStore(database.db),
+    ranks: createRankStore(database.db),
+    stamps: createStampStore(database.db),
+    jobs: createJobStore(database.db),
+    skillRequests: createSkillRequestStore(database.db),
+    companyFacts: createCompanyStore(database.db),
     codeRunner: config.runner && createCodeRunner(config.runner),
     // The API only adds AI jobs, and never holds the provider key
     ai: createAiService({

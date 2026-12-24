@@ -1,13 +1,24 @@
 "use client";
 
-import type { FinishPracticeBody } from "@meritory/contracts";
+import type { FinishPracticeBody, Stamp } from "@meritory/contracts";
+import {
+  marksEarnedText,
+  stampDate,
+  stampKey,
+  stampName,
+  stampReason,
+  stampRings,
+} from "@meritory/recall-client";
 import Link from "next/link";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Alert } from "@/components/alert";
 import { Button, buttonClass } from "@/components/button";
 import { CountSquares } from "@/components/count-squares";
+import { Dialog } from "@/components/dialog";
 import { Markdown } from "@/components/markdown";
 import { type ChapterLink, ReadChapter } from "@/components/read-chapter";
+import { useStampNames } from "@/components/stamp-names";
+import { StampSeal } from "@/components/stamp-seal";
 import {
   becomesMistake,
   CAUSES,
@@ -24,6 +35,7 @@ import {
   saveDebrief,
   saveProblem,
 } from "@/lib/debrief";
+import { type Gains, gainsBetween, NO_GAINS, readStanding } from "@/lib/gains";
 import { listed } from "@/lib/listed";
 import { whatHappensNext } from "@/lib/mistakes";
 import {
@@ -271,7 +283,141 @@ export interface DebriefProps {
     status?: DebriefStatus;
     errors?: DebriefErrors;
     transfer?: DebriefTransfer;
+    /** What the save earned, for the saved view */
+    gains?: Gains;
   };
+}
+
+const COUNT_WORDS = ["", "One", "Two", "Three", "Four", "Five", "Six"];
+
+/** Each earned stamp with the name and date it's shown with */
+function useNamedStamps(stamps: Stamp[]) {
+  const { tracks, timeZone } = useStampNames();
+  return stamps.map((stamp) => {
+    const date = stampDate(stamp.earnedAt, timeZone);
+    return {
+      stamp,
+      key: stampKey(stamp),
+      name: stampName(stamp, tracks),
+      rings: stampRings(stamp, tracks),
+      reason: stampReason(stamp, tracks, date),
+      date,
+    };
+  });
+}
+
+/** The marks and any stamp the save earned, with the seal pressed beside them */
+function Earned({ gains }: { gains: Gains }) {
+  const stamps = useNamedStamps(gains.stamps);
+  const marks = gains.marks ?? 0;
+  if (marks === 0 && stamps.length === 0) return null;
+  return (
+    <div className="flex flex-wrap items-center justify-end gap-x-6 gap-y-2 border border-border bg-card p-5">
+      {/* Pressed across the card's edges, clear of every line of text */}
+      {stamps.map(({ key, stamp, rings, date }) => (
+        <div key={key} className="-my-8">
+          <StampSeal
+            stamp={stamp}
+            rings={rings}
+            date={date}
+            size={112}
+            pressed
+          />
+        </div>
+      ))}
+      <div className="flex flex-col items-end gap-0.5 text-right">
+        {marks > 0 && (
+          <>
+            <p className="text-h2">{marksEarnedText(marks)}</p>
+            <p className="text-small text-secondary">
+              Honest debriefs count as evidence, pass or not.
+            </p>
+          </>
+        )}
+        {stamps.map(({ key, name, date }) => (
+          <p key={key} className="text-small font-semibold">
+            {name} stamp, {date}
+          </p>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Time between seals pressing in one dialog */
+const STAMP_PRESS_GAP_MS = 240;
+
+/** Opens once when the save earned a stamp, with the seal at full size */
+export function StampsEarned({
+  stamps,
+  open,
+  onClose,
+}: {
+  stamps: Stamp[];
+  open: boolean;
+  onClose: () => void;
+}) {
+  const named = useNamedStamps(stamps);
+  const first = named[0];
+  if (!first) return null;
+  const one = named.length === 1;
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      centered
+      widthClass={one ? "max-w-120" : "max-w-132"}
+      title={
+        one
+          ? `${first.name} stamp`
+          : `${COUNT_WORDS[named.length] ?? named.length} stamps earned`
+      }
+      lead={
+        <div className="flex flex-wrap justify-center gap-6">
+          {named.map(({ key, stamp, rings, date, name }, index) => (
+            // Each seal presses once, one after another
+            <span
+              key={key}
+              className="stamp-press"
+              style={{ animationDelay: `${index * STAMP_PRESS_GAP_MS}ms` }}
+            >
+              <StampSeal
+                stamp={stamp}
+                rings={rings}
+                date={date}
+                size={one ? 176 : 144}
+                label={`${name} stamp, ${date}`}
+              />
+            </span>
+          ))}
+        </div>
+      }
+    >
+      <p className="text-small text-secondary">
+        {one
+          ? `${first.reason} It stays on Progress with the rest of your stamps.`
+          : "From this Debrief. They stay on Progress with the rest of your stamps."}
+      </p>
+      {!one && (
+        // Each stamp has its own date, which can be earlier than today
+        <ul className="flex flex-col gap-1 text-small">
+          {named.map(({ key, name, date }) => (
+            <li key={key}>
+              <span className="font-semibold">{name}</span>, {date}
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="grid w-full gap-3 sm:grid-cols-2">
+        <Link href="/progress" className={buttonClass("secondary")}>
+          See your stamps
+        </Link>
+        <Button type="button" onClick={onClose}>
+          Back to debrief
+        </Button>
+      </div>
+    </Dialog>
+  );
 }
 
 /** What happened, how it went, and one line to keep, saved when the session finishes */
@@ -293,6 +439,8 @@ export function Debrief(props: DebriefProps) {
   const [transfer, setTransfer] = useState<DebriefTransfer | null>(
     props.initial?.transfer ?? null,
   );
+  const [gains, setGains] = useState<Gains>(props.initial?.gains ?? NO_GAINS);
+  const [stampsOpen, setStampsOpen] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const savedRef = useRef<HTMLHeadingElement>(null);
   const scoringRef = useRef<HTMLHeadingElement>(null);
@@ -373,10 +521,15 @@ export function Debrief(props: DebriefProps) {
     });
     setStatus("saving");
     setProblem(null);
+    // Read first, so what this save earned is what changes
+    const before = await readStanding();
     const outcome = await saveDebrief(props.sessionId, body);
     if (outcome.saved) {
       setStatus("saved");
       props.onSaved();
+      const earned = gainsBetween(before, await readStanding());
+      setGains(earned);
+      setStampsOpen(earned.stamps.length > 0);
       return;
     }
     setStatus("failed");
@@ -396,6 +549,12 @@ export function Debrief(props: DebriefProps) {
         >
           Debrief saved
         </h2>
+        <Earned gains={gains} />
+        <StampsEarned
+          stamps={gains.stamps}
+          open={stampsOpen}
+          onClose={() => setStampsOpen(false)}
+        />
         {lesson ? (
           <div className="flex flex-col gap-1">
             <p className="text-small text-secondary">Your line to remember</p>

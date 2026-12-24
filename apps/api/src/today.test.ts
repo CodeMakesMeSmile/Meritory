@@ -11,7 +11,10 @@ import {
   createDatabase,
   createMistakeStore,
   createPracticeStore,
+  createRankStore,
   createRecallStore,
+  createRecordStore,
+  createStampStore,
 } from "@meritory/server";
 import { testUsers } from "@meritory/server/testing";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -279,7 +282,14 @@ const signedIn = (id: string): CurrentSession => ({
 });
 
 async function start(
-  stores: { recall: unknown; practice: unknown; mistakes: unknown },
+  stores: {
+    recall: unknown;
+    practice: unknown;
+    mistakes: unknown;
+    ranks?: unknown;
+    record?: unknown;
+    stamps?: unknown;
+  },
   sessions: Record<string, CurrentSession>,
   now: () => Date,
 ) {
@@ -298,6 +308,10 @@ async function start(
     recall: stores.recall as never,
     practice: stores.practice as never,
     mistakes: stores.mistakes as never,
+    marks: UNREACHABLE as never,
+    record: (stores.record ?? UNREACHABLE) as never,
+    ranks: (stores.ranks ?? UNREACHABLE) as never,
+    stamps: (stores.stamps ?? UNREACHABLE) as never,
     now,
   });
   return app;
@@ -378,7 +392,14 @@ describe.skipIf(!url)("the Today route against Postgres", () => {
       await recall.saveSettings(id, { timeZone: "America/Toronto" });
     }
     const api = await start(
-      { recall, practice, mistakes },
+      {
+        recall,
+        practice,
+        mistakes,
+        ranks: createRankStore(database.db),
+        record: createRecordStore(database.db),
+        stamps: createStampStore(database.db),
+      },
       { "session=0": signedIn(ids[0]), "session=1": signedIn(ids[1]) },
       () => clock,
     );
