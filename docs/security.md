@@ -33,6 +33,7 @@ React escapes every value it renders as text or as an attribute. Keep it that wa
 - Names and other short text refuse control characters. Postgres can't store a null byte, and line breaks could forge email headers.
 - Send back only the fields the client needs. Build the response object by hand instead of returning a database row.
 - Server-only modules import `server-only`, so they can't end up in browser code.
+- A design exercise's checklist stays on the server. `serveContent` in `apps/api/src/content.ts` takes it out of what `/v1/content` sends, then checks what's left against the response schema, which refuses any field it doesn't know.
 - Files that untrusted code could write are untrusted input too, such as anything in a code runner box. Open them without following links, only if they're regular files, and read no more than a set size.
 
 ### 4. Redirect only to our own pages

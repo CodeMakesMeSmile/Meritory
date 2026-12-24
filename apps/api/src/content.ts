@@ -1,6 +1,11 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { type Bundle, canonicalJson } from "@meritory/content";
+import {
+  BuiltBundle,
+  type ChecklistPoint,
+  canonicalJson,
+  learnerTracks,
+} from "@meritory/content";
 import { markdownText } from "@meritory/content/markdown";
 import { ContentResponse } from "@meritory/contracts";
 import type { FastifyInstance } from "fastify";
@@ -13,6 +18,13 @@ export interface ServedCoding {
   id: string;
   signature: Record<string, unknown>;
   cases: unknown[];
+}
+
+/** What a good answer to a design exercise covers, which is never sent to learners */
+export interface ServedChecklist {
+  /** The exercise's id */
+  id: string;
+  points: ChecklistPoint[];
 }
 
 /** What a practice session fixes when it starts, and the rubric its scores are checked against */
@@ -61,6 +73,8 @@ export interface ServedChapter {
   prerequisites?: string[];
   cards: ServedCard[];
   coding?: ServedCoding[];
+  /** One for each design exercise that has a checklist */
+  checklists?: ServedChecklist[];
   exercises?: ServedExercise[];
   skills?: ServedSkill[];
 }
@@ -103,16 +117,19 @@ export function findExercise(
   );
 }
 
-/** The built bundle, kept as the exact text that's sent */
+/** The built bundle, with what learners get kept as the exact text that's sent */
 export interface ServedContent {
-  /** The hash over every track, which is also the ETag */
+  /** The build's hash over every track, which is also the ETag */
   hash: string;
+  /** The bundle without its checklists */
   text: string;
   /** Every chapter, in the bundle's own order */
   chapters: ServedChapter[];
 }
 
-export function indexContent(bundle: Pick<Bundle, "tracks">): ServedChapter[] {
+export function indexContent(
+  bundle: Pick<BuiltBundle, "tracks">,
+): ServedChapter[] {
   return bundle.tracks.flatMap((track) =>
     track.chapters.map((chapter) => ({
       trackId: track.id,
@@ -134,6 +151,11 @@ export function indexContent(bundle: Pick<Bundle, "tracks">): ServedChapter[] {
                 cases: exercise.cases,
               },
             ]
+          : [],
+      ),
+      checklists: chapter.exercises.flatMap((exercise) =>
+        exercise.kind === "design" && exercise.checklist
+          ? [{ id: exercise.id, points: exercise.checklist }]
           : [],
       ),
       skills: chapter.skills.map(({ id, name }) => ({
@@ -175,6 +197,26 @@ export function indexContent(bundle: Pick<Bundle, "tracks">): ServedChapter[] {
   );
 }
 
+/**
+ * What the API works from, given a built bundle. Checklists stay in the index
+ * for the server and are left out of the text, which is all `/v1/content` sends.
+ */
+export function serveContent(bundle: BuiltBundle): ServedContent {
+  const sent = { hash: bundle.hash, tracks: learnerTracks(bundle.tracks) };
+  // The sent schema refuses unknown fields, so nothing built for the server alone gets out
+  if (!Value.Check(ContentResponse, sent)) {
+    throw new Error(
+      "The content bundle holds a field that learners aren't sent, and it wasn't removed.",
+    );
+  }
+  return {
+    hash: bundle.hash,
+    // Canonical JSON, as the build writes it, so a bundle with no checklist is sent as built
+    text: `${canonicalJson(sent)}\n`,
+    chapters: indexContent(bundle),
+  };
+}
+
 const REBUILD = "Build it again with pnpm content:build.";
 
 /** How many schema errors to print, since one bad item can cause many */
@@ -203,8 +245,8 @@ export async function loadContent(file: string): Promise<ServedContent> {
     );
   }
 
-  if (!Value.Check(ContentResponse, data)) {
-    const errors = [...Value.Errors(ContentResponse, data)]
+  if (!Value.Check(BuiltBundle, data)) {
+    const errors = [...Value.Errors(BuiltBundle, data)]
       .slice(0, SHOWN_ERRORS)
       .map((error) => `  ${error.instancePath || "/"} ${error.message}`);
     throw new Error(
@@ -221,7 +263,7 @@ export async function loadContent(file: string): Promise<ServedContent> {
       `The content bundle at ${file} doesn't match its hash. ${REBUILD}`,
     );
   }
-  return { hash, text, chapters: indexContent(data) };
+  return serveContent(data);
 }
 
 const ENTITY_TAG = /(?:W\/)?"([^"]*)"/g;
@@ -266,7 +308,7 @@ export function registerContentRoutes(
       if (ifNoneMatchHits(request.headers["if-none-match"], content.hash)) {
         return reply.code(304).send();
       }
-      // Strings are sent unmodified, so the bundle is never serialized again
+      // Strings are sent unmodified, so the text is never serialized again
       return reply.type("application/json; charset=utf-8").send(content.text);
     },
   );

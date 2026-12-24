@@ -116,6 +116,16 @@ describe("content guide", () => {
       "design",
       "design",
     ]);
+    expect(
+      chapter?.exercises.flatMap((exercise) =>
+        exercise.kind === "design"
+          ? [[exercise.id, exercise.checklist?.length]]
+          : [],
+      ),
+    ).toEqual([
+      ["step-tracker", undefined],
+      ["view-counter", 3],
+    ]);
   });
 
   it("names the file of an example the format no longer allows", async () => {

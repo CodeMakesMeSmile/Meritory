@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
 import type {
-  BundleChapter,
-  BundleExercise,
+  BuiltChapter,
+  BuiltExercise,
+  BuiltTrack,
   BundleRubric,
-  BundleTrack,
   Versioned,
 } from "./bundle.ts";
 import type { Card } from "./card.ts";
@@ -233,7 +233,7 @@ export function addVersions(
 }
 
 /**
- * A track as learners get it, with each item's hash and version number.
+ * A track as the build writes it, with each item's hash and version number.
  * Only called once the versions are checked, so every hash is the latest.
  */
 export function bundleTrack(
@@ -241,7 +241,7 @@ export function bundleTrack(
   chapters: LoadedChapter[],
   rubrics: LoadedRubric[],
   versions: Versions,
-): BundleTrack {
+): BuiltTrack {
   const versioned = <T>(type: ItemType, id: string, content: T) => {
     const hash = itemHash(type, content);
     const version = versions[keyOf({ type, id })]?.length ?? 0;
@@ -250,7 +250,7 @@ export function bundleTrack(
   return {
     ...track,
     chapters: chapters.map(
-      (chapter): BundleChapter => ({
+      (chapter): BuiltChapter => ({
         ...versioned("chapter", chapter.id, chapterContent(chapter)),
         cards: chapter.cards.map((card: Card) =>
           versioned("card", card.id, card),
@@ -261,7 +261,7 @@ export function bundleTrack(
               "exercise",
               exercise.id,
               exerciseContent(exercise),
-            ) as BundleExercise,
+            ) as BuiltExercise,
         ),
       }),
     ),

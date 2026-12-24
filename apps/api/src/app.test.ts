@@ -813,6 +813,20 @@ describe("content", () => {
     expect(res.statusCode).toBe(200);
   });
 
+  it("never sends a design exercise's checklist", async () => {
+    const res = await get();
+    const points = (await builtContent()).chapters.flatMap((chapter) =>
+      (chapter.checklists ?? []).flatMap((checklist) => checklist.points),
+    );
+    expect(points.length).toBeGreaterThan(0);
+    expect(res.body).not.toContain('"checklist"');
+    for (const point of points) {
+      expect(res.body).not.toContain(point.id);
+      // As it would look inside a JSON string
+      expect(res.body).not.toContain(JSON.stringify(point.text).slice(1, -1));
+    }
+  });
+
   it("never sends a reference solution or a case lock", async () => {
     const res = await get();
     const exercises = await exerciseDirs();
