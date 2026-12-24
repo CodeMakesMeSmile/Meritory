@@ -1,4 +1,8 @@
-import type { ProgressResponse, TrackProgress } from "@meritory/contracts";
+import type {
+  ProgressResponse,
+  RehearsalResult,
+  TrackProgress,
+} from "@meritory/contracts";
 import { type Track, trackLabel } from "./content.ts";
 import { plural } from "./home.ts";
 
@@ -64,6 +68,59 @@ export function practiceRows(
           passes(result.transferChecks),
           SCORED_BY[result.scoredBy],
         ],
+      },
+    ];
+  });
+}
+
+export interface RehearsalRow {
+  id: string;
+  title: string;
+  date: string;
+  result: string;
+  time: string;
+}
+
+function resultText({ passed, total, max }: RehearsalResult): string {
+  const score = `${total} of ${max}`;
+  if (passed === null) return `Rubric changed since, ${score}`;
+  return `${passed ? "Pass" : "Not a pass yet"}, ${score}`;
+}
+
+/** Whole minutes only, so the line never claims more time than was left */
+function timeText({ ranOut, secondsLeft }: RehearsalResult): string {
+  if (ranOut) return "Ran out of time";
+  const minutes = Math.floor(secondsLeft / 60);
+  return minutes === 0
+    ? "Finished with under a minute left"
+    : `Finished with ${plural(minutes, "minute")} left`;
+}
+
+/** A row for each rehearsal whose exercise the content still has, dated on the learner's own day */
+export function rehearsalRows(
+  tracks: Track[],
+  rehearsals: RehearsalResult[],
+  timeZone: string,
+): RehearsalRow[] {
+  const day = new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    timeZone,
+  });
+  return rehearsals.flatMap((rehearsal) => {
+    const { trackId, chapterId, exerciseId, finishedAt } = rehearsal;
+    const exercise = tracks
+      .find(({ id }) => id === trackId)
+      ?.chapters.find(({ id }) => id === chapterId)
+      ?.exercises.find(({ id }) => id === exerciseId);
+    if (!exercise) return [];
+    return [
+      {
+        id: `${trackId}/${exerciseId}/${finishedAt}`,
+        title: exercise.title,
+        date: day.format(new Date(finishedAt)),
+        result: resultText(rehearsal),
+        time: timeText(rehearsal),
       },
     ];
   });

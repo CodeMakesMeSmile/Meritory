@@ -169,3 +169,66 @@ export function rehearsalPasses(sessions: readonly PracticeResult[]): number {
       .map(exerciseKey),
   ).size;
 }
+
+export interface RehearsalSession {
+  trackId: string;
+  chapterId: string;
+  exerciseId: string;
+  mode: "practice" | "rehearsal";
+  finishedAt: Date;
+  /** Null when the rubric changed during the session */
+  passed: boolean | null;
+  total: number | null;
+  max: number | null;
+  /** The deadline, null for untimed practice */
+  endsAt: Date | null;
+  /** When the answer locked, at the deadline or when finished early */
+  lockedAt: Date | null;
+}
+
+export interface RehearsalResult {
+  trackId: string;
+  chapterId: string;
+  exerciseId: string;
+  finishedAt: Date;
+  passed: boolean | null;
+  total: number;
+  max: number;
+  /** The answer locked at the deadline, not before it */
+  ranOut: boolean;
+  /** Whole seconds on the clock at the lock, rounded up so 0 means it ran out */
+  secondsLeft: number;
+}
+
+/**
+ * Rehearsals finished since then, newest first. A lock at or after the
+ * deadline ran out of time, which is the rule the rehearsal page's own clock
+ * follows.
+ */
+export function rehearsalResults(
+  sessions: readonly RehearsalSession[],
+  since: Date,
+): RehearsalResult[] {
+  return sessions
+    .flatMap((session) => {
+      const { mode, finishedAt, total, max, endsAt, lockedAt } = session;
+      if (mode !== "rehearsal" || finishedAt < since) return [];
+      // A rehearsal only finishes once it has locked and been scored
+      if (!endsAt || !lockedAt || total === null || max === null) return [];
+      const left = endsAt.getTime() - lockedAt.getTime();
+      return [
+        {
+          trackId: session.trackId,
+          chapterId: session.chapterId,
+          exerciseId: session.exerciseId,
+          finishedAt,
+          passed: session.passed,
+          total,
+          max,
+          ranOut: left <= 0,
+          secondsLeft: Math.max(0, Math.ceil(left / 1000)),
+        },
+      ];
+    })
+    .sort((a, b) => b.finishedAt.getTime() - a.finishedAt.getTime());
+}

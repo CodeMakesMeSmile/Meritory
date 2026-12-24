@@ -109,7 +109,13 @@ export interface FinishedPractice {
   mode: PracticeMode;
   mixed: boolean;
   rubricId: string;
+  /** The rehearsal deadline, null for untimed practice */
+  endsAt: Date | null;
+  /** When a rehearsal answer locked */
+  lockedAt: Date | null;
   finishedAt: Date;
+  total: number | null;
+  max: number | null;
   /** Null when the rubric changed during the session */
   passed: boolean | null;
   lookedUp: boolean | null;
@@ -403,7 +409,11 @@ export function createPracticeStore(
         mode: practiceSessions.mode,
         mixed: practiceSessions.mixed,
         rubricId: practiceSessions.rubricId,
+        endsAt: practiceSessions.endsAt,
+        lockedAt: practiceSessions.lockedAt,
         finishedAt: practiceSessions.finishedAt,
+        total: practiceSessions.total,
+        max: practiceSessions.max,
         passed: practiceSessions.passed,
         lookedUp: practiceSessions.lookedUp,
         lastRun: lastRun.status,

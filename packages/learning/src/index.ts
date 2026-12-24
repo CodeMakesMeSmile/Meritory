@@ -56,8 +56,11 @@ export {
   progressStart,
   READINESS_GOALS,
   type RecallResults,
+  type RehearsalResult,
+  type RehearsalSession,
   recallResults,
   rehearsalPasses,
+  rehearsalResults,
   type TrackResults,
 } from "./progress.ts";
 export {

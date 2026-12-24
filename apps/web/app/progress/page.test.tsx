@@ -41,7 +41,7 @@ vi.mock("@/lib/server-api", () => {
 
 const { default: Progress } = await import("./page.tsx");
 
-const content = (title = "System design") => ({
+const content = (title = "System design", exercise = "A cache for prices") => ({
   hash: "h",
   tracks: [
     { id: "dsa", title: "Data structures and algorithms", chapters: [] },
@@ -52,10 +52,26 @@ const content = (title = "System design") => ({
         {
           id: "caching",
           skills: [{ id: "consistent-hashing", name: "Consistent hashing" }],
+          exercises: [{ id: "price-cache", title: exercise }],
         },
       ],
     },
   ],
+});
+
+const rehearsal = (
+  change: Partial<ProgressResponse["rehearsals"][number]> = {},
+): ProgressResponse["rehearsals"][number] => ({
+  trackId: "design",
+  chapterId: "caching",
+  exerciseId: "price-cache",
+  finishedAt: "2026-12-15T15:50:00.000Z",
+  passed: true,
+  total: 7,
+  max: 8,
+  ranOut: false,
+  secondsLeft: 360,
+  ...change,
 });
 
 const record = (change: Partial<RecordResponse> = {}): RecordResponse => ({
@@ -111,6 +127,7 @@ const progress = (
     { trackId: "dsa", rank: "checked", recheckDue: false },
     { trackId: "design", rank: "draft", recheckDue: false },
   ],
+  rehearsals: [],
   gates: {
     firstTries: { passed: 3, goal: 8 },
     rehearsals: { passed: 1, goal: 3 },
@@ -230,7 +247,9 @@ describe("Progress", () => {
   it("shows only the heading while everything loads", async () => {
     api.progress = "slow";
     const html = renderToStaticMarkup(await Progress());
-    expect(html).toContain("Recall and practice from the last 30 days");
+    expect(html).toContain(
+      "Recall, practice, and rehearsals from the last 30 days",
+    );
     expect(html).toContain("Loading your progress");
     expect(html).not.toContain("Readiness gates");
   });
@@ -249,6 +268,110 @@ describe("Progress", () => {
 
   it.each(ATTACKS)("a track named %j renders as text", async (attack) => {
     api.content = content(attack);
+    const html = await page();
+    expect(html).toContain(escapeHtml(attack));
+    if (/[<>"']/.test(attack)) expect(html).not.toContain(attack);
+  });
+});
+
+/** Only the Rehearsals section, so other tables and lists don't answer for it */
+const rehearsalsSection = (html: string) =>
+  html.slice(
+    html.indexOf('id="rehearsals-heading"'),
+    html.indexOf("</section>", html.indexOf('id="rehearsals-heading"')),
+  );
+
+describe("Rehearsals", () => {
+  const two = [
+    rehearsal(),
+    rehearsal({
+      finishedAt: "2026-12-02T03:30:00.000Z",
+      passed: false,
+      total: 4,
+      ranOut: true,
+      secondsLeft: 0,
+    }),
+  ];
+
+  it("sits under Practice as its own section, not inside skill levels", async () => {
+    api.progress = progress({ rehearsals: two });
+    const html = await page();
+    expect(html.indexOf('id="practice-heading"')).toBeLessThan(
+      html.indexOf('id="rehearsals-heading"'),
+    );
+    expect(html).toMatch(/<h2 id="rehearsals-heading"[^>]*>Rehearsals<\/h2>/);
+  });
+
+  it("gives each rehearsal a table row with its date, result, and time", async () => {
+    api.progress = progress({ rehearsals: two });
+    const section = rehearsalsSection(await page());
+    for (const column of ["Date", "Exercise", "Result", "Time"]) {
+      expect(section).toMatch(
+        new RegExp(`<th scope="col"[^>]*>${column}</th>`, "u"),
+      );
+    }
+    const rows = section.match(/<tr[^>]*>.*?<\/tr>/gu)?.slice(1) ?? [];
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatch(
+      /<td[^>]*>Dec 15<\/td><th scope="row"[^>]*>A cache for prices<\/th><td[^>]*>Pass, 7 of 8<\/td><td[^>]*>Finished with 6 minutes left<\/td>/,
+    );
+    // 10:30 p.m. on December 1 in Toronto
+    expect(rows[1]).toMatch(
+      /<td[^>]*>Dec 1<\/td><th scope="row"[^>]*>A cache for prices<\/th><td[^>]*>Not a pass yet, 4 of 8<\/td><td[^>]*>Ran out of time<\/td>/,
+    );
+  });
+
+  it("stacks the same rows as a list where the table doesn't fit", async () => {
+    api.progress = progress({ rehearsals: two });
+    const section = rehearsalsSection(await page());
+    const items = section.match(/<li[^>]*>.*?<\/li>/gu) ?? [];
+    expect(items).toHaveLength(2);
+    expect(items[0]).toMatch(/<h3[^>]*>A cache for prices<\/h3>/);
+    for (const [label, value] of [
+      ["Date", "Dec 15"],
+      ["Result", "Pass, 7 of 8"],
+      ["Time", "Finished with 6 minutes left"],
+    ]) {
+      expect(items[0]).toMatch(
+        new RegExp(`<dt[^>]*>${label}</dt><dd[^>]*>${value}</dd>`, "u"),
+      );
+    }
+    expect(section).toMatch(/<table[^>]*class="hidden [^"]*@2xl:table"/);
+    expect(section).toMatch(/<ul[^>]*class="[^"]*@2xl:hidden"/);
+  });
+
+  it("explains a rehearsal without colour or loss words", async () => {
+    api.progress = progress({ rehearsals: two });
+    const section = rehearsalsSection(await page());
+    expect(section).toContain(
+      "A rehearsal is one timed go at a problem, with no hints. Results show here for 30 days and don&#x27;t change your skill levels.",
+    );
+    expect(section).not.toMatch(LOSS);
+    expect(section).not.toMatch(/text-(danger|success|gold)/);
+  });
+
+  it("says so plainly when there are no rehearsals", async () => {
+    const section = rehearsalsSection(await page());
+    expect(section).toContain("No rehearsals in the last 30 days");
+    expect(section).toContain(
+      "A rehearsal is one timed go at a problem, with no hints. Start one from the Rehearse tab on an exercise, and the result shows here.",
+    );
+    expect(section).not.toContain("<table");
+    expect(section).not.toContain("<li");
+    expect(section).not.toMatch(LOSS);
+  });
+
+  it("leaves out a rehearsal whose exercise the content no longer has", async () => {
+    api.progress = progress({
+      rehearsals: [rehearsal({ exerciseId: "retired" }), rehearsal()],
+    });
+    const section = rehearsalsSection(await page());
+    expect(section.match(/<tr/gu)).toHaveLength(2);
+  });
+
+  it.each(ATTACKS)("an exercise named %j renders as text", async (attack) => {
+    api.content = content("System design", attack);
+    api.progress = progress({ rehearsals: [rehearsal()] });
     const html = await page();
     expect(html).toContain(escapeHtml(attack));
     if (/[<>"']/.test(attack)) expect(html).not.toContain(attack);

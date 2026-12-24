@@ -12,7 +12,12 @@ import { Suspense, use } from "react";
 import { AppShell } from "@/components/app-shell";
 import { buttonClass } from "@/components/button";
 import { StepsLoader } from "@/components/steps-loader";
-import { type PracticeRow, practiceRows } from "@/lib/progress";
+import {
+  type PracticeRow,
+  practiceRows,
+  type RehearsalRow,
+  rehearsalRows,
+} from "@/lib/progress";
 import {
   getContent,
   getMarks,
@@ -21,7 +26,12 @@ import {
   getStamps,
   requireMe,
 } from "@/lib/server-api";
-import { PracticeSection, ReadinessGates, RecallSection } from "./parts";
+import {
+  PracticeSection,
+  ReadinessGates,
+  RecallSection,
+  RehearsalsSection,
+} from "./parts";
 import { RanksCard, RecordCard, StampsCard } from "./record-parts";
 
 export const metadata: Metadata = { title: "Progress · Meritory" };
@@ -30,6 +40,7 @@ const PATH = "/progress";
 
 type Loaded = Pick<ProgressResponse, "recall" | "gates"> & {
   rows: PracticeRow[];
+  rehearsals: RehearsalRow[];
   ranks: RankRow[];
   tracks: Track[];
   /** Each of these says on its own card when it didn't load */
@@ -48,7 +59,7 @@ async function optional<T>(read: () => Promise<T>): Promise<T | null> {
   }
 }
 
-async function loadProgress(): Promise<Loaded | null> {
+async function loadProgress(timeZone: string): Promise<Loaded | null> {
   try {
     const [content, progress, record, marks, stamps] = await Promise.all([
       getContent(PATH),
@@ -57,11 +68,12 @@ async function loadProgress(): Promise<Loaded | null> {
       optional(() => getMarks(PATH)),
       optional(() => getStamps(PATH)),
     ]);
-    const { recall, tracks, gates, ranks } = progress;
+    const { recall, tracks, gates, ranks, rehearsals } = progress;
     return {
       recall,
       gates,
       rows: practiceRows(content.tracks, tracks),
+      rehearsals: rehearsalRows(content.tracks, rehearsals, timeZone),
       ranks: rankRows(content.tracks, ranks),
       tracks: content.tracks,
       record,
@@ -100,6 +112,7 @@ function Results({
       <div className="flex min-w-0 flex-col gap-10">
         <RecallSection recall={progress.recall} />
         <PracticeSection rows={progress.rows} />
+        <RehearsalsSection rows={progress.rehearsals} />
         <StampsCard
           stamps={progress.stamps}
           tracks={progress.tracks}
@@ -118,14 +131,14 @@ function Results({
 export default async function ProgressPage() {
   const me = await requireMe(PATH);
   // Not awaited, so the heading shows while the results load
-  const load = loadProgress();
+  const load = loadProgress(me.timeZone);
   return (
     <AppShell page="progress" user={me}>
       <div className="mx-auto flex max-w-281 flex-col gap-6">
         <header className="flex flex-col gap-1">
           <h1 className="text-display">Progress</h1>
           <p className="text-small text-secondary">
-            Recall and practice from the last 30 days
+            Recall, practice, and rehearsals from the last 30 days
           </p>
         </header>
         <Suspense fallback={<StepsLoader label="Loading your progress" />}>

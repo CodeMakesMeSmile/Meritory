@@ -1,4 +1,8 @@
-import type { ProgressResponse, TrackProgress } from "@meritory/contracts";
+import type {
+  ProgressResponse,
+  RehearsalResult,
+  TrackProgress,
+} from "@meritory/contracts";
 import { describe, expect, it } from "vitest";
 import type { Track } from "./content";
 import {
@@ -7,6 +11,7 @@ import {
   missedLine,
   practiceRows,
   recalledPercent,
+  rehearsalRows,
 } from "./progress";
 
 const recall = (
@@ -92,5 +97,104 @@ describe("practiceRows", () => {
 
   it("skips a track the content no longer has", () => {
     expect(practiceRows(tracks, [result("retired")])).toEqual([]);
+  });
+});
+
+describe("rehearsalRows", () => {
+  const tracks = [
+    {
+      id: "system-design",
+      title: "System design",
+      chapters: [
+        {
+          id: "webhooks",
+          exercises: [
+            { id: "webhook-service", title: "A webhook delivery service" },
+          ],
+        },
+      ],
+    },
+  ] as unknown as Track[];
+  const rehearsal = (
+    change: Partial<RehearsalResult> = {},
+  ): RehearsalResult => ({
+    trackId: "system-design",
+    chapterId: "webhooks",
+    exerciseId: "webhook-service",
+    finishedAt: "2026-12-15T15:50:00.000Z",
+    passed: true,
+    total: 7,
+    max: 8,
+    ranOut: false,
+    secondsLeft: 360,
+    ...change,
+  });
+  const rows = (...rehearsals: RehearsalResult[]) =>
+    rehearsalRows(tracks, rehearsals, "America/Toronto");
+
+  it("gives each rehearsal a row, in the order given", () => {
+    expect(
+      rows(
+        rehearsal(),
+        rehearsal({
+          finishedAt: "2026-12-01T15:50:00.000Z",
+          passed: false,
+          total: 4,
+          ranOut: true,
+          secondsLeft: 0,
+        }),
+      ),
+    ).toEqual([
+      {
+        id: "system-design/webhook-service/2026-12-15T15:50:00.000Z",
+        title: "A webhook delivery service",
+        date: "Dec 15",
+        result: "Pass, 7 of 8",
+        time: "Finished with 6 minutes left",
+      },
+      {
+        id: "system-design/webhook-service/2026-12-01T15:50:00.000Z",
+        title: "A webhook delivery service",
+        date: "Dec 1",
+        result: "Not a pass yet, 4 of 8",
+        time: "Ran out of time",
+      },
+    ]);
+  });
+
+  it("dates a rehearsal on the learner's own day", () => {
+    // 11:30 p.m. on December 14 in Toronto
+    const late = rehearsal({ finishedAt: "2026-12-15T04:30:00.000Z" });
+    expect(rows(late)[0]?.date).toBe("Dec 14");
+    expect(rehearsalRows(tracks, [late], "Europe/London")[0]?.date).toBe(
+      "Dec 15",
+    );
+  });
+
+  it.each([
+    [2700, "Finished with 45 minutes left"],
+    [419, "Finished with 6 minutes left"],
+    [119, "Finished with 1 minute left"],
+    [60, "Finished with 1 minute left"],
+    [59, "Finished with under a minute left"],
+    [1, "Finished with under a minute left"],
+  ])("with %i seconds left says %j", (secondsLeft, time) => {
+    expect(rows(rehearsal({ secondsLeft }))[0]?.time).toBe(time);
+  });
+
+  it("says the rubric changed in place of a pass mark", () => {
+    expect(rows(rehearsal({ passed: null }))[0]?.result).toBe(
+      "Rubric changed since, 7 of 8",
+    );
+  });
+
+  it("skips an exercise the content no longer has", () => {
+    expect(
+      rows(
+        rehearsal({ exerciseId: "retired" }),
+        rehearsal({ chapterId: "retired" }),
+        rehearsal({ trackId: "retired" }),
+      ),
+    ).toEqual([]);
   });
 });

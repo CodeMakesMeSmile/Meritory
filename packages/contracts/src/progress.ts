@@ -1,4 +1,5 @@
 import Type, { type Static } from "typebox";
+import { Nullable } from "./practice.ts";
 
 const Count = Type.Integer({ minimum: 0 });
 
@@ -38,7 +39,23 @@ export const TrackRank = Type.Object({
 });
 export type TrackRank = Static<typeof TrackRank>;
 
-/** Recall and practice over the last 30 days, and the goals over all time */
+/** One finished rehearsal, and how its clock stood when the answer locked */
+export const RehearsalResult = Type.Object({
+  trackId: Type.String(),
+  chapterId: Type.String(),
+  exerciseId: Type.String(),
+  finishedAt: Type.String({ format: "date-time" }),
+  /** Null when the rubric changed during the rehearsal */
+  passed: Nullable(Type.Boolean()),
+  total: Count,
+  max: Count,
+  ranOut: Type.Boolean(),
+  /** Whole seconds left when the answer locked, 0 when time ran out */
+  secondsLeft: Count,
+});
+export type RehearsalResult = Static<typeof RehearsalResult>;
+
+/** Recall, practice, and rehearsals over the last 30 days, and the goals over all time */
 export const ProgressResponse = Type.Object(
   {
     recall: Type.Object({
@@ -56,6 +73,8 @@ export const ProgressResponse = Type.Object(
     tracks: Type.Array(TrackProgress),
     /** Every track, in the content's own order */
     ranks: Type.Array(TrackRank),
+    /** Finished rehearsals, newest first */
+    rehearsals: Type.Array(RehearsalResult),
     gates: Type.Object({
       /** Medium coding exercises passed in their first session */
       firstTries: Gate,
