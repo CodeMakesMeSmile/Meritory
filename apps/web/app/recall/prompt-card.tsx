@@ -2,6 +2,7 @@
 
 import type { RecallRating } from "@meritory/contracts";
 import {
+  NOTHING_ANSWERED,
   promptOf,
   RATING_LABELS,
   RATINGS,
@@ -11,6 +12,7 @@ import {
 import {
   type ReactNode,
   type RefObject,
+  useCallback,
   useEffect,
   useId,
   useRef,
@@ -30,6 +32,11 @@ import {
   Prompt,
   useFocusOn,
 } from "./parts";
+import {
+  RecordingControls,
+  RecordingPlayer,
+  useVoiceRecorder,
+} from "./recording";
 import type { Checked } from "./sitting-types";
 
 /** The points a good answer covers */
@@ -93,6 +100,20 @@ export function PromptCard({
   const headingRef = useRef<HTMLHeadingElement>(null);
   const answerId = useId();
   const legendId = useId();
+  const voice = useVoiceRecorder();
+  const { stop: stopRecording, discard: dropRecording } = voice;
+
+  // The key points end a recording that's still going, and keep it
+  const reveal = useCallback(() => {
+    stopRecording();
+    setRevealed(true);
+  }, [stopRecording]);
+
+  const done = checked !== null;
+  // Nothing plays back once the card is rated or given up on
+  useEffect(() => {
+    if (done) dropRecording();
+  }, [done, dropRecording]);
 
   useFocusOn(promptRef, item.key, focusOnOpen);
   useFocusOn(pointsRef, revealed, false);
@@ -105,7 +126,7 @@ export function PromptCard({
       if (keyIsTaken(event)) return;
       if (!revealed && !checked && event.key === " ") {
         event.preventDefault();
-        setRevealed(true);
+        reveal();
         return;
       }
       const rating = RATINGS[Number(event.key) - 1];
@@ -116,9 +137,10 @@ export function PromptCard({
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [shortcuts, revealed, saving, checked, onRate]);
+  }, [shortcuts, revealed, saving, checked, onRate, reveal]);
 
   const typed = answer.trim();
+  const recorded = voice.state.status === "recorded" ? voice.state : null;
 
   if (checked?.dontKnow) {
     return (
@@ -167,15 +189,27 @@ export function PromptCard({
         />
         {revealed ? (
           <>
-            <div className="flex flex-col gap-1 bg-sunken p-3">
-              <h3 className="text-small font-semibold text-secondary">
-                Your answer
-              </h3>
-              <p className="whitespace-pre-wrap break-words text-small">
-                {typed ||
-                  "Nothing typed or recorded. Compare the key points with what you thought."}
-              </p>
-            </div>
+            {recorded && (
+              <RecordingPlayer
+                url={recorded.url}
+                seconds={recorded.seconds}
+                onDelete={() => {
+                  dropRecording();
+                  // The player goes away, so the keyboard's place moves on
+                  pointsRef.current?.focus();
+                }}
+              />
+            )}
+            {(typed || !recorded) && (
+              <div className="flex flex-col gap-1 bg-sunken p-3">
+                <h3 className="text-small font-semibold text-secondary">
+                  Your answer
+                </h3>
+                <p className="whitespace-pre-wrap break-words text-small">
+                  {typed || NOTHING_ANSWERED}
+                </p>
+              </div>
+            )}
             <KeyPoints points={card.points} headingRef={pointsRef} />
             {card.misconception && <MixUp text={card.misconception} />}
           </>
@@ -192,6 +226,14 @@ export function PromptCard({
               maxLength={4000}
               className="focus-ring min-h-24 resize-y border border-border bg-card p-3 text-body"
             />
+            {voice.supported && (
+              <RecordingControls
+                state={voice.state}
+                onRecord={voice.start}
+                onStop={stopRecording}
+                onDelete={dropRecording}
+              />
+            )}
           </div>
         )}
       </CardBox>
@@ -226,11 +268,7 @@ export function PromptCard({
       ) : (
         <div className="flex flex-col gap-4">
           <CardActions onDontKnow={onDontKnow} busy={saving}>
-            <Button
-              type="button"
-              onClick={() => setRevealed(true)}
-              className="w-full sm:w-50"
-            >
+            <Button type="button" onClick={reveal} className="w-full sm:w-50">
               Show key points
             </Button>
           </CardActions>
