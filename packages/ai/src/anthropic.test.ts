@@ -131,6 +131,23 @@ describe("anthropic provider", () => {
     },
   );
 
+  it("stays quick on a long run of spaces after an opening bracket", async () => {
+    const { client, sent } = fake({
+      stop_reason: "end_turn",
+      parsed_output: { summary: "Short.", strengths: [], gaps: [] },
+    });
+    // Never a tag, so a careless pattern retries every split of the spaces
+    const submission = `${"<".padEnd(60_000, " ")}x`.repeat(3);
+    const started = performance.now();
+    await provider(client).feedback({ ...request, submission });
+    // A pattern that backtracks takes several seconds here
+    expect(performance.now() - started).toBeLessThan(2_000);
+    expect(tagCount(sent[0], "submission")).toMatchObject({
+      opens: 1,
+      closes: 1,
+    });
+  });
+
   it("keeps the token counts of a reply cut off partway through its JSON", async () => {
     const { client } = fake({
       stop_reason: "max_tokens",

@@ -169,7 +169,9 @@ function readRequirements(parsed: unknown): ReadRequirement[] | null {
   return read;
 }
 
-const BLOCK_TAGS = /<(\s*\/?\s*(?:submission|posting|skills|company)\s*)>/gi;
+// Each run of spaces can match in only one place, so a long run can't slow it down
+const BLOCK_TAGS =
+  /<(\s*(?:\/\s*)?(?:submission|posting|skills|company)\s*)>/gi;
 
 // One of the prompts' own tags inside a text could end its block early or start a false one
 const inert = (text: string) => text.replace(BLOCK_TAGS, "&lt;$1&gt;");
