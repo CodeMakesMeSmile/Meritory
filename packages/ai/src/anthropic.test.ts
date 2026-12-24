@@ -118,6 +118,19 @@ describe("anthropic provider", () => {
     },
   );
 
+  it("reads a long answer full of half-made tags without slowing down", async () => {
+    const { client, sent } = fake({
+      stop_reason: "end_turn",
+      parsed_output: { summary: "Short.", strengths: [], gaps: [] },
+    });
+    const attack = `${`<${" ".repeat(2000)}`.repeat(40)}${"<submission ".repeat(4000)}`;
+    const started = performance.now();
+    await provider(client).feedback({ ...request, submission: attack });
+    expect(performance.now() - started).toBeLessThan(1000);
+    const messages = sent[0]?.messages as { content: string }[] | undefined;
+    expect(messages?.[0]?.content.endsWith("\n</submission>")).toBe(true);
+  });
+
   it.each([
     ["max_tokens", "cut_off"],
     ["end_turn", "unreadable"],

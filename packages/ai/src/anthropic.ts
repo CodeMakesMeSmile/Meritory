@@ -169,8 +169,9 @@ function readRequirements(parsed: unknown): ReadRequirement[] | null {
   return read;
 }
 
+// One way to match each part, and a bounded tail, so odd input can't make it slow
 const BLOCK_TAGS =
-  /<(\s*\/?\s*(?:submission|posting|skills|company)\b[^>]*)>/gi;
+  /<(\s*(?:\/\s*)?(?:submission|posting|skills|company)\b[^<>]{0,200})>/gi;
 
 // A block tag inside pasted text could end its block early or start a false one
 const inert = (text: string) => text.replace(BLOCK_TAGS, "&lt;$1&gt;");
