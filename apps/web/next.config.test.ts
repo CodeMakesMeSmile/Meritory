@@ -17,7 +17,13 @@ describe("next.config", () => {
       "Referrer-Policy": "strict-origin-when-cross-origin",
       "X-Frame-Options": "DENY",
       "Strict-Transport-Security": "max-age=63072000; includeSubDomains",
+      "Permissions-Policy": expect.any(String),
     });
+    // The microphone for our own pages only, and no camera at all
+    expect(headers["Permissions-Policy"]?.split(", ")).toEqual([
+      "microphone=(self)",
+      "camera=()",
+    ]);
   });
 
   it.each(["/reset-password", "/approve-email-change", "/confirm-email"])(
