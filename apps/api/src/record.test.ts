@@ -81,6 +81,11 @@ const ROUTES = [
   { method: "GET", url: "/v1/me/record" },
   { method: "PUT", url: "/v1/me/practice-goal", payload: { goal: 4 } },
   { method: "POST", url: "/v1/me/away-weeks", payload: { week: "2026-12-28" } },
+  {
+    method: "PUT",
+    url: "/v1/me/practice-emails",
+    payload: { weeklySummary: true },
+  },
 ] as const;
 
 describe("days on record", () => {
@@ -144,6 +149,36 @@ describe("days on record", () => {
       const res = await api.inject({
         method: "PUT",
         url: "/v1/me/practice-goal",
+        headers: { cookie: "me", origin: ORIGIN },
+        payload,
+      });
+      expect(res.statusCode).toBe(400);
+    }
+  });
+
+  it("refuses practice email changes of the wrong shape", async () => {
+    const api = await start({
+      record: UNREACHABLE as RecordStore,
+      sessions: { me: signedIn(randomUUID()) },
+    });
+    const bodies = [
+      {},
+      { weeklySummary: "true" },
+      { weeklySummary: null },
+      { weeklySummary: 1 },
+      { reminderDay: "Monday" },
+      { reminderDay: "funday" },
+      { reminderDay: 1 },
+      { reminderDay: ["monday"] },
+      { weeklySummary: true, userId: randomUUID() },
+      ...[...ATTACKS, ...SQL_ATTACKS, ...CONTROL_ATTACKS].map((attack) => ({
+        reminderDay: attack,
+      })),
+    ];
+    for (const payload of bodies) {
+      const res = await api.inject({
+        method: "PUT",
+        url: "/v1/me/practice-emails",
         headers: { cookie: "me", origin: ORIGIN },
         payload,
       });
@@ -260,6 +295,13 @@ describe.skipIf(!url)("days on record against Postgres", () => {
           headers,
           payload: { week },
         }),
+      emails: (payload: object) =>
+        api.inject({
+          method: "PUT",
+          url: "/v1/me/practice-emails",
+          headers,
+          payload,
+        }),
     };
   }
 
@@ -286,6 +328,8 @@ describe.skipIf(!url)("days on record against Postgres", () => {
       },
       awayWeeksLeft: 2,
       awayWeeks: [],
+      weeklySummary: false,
+      reminderDay: null,
     });
   });
 
@@ -301,6 +345,8 @@ describe.skipIf(!url)("days on record against Postgres", () => {
       thisWeek: { start: "2026-12-21", practiceDays: 0, goal: 3, away: false },
       awayWeeksLeft: 2,
       awayWeeks: [],
+      weeklySummary: false,
+      reminderDay: null,
     });
   });
 
@@ -377,5 +423,27 @@ describe.skipIf(!url)("days on record against Postgres", () => {
     expect(res.json().code).toBe(RECORD_ERRORS.quarterFull);
     // This quarter still has both
     expect((await api.get()).json().awayWeeksLeft).toBe(2);
+  });
+
+  it("turns each practice email on and off without touching the other", async () => {
+    const me = await learner([]);
+    const api = await signedInAs(me);
+    const on = await api.emails({ weeklySummary: true });
+    expect(on.statusCode).toBe(200);
+    expect(Value.Check(RecordResponse, on.json())).toBe(true);
+    expect(on.json()).toMatchObject({ weeklySummary: true, reminderDay: null });
+    expect((await api.emails({ reminderDay: "sunday" })).json()).toMatchObject({
+      weeklySummary: true,
+      reminderDay: "sunday",
+    });
+    expect(
+      (await api.emails({ weeklySummary: false, reminderDay: null })).json(),
+    ).toMatchObject({ weeklySummary: false, reminderDay: null });
+    // Someone else's settings stay as they were
+    const other = await learner([]);
+    expect((await (await signedInAs(other)).get()).json()).toMatchObject({
+      weeklySummary: false,
+      reminderDay: null,
+    });
   });
 });

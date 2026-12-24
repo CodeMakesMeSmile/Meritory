@@ -6,9 +6,8 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: () => {}, push: () => {}, refresh: () => {} }),
 }));
 
-const { PracticeGoalCard, awayAsk, goalHint } = await import(
-  "./practice-goal-card.tsx"
-);
+const { PracticeGoalCard, awayAsk, goalHint, reminderLine, summaryLine } =
+  await import("./practice-goal-card.tsx");
 
 const record = (change: Partial<RecordResponse> = {}): RecordResponse => ({
   daysOnRecord: 23,
@@ -18,6 +17,8 @@ const record = (change: Partial<RecordResponse> = {}): RecordResponse => ({
   thisWeek: { start: "2026-12-21", practiceDays: 2, goal: 3, away: false },
   awayWeeksLeft: 2,
   awayWeeks: [],
+  weeklySummary: false,
+  reminderDay: null,
   ...change,
 });
 
@@ -82,12 +83,68 @@ describe("Practice goal", () => {
       "This week will count neither way on your record. It uses 1 of the 2 Away weeks you have left this quarter, and it can't be taken back.",
     );
     expect(awayAsk(1)).toContain("It's your last Away week this quarter");
+    expect(awayAsk(2, 2)).toBe(
+      "This week will count neither way on your record. Your 2 practice days from this week won't count either. It uses 1 of the 2 Away weeks you have left this quarter, and it can't be taken back.",
+    );
+    expect(awayAsk(2, 1)).toContain(
+      "Your practice day from this week won't count either.",
+    );
   });
 
-  it("leaves out the email switches until they work", () => {
+  it("shows the Monday summary and goal reminder as off by default", () => {
     const html = card();
-    expect(html).not.toContain("Monday summary");
-    expect(html).not.toContain("Goal reminder");
+    expect(html).toContain("Monday summary");
+    expect(html).toContain(
+      "Off. An email with last week&#x27;s practice days and marks.",
+    );
+    expect(html).toContain("Goal reminder");
+    expect(html).toContain(
+      "Off. One note on a day you pick, only if the goal isn&#x27;t met yet.",
+    );
+    expect(html.match(/>Turn on</g)).toHaveLength(2);
+    expect(html).not.toContain("Turn off");
+    expect(html).not.toContain("Reminder day");
+  });
+
+  it("offers to turn each one off once it's on, with the reminder's day picked", () => {
+    const html = card(record({ weeklySummary: true, reminderDay: "friday" }));
+    expect(html.match(/>Turn off</g)).toHaveLength(2);
+    expect(html).not.toContain("Turn on");
+    expect(html).toContain("Reminder day");
+    expect(html.match(/type="radio"/g)).toHaveLength(14);
+    expect(html).toMatch(/checked="" value="friday"/);
+    for (const day of ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]) {
+      expect(html).toContain(`>${day}<`);
+    }
+    expect(html).toContain(
+      "It goes that evening, 14 hours after your day starts.",
+    );
+  });
+
+  it("ties each button to the row it changes", () => {
+    const html = card();
+    for (const title of ["Monday summary", "Goal reminder"]) {
+      const id = html.match(new RegExp(`<h3 id="([^"]+)"[^>]*>${title}`))?.[1];
+      expect(id).toBeTruthy();
+      expect(html).toContain(`aria-describedby="${id}"`);
+    }
+  });
+
+  it("says what each email does, with no talk of losing anything", () => {
+    expect(summaryLine(true)).toBe(
+      "On. An email each Monday with last week's practice days and marks.",
+    );
+    expect(reminderLine("thursday")).toBe(
+      "On, Thursdays. One note, only if the goal isn't met yet.",
+    );
+    for (const line of [
+      summaryLine(true),
+      summaryLine(false),
+      reminderLine(null),
+      reminderLine("sunday"),
+    ]) {
+      expect(line).not.toMatch(/lose|lost|loss|streak|break|miss|!/i);
+    }
   });
 
   it("says it's loading before the record arrives", () => {

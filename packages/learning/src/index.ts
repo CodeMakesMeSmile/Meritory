@@ -36,6 +36,18 @@ export {
   TRANSFER_DAYS,
 } from "./mistakes.ts";
 export {
+  PRACTICE_EMAILS_OFF,
+  type PracticeEmailInput,
+  type PracticeEmails,
+  REMINDER_AFTER_HOURS,
+  type ReminderDue,
+  reminderDue,
+  type SummaryDue,
+  summaryDue,
+  WEEKDAYS,
+  type Weekday,
+} from "./practice-emails.ts";
+export {
   firstTryPasses,
   PROGRESS_DAYS,
   type PracticeResult,

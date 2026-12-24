@@ -1,5 +1,6 @@
 import type {
   MarksResponse,
+  PracticeEmailsBody,
   RecordResponse,
   StampsResponse,
 } from "@meritory/contracts";
@@ -72,6 +73,14 @@ export function setPracticeGoal(goal: number) {
   return call<RecordResponse>("practice-goal", {
     method: "PUT",
     body: { goal },
+  });
+}
+
+/** Turns the Monday summary or the goal reminder on or off */
+export function setPracticeEmails(change: PracticeEmailsBody) {
+  return call<RecordResponse>("practice-emails", {
+    method: "PUT",
+    body: change,
   });
 }
 

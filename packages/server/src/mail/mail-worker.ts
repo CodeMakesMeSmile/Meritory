@@ -74,9 +74,9 @@ export function createMailHandler({
       const output = failure(err);
       const details = { jobId: job.id, kind, userId, attempt, ...output };
       if (permanent || attempt > MAIL_RETRY.retryLimit) {
-        log.error(details, "sign-in email gave up");
+        log.error(details, "email gave up");
       } else {
-        log.warn(details, "sign-in email will retry");
+        log.warn(details, "email will retry");
       }
       return {
         id: job.id,
