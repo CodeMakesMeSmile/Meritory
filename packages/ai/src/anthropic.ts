@@ -212,8 +212,9 @@ function readRequirements(parsed: unknown): ReadRequirement[] | null {
 const fenced = (text: string) =>
   text.replace(/<\/\s*posting\s*>/gi, "</ posting>");
 
+// One way to match each part, so odd input can't make it slow
 const BLOCK_TAGS =
-  /<(\s*\/?\s*(?:exercise|model_answer|points|submission)\s*)>/gi;
+  /<(\s*(?:\/\s*)?(?:exercise|model_answer|points|submission)\s*)>/gi;
 
 // One of the checklist's own tags inside a text could end its block early or start a false one
 const inert = (text: string) => text.replace(BLOCK_TAGS, "&lt;$1&gt;");
