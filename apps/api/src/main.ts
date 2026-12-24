@@ -35,7 +35,7 @@ import {
 } from "@meritory/server";
 import { buildApp } from "./app.ts";
 import { createCodeRunner } from "./code.ts";
-import { readConfig } from "./config.ts";
+import { edgeOnly, readConfig } from "./config.ts";
 import { loadContent } from "./content.ts";
 import { loggerOptions } from "./request-log.ts";
 
@@ -98,6 +98,7 @@ const app = await buildApp(
     unsubscribe: {
       readUnsubscribe: unsubscribeLinks.read,
       turnOffEmail: createPracticeEmailStore(database.db).turnOff,
+      edgeIpHeaders: edgeOnly(config.ipAddressHeaders),
     },
     handleAuth: auth.handler,
     publicApiUrl: config.publicApiUrl,

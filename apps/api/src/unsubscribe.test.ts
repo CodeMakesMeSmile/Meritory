@@ -62,6 +62,7 @@ afterEach(async () => {
 
 async function start(
   turnOff?: (userId: string, kind: PracticeEmailKind) => Promise<void>,
+  edgeIpHeaders?: string[],
 ) {
   const turnedOff: string[] = [];
   const currentSession = vi.fn(async (headers: Headers) =>
@@ -74,6 +75,7 @@ async function start(
     webOrigin: ORIGIN,
     currentSession,
     unsubscribe: {
+      edgeIpHeaders,
       readUnsubscribe: links.read,
       turnOffEmail: async (userId, kind) => {
         turnedOff.push(`${kind} ${userId}`);
@@ -286,6 +288,42 @@ describe("one-click unsubscribe", () => {
       remoteAddress: "203.0.113.9",
     });
     expect(other.statusCode).toBe(200);
+  });
+
+  it("counts each client by the edge's header, since every request comes from the proxy's address", async () => {
+    const { app, turnedOff } = await start(undefined, ["cf-connecting-ip"]);
+    const bad = `${UNSUBSCRIBE_PATH}/not-a-real-token`;
+    // One client uses up its own tries, all through the same proxy address
+    for (let i = 0; i <= UNSUBSCRIBES_PER_MINUTE; i++) {
+      const res = await app.inject({
+        method: "GET",
+        url: bad,
+        headers: { "cf-connecting-ip": "198.51.100.7" },
+      });
+      expect(res.statusCode).toBe(i < UNSUBSCRIBES_PER_MINUTE ? 303 : 429);
+    }
+    // A mail provider's one-click from another address still gets through
+    const provider = await app.inject({
+      method: "POST",
+      url: pathOf(ROWAN, "summary"),
+      headers: { "cf-connecting-ip": "203.0.113.9" },
+    });
+    expect(provider.statusCode).toBe(200);
+    expect(turnedOff).toHaveLength(1);
+  });
+
+  it("doesn't let a header any client can set pick the bucket", async () => {
+    const { app } = await start(undefined, ["cf-connecting-ip"]);
+    const bad = `${UNSUBSCRIBE_PATH}/not-a-real-token`;
+    // A new X-Forwarded-For on each try, with no header from the edge
+    for (let i = 0; i <= UNSUBSCRIBES_PER_MINUTE; i++) {
+      const res = await app.inject({
+        method: "GET",
+        url: bad,
+        headers: { "x-forwarded-for": `192.0.2.${i}` },
+      });
+      expect(res.statusCode).toBe(i < UNSUBSCRIBES_PER_MINUTE ? 303 : 429);
+    }
   });
 
   it("counts GET toward the same limit", async () => {

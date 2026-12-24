@@ -4,7 +4,7 @@ import {
   UNSUBSCRIBE_PATH,
   type UnsubscribeTarget,
 } from "@meritory/server";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import Type from "typebox";
 
 export interface UnsubscribeDependencies {
@@ -12,6 +12,18 @@ export interface UnsubscribeDependencies {
   readUnsubscribe(token: string): UnsubscribeTarget | null;
   turnOffEmail(userId: string, kind: PracticeEmailKind): Promise<void>;
   webOrigin: string;
+  /** Lowercase headers only the edge sets, which name the client behind the proxy */
+  edgeIpHeaders?: readonly string[];
+}
+
+// The API sits behind the web proxy, so the socket's own address is the same for every caller
+function clientOf(request: FastifyRequest, headers: readonly string[]): string {
+  for (const name of headers) {
+    const value = request.headers[name];
+    const first = (Array.isArray(value) ? value[0] : value)?.trim();
+    if (first) return first.slice(0, 64);
+  }
+  return request.ip;
 }
 
 /** Requests one address may make in a minute, POST and GET counted together */
@@ -41,6 +53,7 @@ export async function registerUnsubscribeRoutes(
   await scope.register(rateLimit, {
     max: UNSUBSCRIBES_PER_MINUTE,
     timeWindow: "1 minute",
+    keyGenerator: (request) => clientOf(request, deps.edgeIpHeaders ?? []),
     errorResponseBuilder: (_request, context) => ({
       statusCode: 429,
       message: `Too many requests. Try again in ${context.after}.`,

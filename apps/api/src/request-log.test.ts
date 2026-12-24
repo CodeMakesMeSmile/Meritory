@@ -30,6 +30,18 @@ describe("logged addresses", () => {
       "/v1/practice-emails/unsubscribe/SECRET/SECRET?SECRET",
       "/v1/practice-emails/unsubscribe/[token]",
     ],
+    // The router decodes an escaped letter, so the link still works and must still be masked
+    [
+      "/v1/practice-emails/unsubscrib%65/v1.summary.SECRET.SECRET",
+      "/v1/practice-emails/unsubscribe/[token]",
+    ],
+    [
+      "/v1/practice-emails/UNSUBSCRIBE/v1.summary.SECRET.SECRET",
+      "/v1/practice-emails/UNSUBSCRIBE/[token]",
+    ],
+    ["/v1/auth/r%65set-password/SECRET", "/v1/auth/reset-password/[token]"],
+    // A malformed escape is logged as it came
+    ["/v1/health/%zz", "/v1/health/%zz"],
     ["/v1/health/live", "/v1/health/live"],
   ])("writes %s as %s", (url, logged) => {
     expect(loggedUrl(url)).toBe(logged);

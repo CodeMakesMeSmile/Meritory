@@ -81,6 +81,12 @@ function readWebOrigin(env: Record<string, string | undefined>): string {
 // Any client can send this one, so on its own it proves nothing
 const FORGEABLE_HEADER = "x-forwarded-for";
 
+/** The configured client address headers that a client can't set for itself, lowercased */
+export const edgeOnly = (headers: readonly string[] = []) =>
+  headers
+    .map((header) => header.toLowerCase())
+    .filter((header) => header !== FORGEABLE_HEADER);
+
 // Without a trusted proxy or a header only the edge sets, a forged header picks the address
 function readClientIp(env: Record<string, string | undefined>) {
   const ipAddressHeaders = list(env.AUTH_IP_HEADERS);
