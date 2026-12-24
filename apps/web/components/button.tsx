@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes } from "react";
+import type { ButtonHTMLAttributes, Ref } from "react";
 
 const STYLES = {
   primary: "bg-accent text-on-accent",
@@ -23,6 +23,7 @@ export function buttonClass(variant: Variant = "primary", waiting = false) {
 }
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  ref?: Ref<HTMLButtonElement>;
   variant?: Variant;
   /**
    * Greyed out until a countdown ends. It stays focusable, so a screen
