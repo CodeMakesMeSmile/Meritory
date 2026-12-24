@@ -97,6 +97,40 @@ export type ClassSignature = Static<typeof ClassSignature>;
 
 export type Signature = FunctionSignature | ClassSignature;
 
+/** The most access patterns a brief can state, so its table stays readable */
+export const MAX_BRIEF_PATTERNS = 6;
+
+/** One way the system in a brief reads or writes its data */
+export const BriefPattern = Type.Object(
+  { id: Id, text: Text(120) },
+  { additionalProperties: false },
+);
+export type BriefPattern = Static<typeof BriefPattern>;
+
+/**
+ * What a decision exercise states up front: the limits a learner's record
+ * must name, the access patterns its options are held against, and the facts
+ * it leans on.
+ */
+export const Brief = Type.Object(
+  {
+    team: Text(160),
+    load: Text(160),
+    latency: Text(160),
+    budget: Text(160),
+    /** What the data is, and any compliance need */
+    data: Text(160),
+    patterns: Type.Array(BriefPattern, {
+      minItems: 2,
+      maxItems: MAX_BRIEF_PATTERNS,
+    }),
+    /** Facts in the exercise's track. The exercise pauses when one is due for a recheck. */
+    facts: Type.Array(Id, { minItems: 1, maxItems: 12 }),
+  },
+  { additionalProperties: false },
+);
+export type Brief = Static<typeof Brief>;
+
 export const ExerciseFile = Type.Object(
   {
     id: Id,
@@ -120,6 +154,8 @@ export const ExerciseFile = Type.Object(
     whyThisPattern: Type.Optional(Text(200)),
     /** Rubric criteria that must reach the required level to pass */
     requires: Type.Optional(Type.Array(Id, { minItems: 1 })),
+    /** Design exercises only. Makes the answer a decision record against this brief. */
+    brief: Type.Optional(Brief),
     /** Checked as a function or a class signature, by whether it names a class */
     signature: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
     /** The languages a coding exercise ships solutions in, every language unless given */
