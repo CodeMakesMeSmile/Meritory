@@ -50,18 +50,12 @@ export interface ServedExercise {
 }
 
 /** What checking a decision record and pausing its brief needs */
-export interface ServedBrief {
+export interface ServedBrief extends ServedFacts {
   patterns: { id: string }[];
-  /** The ids of the facts the brief leans on */
-  facts: string[];
-  /** Those facts as the track has them, which may be fewer */
-  known: { id: string; checkedOn: string }[];
 }
 
 /** Whether a brief is off for now, because one of its facts is due for a recheck */
-export function briefPaused(brief: ServedBrief, now: Date): boolean {
-  return briefStanding(brief, brief.known, todayUtc(now)).paused;
-}
+export const briefPaused = factsPaused;
 
 /** A skill with the cards and exercises its level comes from */
 export interface ServedSkill {
@@ -77,6 +71,21 @@ export interface ServedCard {
   id: string;
   version: number;
   title: string;
+  /** Set when the card leans on dated facts, and left out of recall while one is due */
+  facts?: ServedFacts;
+}
+
+/** The facts something leans on, and those facts as the track has them */
+export interface ServedFacts {
+  /** The ids it lists */
+  facts: string[];
+  /** Those facts in the track, which may be fewer */
+  known: { id: string; checkedOn: string }[];
+}
+
+/** Whether one of the facts is due for a recheck, or gone from the track */
+export function factsPaused(served: ServedFacts, now: Date): boolean {
+  return briefStanding(served, served.known, todayUtc(now)).paused;
 }
 
 /** A chapter's cards, which recall needs to start and check reviews */
@@ -145,6 +154,20 @@ export interface ServedContent {
   chapters: ServedChapter[];
 }
 
+// One list for a track, shared by everything in it that leans on facts
+const known = new WeakMap<object, ServedFacts["known"]>();
+
+function knownFacts(
+  track: BuiltBundle["tracks"][number],
+): ServedFacts["known"] {
+  let list = known.get(track);
+  if (!list) {
+    list = (track.facts ?? []).map(({ id, checkedOn }) => ({ id, checkedOn }));
+    known.set(track, list);
+  }
+  return list;
+}
+
 export function indexContent(
   bundle: Pick<BuiltBundle, "tracks">,
 ): ServedChapter[] {
@@ -159,6 +182,9 @@ export function indexContent(
         id: card.id,
         version: card.version,
         title: markdownText(card.prompt),
+        ...(card.facts
+          ? { facts: { facts: card.facts, known: knownFacts(track) } }
+          : {}),
       })),
       coding: chapter.exercises.flatMap((exercise) =>
         exercise.kind === "coding"
@@ -203,10 +229,7 @@ export function indexContent(
                   brief: {
                     patterns: exercise.brief.patterns.map(({ id }) => ({ id })),
                     facts: exercise.brief.facts,
-                    known: (track.facts ?? []).map(({ id, checkedOn }) => ({
-                      id,
-                      checkedOn,
-                    })),
+                    known: knownFacts(track),
                   },
                 }
               : {}),
