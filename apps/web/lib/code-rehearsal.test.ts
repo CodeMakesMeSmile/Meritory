@@ -3,10 +3,13 @@ import * as contracts from "@meritory/contracts";
 import { CONTROL_ATTACKS } from "@meritory/security-testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  BLOCKED_TEXT,
   CODING_MINUTES,
   checkApproach,
+  clockEnded,
   codeRun,
   codeStage,
+  draftRefusal,
   hiddenRun,
   MAX_COST,
   MAX_PLAN,
@@ -95,6 +98,64 @@ describe("codeStage", () => {
       }),
     );
     expect(codeStage(locked, T0 + 11 * MINUTE)).toBe("locked");
+  });
+});
+
+describe("clockEnded", () => {
+  const running = codeRun(
+    session({ approach: { plan: "One pass", cost: "O(n)" } }),
+  );
+
+  it("locks the page at once when the server's clock ran out first", () => {
+    if (!running) throw new Error("The session is a rehearsal");
+    // This device's clock is behind, so its own count says 10 minutes are left
+    const at = T0 + 20 * MINUTE;
+    expect(codeStage(running, at)).toBe("running");
+    const ended = clockEnded(running, at);
+    expect(ended.endsAt).toBe(at);
+    expect(codeStage(ended, at)).toBe("locked");
+    expect(ended).toMatchObject({
+      sessionId: ID,
+      approach: running.approach,
+      lockedAt: null,
+    });
+  });
+
+  it("never moves the end later", () => {
+    if (!running) throw new Error("The session is a rehearsal");
+    const late = clockEnded(running, T0 + 31 * MINUTE);
+    expect(late.endsAt).toBe(T0 + 30 * MINUTE);
+  });
+});
+
+describe("draftRefusal", () => {
+  it("ends the clock when the server says time is up", () => {
+    expect(draftRefusal("practice_deadline_passed")).toBe("time-up");
+  });
+
+  it("says a draft is too long for either 413 answer", () => {
+    expect(draftRefusal("code_too_large")).toBe("too-long");
+    expect(draftRefusal("payload_too_large")).toBe("too-long");
+  });
+
+  it("leaves anything else for the next save", () => {
+    for (const code of [
+      undefined,
+      "practice_approach_needed",
+      "practice_finished",
+      "not_found",
+      "rate_limited",
+    ]) {
+      expect(draftRefusal(code)).toBeNull();
+    }
+  });
+});
+
+describe("blocked reasons", () => {
+  it("says what to do when the runner is off", () => {
+    expect(BLOCKED_TEXT["runner-offline"]).toBe(
+      "The code runner isn't running, and a rehearsal needs it to run the hidden tests. Start it in Ubuntu, then open this page again.",
+    );
   });
 });
 

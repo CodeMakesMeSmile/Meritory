@@ -24,6 +24,7 @@ import {
   createRecordStore,
   createStampStore,
   type PracticeStore,
+  type ScheduledCheck,
 } from "@meritory/server";
 import { testUsers } from "@meritory/server/testing";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -301,7 +302,12 @@ describe.skipIf(!url)("coding rehearsals against Postgres", () => {
   const after = (ms: number) => new Date(NOW.getTime() + ms);
 
   /** A finished session, which is what opens a chapter or solves an exercise */
-  async function finished(userId: string, key: typeof UNSEEN, passed: boolean) {
+  async function finished(
+    userId: string,
+    key: typeof UNSEEN,
+    passed: boolean,
+    over: { cause?: string; today?: string; next?: ScheduledCheck } = {},
+  ) {
     const id = randomUUID();
     await store.start({
       id,
@@ -318,13 +324,29 @@ describe.skipIf(!url)("coding rehearsals against Postgres", () => {
     const done = await store.finish(
       userId,
       id,
-      { scores: {}, total: passed ? 14 : 8, max: 16, passed },
+      {
+        scores: {},
+        total: passed ? 14 : 8,
+        max: 16,
+        passed,
+        ...(over.cause ? { cause: over.cause } : {}),
+      },
       after(-50 * MINUTE),
-      null,
-      { today: "2026-12-02", uncheckable: [] },
+      over.next ?? null,
+      { today: over.today ?? "2026-12-02", uncheckable: [] },
     );
     expect(done.kind).toBe("finished");
   }
+
+  /** Every case passing, which with a fair Debrief is a pass */
+  const ALL_PASS: RunnerAnswer = {
+    kind: "ok",
+    result: {
+      version: 3,
+      status: "pass",
+      tests: MISSED.tests.map(({ name }) => ({ name, status: "pass" })),
+    },
+  };
 
   async function twoLearners(runner?: CodeRunner | null) {
     const [anna, other] = [await users.create(), await users.create()];
@@ -608,16 +630,49 @@ describe.skipIf(!url)("coding rehearsals against Postgres", () => {
     expect((await anna("GET", base)).json().approach).toBeNull();
   });
 
-  it("drops code sent with no approach, even inside the clock", async () => {
+  it("refuses a submit with no approach while there's time, and locks nothing", async () => {
     const { anna, base, submit, fake } = await rehearsing();
-    clock = after(5 * MINUTE);
-    const done = await anna("POST", submit, CODE);
-    expect(done.json()).toMatchObject({ code: { text: "" } });
-    expect(fake.seen[0]?.code).toBe("");
+    for (const at of [5 * MINUTE, CLOCK - 1]) {
+      clock = after(at);
+      const early = await anna("POST", submit, CODE);
+      expect(early.statusCode).toBe(409);
+      expect(early.json().code).toBe("practice_approach_needed");
+    }
+    expect(fake.seen).toEqual([]);
     expect((await anna("GET", base)).json()).toMatchObject({
       approach: null,
-      lockedAt: clock.toISOString(),
+      code: null,
+      lockedAt: null,
+      runs: [],
     });
+    // The approach can still come, and then the code counts
+    const saved = await anna("POST", `${base}/approach`, APPROACH);
+    expect(saved.statusCode).toBe(200);
+    const done = await anna("POST", submit, CODE);
+    expect(done.statusCode).toBe(200);
+    expect(done.json()).toMatchObject({
+      lockedAt: clock.toISOString(),
+      code: { text: CODE.code },
+      run: { total: 5 },
+    });
+    expect(fake.seen.map((request) => request.code)).toEqual([CODE.code]);
+  });
+
+  it("locks with no code from the deadline on, when the approach never came", async () => {
+    // At the deadline, and inside the grace
+    for (const late of [0, 1000]) {
+      const { anna, base, submit, fake } = await rehearsing();
+      clock = after(CLOCK + late);
+      const done = await anna("POST", submit, CODE);
+      expect(done.statusCode).toBe(200);
+      expect(done.json()).toMatchObject({
+        lockedAt: after(CLOCK).toISOString(),
+        code: { text: "" },
+        run: { total: 5 },
+      });
+      expect(fake.seen.map((request) => request.code)).toEqual([""]);
+      expect((await anna("GET", base)).json().approach).toBeNull();
+    }
   });
 
   it("says when the tests couldn't run, and runs the locked code on a retry", async () => {
@@ -660,10 +715,62 @@ describe.skipIf(!url)("coding rehearsals against Postgres", () => {
     );
   });
 
-  it("says the runner is offline when there isn't one", async () => {
-    const { anna, base, submit } = await rehearsing(null);
+  it("won't start without a runner, since the hidden tests could never run", async () => {
+    const { anna, annaId } = await twoLearners(null);
+    const check = `/v1/practice/coding-rehearsal?${new URLSearchParams(UNSEEN)}`;
+    // The learner's own reasons come first
+    expect((await anna("GET", check)).json().blocked).toBe(
+      "chapter-not-practised",
+    );
+    await finished(annaId, PRACTISED, false);
+    expect((await anna("GET", check)).json()).toEqual({
+      minutes: 30,
+      blocked: "runner-offline",
+    });
+    const refused = await anna("POST", "/v1/practice/sessions", startBody());
+    expect(refused.statusCode).toBe(503);
+    expect(refused.json().code).toBe("runner_offline");
+    const { trackId, exerciseId } = UNSEEN;
+    const listed = await anna(
+      "GET",
+      `/v1/practice/sessions?${new URLSearchParams({ trackId, exerciseId })}`,
+    );
+    expect(listed.json()).toEqual({ open: [], finished: [] });
+
+    await finished(annaId, UNSEEN, true);
+    expect((await anna("GET", check)).json().blocked).toBe("solved");
+    const solved = await anna("POST", "/v1/practice/sessions", startBody());
+    expect(solved.statusCode).toBe(409);
+    expect(solved.json().code).toBe("practice_rehearsal_not_open");
+  });
+
+  it("picks up an open rehearsal with no runner, and says the tests couldn't run", async () => {
+    const { anna, annaId } = await twoLearners(null);
+    await finished(annaId, PRACTISED, false);
+    // Started while a runner was set up, which this server no longer has
+    const id = randomUUID();
+    const made = await store.start({
+      id,
+      userId: annaId,
+      ...UNSEEN,
+      exerciseVersion: 1,
+      kind: "coding",
+      rubricId: "coding-practice",
+      rubricVersion: 1,
+      mode: "rehearsal",
+      startedAt: NOW,
+      endsAt: after(CLOCK),
+    });
+    expect(made.kind).toBe("started");
+    const check = `/v1/practice/coding-rehearsal?${new URLSearchParams(UNSEEN)}`;
+    expect((await anna("GET", check)).json().blocked).toBeNull();
+    const again = await anna("POST", "/v1/practice/sessions", startBody());
+    expect(again.statusCode).toBe(200);
+    expect(again.json().id).toBe(id);
+
+    const base = `/v1/practice/sessions/${id}`;
     await anna("POST", `${base}/approach`, APPROACH);
-    const res = await anna("POST", submit, CODE);
+    const res = await anna("POST", `/v1/code/rehearsals/${id}/submit`, CODE);
     expect(res.json()).toMatchObject({ run: null, notRun: "runner_offline" });
     expect((await anna("GET", base)).json().lockedAt).not.toBeNull();
   });
@@ -820,14 +927,7 @@ describe.skipIf(!url)("coding rehearsals against Postgres", () => {
 
   it("needs a cause only on a miss, and a pass leaves no mistake", async () => {
     const { anna, annaId, base, submit, fake } = await rehearsing();
-    fake.state.answer = {
-      kind: "ok",
-      result: {
-        version: 3,
-        status: "pass",
-        tests: MISSED.tests.map(({ name }) => ({ name, status: "pass" })),
-      },
-    };
+    fake.state.answer = ALL_PASS;
     await anna("POST", `${base}/approach`, APPROACH);
     await anna("POST", submit, CODE);
     const scores = { approach: 3, "code-quality": 3, communication: 3 };
@@ -837,5 +937,95 @@ describe.skipIf(!url)("coding rehearsals against Postgres", () => {
       scores: { ...scores, correctness: 4 },
     });
     expect(await mistakes.open(annaId)).toEqual([]);
+  });
+
+  it("leaves a transfer check on its exercise due for a practice session", async () => {
+    const { anna, annaId } = await twoLearners();
+    // A Debrief on the sibling set this check, and its day has come
+    const dueOn = "2026-11-30";
+    await finished(annaId, PRACTISED, false, { next: { ...UNSEEN, dueOn } });
+    const checks = "/v1/practice/transfer-checks";
+    const due = [expect.objectContaining({ ...UNSEEN, dueOn })];
+    expect((await anna("GET", checks)).json().checks).toEqual(due);
+
+    const started = await anna("POST", "/v1/practice/sessions", startBody());
+    expect(started.statusCode).toBe(201);
+    expect(started.json().checkFor).toBeNull();
+    const id: string = started.json().id;
+    const base = `/v1/practice/sessions/${id}`;
+    // Picked up again, it still isn't the check
+    const again = await anna("POST", "/v1/practice/sessions", startBody());
+    expect(again.json()).toMatchObject({ id, checkFor: null });
+    await anna("POST", `${base}/approach`, APPROACH);
+    await anna("POST", `/v1/code/rehearsals/${id}/submit`, CODE);
+    const done = await anna("POST", `${base}/finish`, {
+      ...DEBRIEF,
+      cause: "froze",
+    });
+    expect(done.statusCode).toBe(200);
+    expect(done.json().checkFor).toBeNull();
+    expect((await anna("GET", checks)).json().checks).toEqual(due);
+
+    // The next practice session on the exercise is the check
+    const practice = await anna(
+      "POST",
+      "/v1/practice/sessions",
+      startBody({ mode: "practice" }),
+    );
+    expect(practice.statusCode).toBe(201);
+    expect(practice.json().checkFor).toMatchObject(PRACTISED);
+  });
+
+  it("leaves a mistake open when it passes on the mistake's check, with no mark for it", async () => {
+    const { anna, annaId, fake } = await twoLearners();
+    // Missed in practice and recalled twice, so its check is due on the sibling
+    await finished(annaId, PRACTISED, false, {
+      cause: "unknown-approach",
+      today: "2026-11-20",
+    });
+    const mistakeId = (await mistakes.open(annaId))[0]?.id as string;
+    for (const [step, today] of [
+      ["recall-1", "2026-11-21"],
+      ["recall-2", "2026-11-23"],
+    ] as const) {
+      const recalled = await mistakes.recall(
+        annaId,
+        mistakeId,
+        { id: randomUUID(), step, recalled: true },
+        today,
+        NOW,
+        true,
+      );
+      expect(recalled.kind).toBe("saved");
+    }
+    const waiting = { id: mistakeId, step: "check", dueOn: "2026-11-27" };
+    expect(await mistakes.open(annaId)).toMatchObject([waiting]);
+    const checks = "/v1/practice/transfer-checks";
+    expect((await anna("GET", checks)).json().checks).toEqual([
+      expect.objectContaining({ id: mistakeId, ...UNSEEN }),
+    ]);
+    const before = await total(annaId);
+
+    fake.state.answer = ALL_PASS;
+    const started = await anna("POST", "/v1/practice/sessions", startBody());
+    expect(started.statusCode).toBe(201);
+    expect(started.json().checkFor).toBeNull();
+    const id: string = started.json().id;
+    const base = `/v1/practice/sessions/${id}`;
+    await anna("POST", `${base}/approach`, APPROACH);
+    await anna("POST", `/v1/code/rehearsals/${id}/submit`, CODE);
+    const passed = await anna("POST", `${base}/finish`, {
+      ...DEBRIEF,
+      scores: { approach: 3, "code-quality": 3, communication: 3 },
+    });
+    expect(passed.statusCode).toBe(200);
+    expect(passed.json()).toMatchObject({ passed: true, checkFor: null });
+
+    expect(await mistakes.open(annaId)).toMatchObject([waiting]);
+    // 5 for the first Debrief on the exercise, and none for correcting the mistake
+    expect(await total(annaId)).toBe((before ?? 0) + 5);
+    expect((await anna("GET", checks)).json().checks).toEqual([
+      expect.objectContaining({ id: mistakeId }),
+    ]);
   });
 });

@@ -63,10 +63,12 @@ export interface PracticeDependencies {
   today: (userId: string) => Promise<string>;
   /** Raises a track's rank and awards stamps after its evidence changes */
   afterCheck: (userId: string, trackId: string) => Promise<void>;
+  /** Whether a code runner is set up, which a coding rehearsal needs to finish */
+  hasRunner: boolean;
 }
 
 /** What reading practice needs, which Today shares */
-type PracticeReads = Omit<PracticeDependencies, "afterCheck">;
+type PracticeReads = Omit<PracticeDependencies, "afterCheck" | "hasRunner">;
 
 /** Requests each user may make in a minute */
 export const PRACTICE_LIMITS = {
@@ -388,7 +390,20 @@ const BLOCKED: Record<RehearsalBlock, string> = {
     "You've already passed this one. A rehearsal is for a problem you haven't solved.",
   "chapter-not-practised":
     "Finish a practice session in this chapter first. Then its problems open for rehearsal.",
+  "runner-offline":
+    "The code runner isn't running, and a rehearsal needs it for its hidden tests. Start it in Ubuntu, then try again.",
 };
+
+/** Why a new coding rehearsal can't start, with the learner's own reasons first */
+async function startBlock(
+  deps: Pick<PracticeDependencies, "store" | "hasRunner">,
+  userId: string,
+  key: ExerciseKey,
+): Promise<RehearsalBlock | null> {
+  const own = rehearsalBlock(await deps.store.finished(userId), key);
+  // Without a runner the hidden tests never run, and the rehearsal could never finish
+  return own ?? (deps.hasRunner ? null : "runner-offline");
+}
 
 /** The check a finish today would set */
 async function nextCheckFor(
@@ -509,7 +524,13 @@ export async function registerPracticeRoutes(
         );
         const blocked = open
           ? null
-          : rehearsalBlock(await deps.store.finished(user.id), request.body);
+          : await startBlock(deps, user.id, request.body);
+        if (blocked === "runner-offline") {
+          return refuse(reply, 503, {
+            code: CODE_ERRORS.runnerOffline,
+            message: BLOCKED[blocked],
+          });
+        }
         if (blocked) {
           return refuse(reply, 409, {
             code: PRACTICE_ERRORS.rehearsalNotOpen,
@@ -730,9 +751,7 @@ export async function registerPracticeRoutes(
       );
       return {
         minutes: CODING_REHEARSAL_MINUTES,
-        blocked: open
-          ? null
-          : rehearsalBlock(await deps.store.finished(user.id), request.query),
+        blocked: open ? null : await startBlock(deps, user.id, request.query),
       };
     },
   );

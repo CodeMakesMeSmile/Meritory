@@ -53,6 +53,26 @@ export function codeStage(run: CodeRun | null, now: number): CodeStage {
   return run.approach ? "running" : "approach";
 }
 
+/** The run with its clock ended now, for when the server's clock ran out first */
+export function clockEnded(run: CodeRun, at: number): CodeRun {
+  return { ...run, endsAt: Math.min(run.endsAt, at) };
+}
+
+/** What a draft the server refused means for the page, or nothing when the next save may work */
+export function draftRefusal(
+  code: string | undefined,
+): "time-up" | "too-long" | null {
+  if (code === "practice_deadline_passed") return "time-up";
+  // The route's own answer, or the body limit's, which counts bytes
+  if (code === "code_too_large" || code === "payload_too_large")
+    return "too-long";
+  return null;
+}
+
+/** Said under the editor as soon as a draft doesn't fit, so it isn't a surprise at the submit */
+export const DRAFT_TOO_LONG =
+  "Your code and approach together are too long to save, so your last changes aren't saved yet. Shorten the code, and it saves again.";
+
 /** The saved run, with the messages the runner sent in this visit */
 export function hiddenRun(
   saved: PracticeRun,
@@ -128,6 +148,8 @@ export const BLOCKED_TEXT: Record<RehearsalBlock, string> = {
     "Rehearsals open once you've finished a practice session in this chapter. The Practice tab is the place to start.",
   solved:
     "You've already passed this one, so it isn't new to you. A rehearsal is for a problem you haven't solved yet.",
+  "runner-offline":
+    "The code runner isn't running, and a rehearsal needs it to run the hidden tests. Start it in Ubuntu, then open this page again.",
 };
 
 export type Codes = Partial<Record<CodeLanguage, string>>;

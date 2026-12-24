@@ -199,7 +199,7 @@ export type CodeLockResult =
   | { kind: "locked"; session: StoredPracticeSession; code: RehearsalCode }
   | Closed
   | NotCodingRehearsal
-  | { kind: "too_long" };
+  | { kind: "too_long" | "no_approach" };
 
 export type HiddenRunResult =
   | { kind: "saved" | "already_ran"; run: StoredRun }
@@ -430,7 +430,10 @@ export function createPracticeStore(
     return row;
   }
 
-  /** Makes a session the exercise's open transfer check, once the check is due */
+  /**
+   * Makes a session the exercise's open transfer check, once the check is due.
+   * A coding rehearsal never is one, so the check waits for a practice session.
+   */
   async function attachCheck(
     writer: Reader,
     input: Pick<NewPracticeSession, "userId" | "trackId" | "exerciseId">,
@@ -438,6 +441,8 @@ export function createPracticeStore(
     today: string,
     mistakeId?: string,
   ): Promise<SessionRow> {
+    if (session.kind === "coding" && session.mode === "rehearsal")
+      return session;
     const checked =
       mistakeId && (await dueForCheck(writer, input.userId, mistakeId, today));
     if (checked) {
@@ -518,7 +523,7 @@ export function createPracticeStore(
     /**
      * Starts a session, or hands back the open one for this exercise and mode.
      * A session started or picked up again on or after a transfer check's day is that check,
-     * and the check for the mistake given when that one is due.
+     * and the check for the mistake given when that one is due. A coding rehearsal is neither.
      */
     async start(
       input: NewPracticeSession,
@@ -770,8 +775,9 @@ export function createPracticeStore(
 
     /**
      * Locks a coding rehearsal's code, which counts only up to the deadline
-     * and its grace, and only once the approach is in. Its tests run on what
-     * this keeps, never on anything sent later.
+     * and its grace, and only once the approach is in. Before the deadline a
+     * lock with no approach is refused, and from then on it locks with no code.
+     * Its tests run on what this keeps, never on anything sent later.
      */
     async lockCode(
       userId: string,
@@ -796,6 +802,9 @@ export function createPracticeStore(
             },
           };
         }
+        // With time left the approach can still come, so nothing locks without it
+        if (!work?.plan && now.getTime() < session.endsAt.getTime())
+          return { kind: "no_approach" };
         const late =
           now.getTime() > session.endsAt.getTime() + limits.deadlineGraceMs;
         const drafted = {

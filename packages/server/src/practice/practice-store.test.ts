@@ -370,15 +370,31 @@ describe.skipIf(!url)("practice store against Postgres", () => {
     ).toBe("locked");
   });
 
-  it("locks with no code when the approach never came", async () => {
+  it("locks with no code when the approach never came, once time is up", async () => {
     const userId = await users.create();
     const input = timedCoding(userId);
     await store.start(input);
-    const locked = await store.lockCode(userId, input.id, TS, later(MINUTE));
+    // With time left the approach can still come, so nothing locks
+    for (const at of [later(MINUTE), later(30 * MINUTE - 1)]) {
+      expect((await store.lockCode(userId, input.id, TS, at)).kind).toBe(
+        "no_approach",
+      );
+    }
+    expect(await store.session(userId, input.id)).toMatchObject({
+      lockedAt: null,
+      answer: null,
+    });
+    const locked = await store.lockCode(
+      userId,
+      input.id,
+      TS,
+      later(30 * MINUTE),
+    );
     expect(locked).toMatchObject({
       kind: "locked",
       code: { language: "typescript", code: "" },
       session: {
+        lockedAt: later(30 * MINUTE),
         answer: '{"plan":"","cost":"","language":"typescript","code":""}',
       },
     });
@@ -399,6 +415,7 @@ describe.skipIf(!url)("practice store against Postgres", () => {
     expect((await store.addRun(userId, input.id, run())).kind).toBe(
       "rehearsal",
     );
+    await store.saveApproach(userId, input.id, APPROACH, start);
     await store.lockCode(userId, input.id, TS, later(MINUTE));
     expect((await store.addHiddenRun(other, input.id, run())).kind).toBe(
       "not_found",
@@ -467,6 +484,7 @@ describe.skipIf(!url)("practice store against Postgres", () => {
     expect(
       await store.openRehearsal(...key, later(30 * MINUTE + 31_000)),
     ).toEqual({ id: input.id, running: false });
+    await store.saveApproach(userId, input.id, APPROACH, start);
     await store.lockCode(userId, input.id, TS, later(MINUTE));
     expect(await store.openRehearsal(...key, later(2 * MINUTE))).toEqual({
       id: input.id,
@@ -818,6 +836,59 @@ describe.skipIf(!url)("practice store against Postgres", () => {
     });
     await store.finish(userId, early.id, finish, later(2 * MINUTE));
     expect(await store.openCheck(userId, "dsa", "council-seats")).toBeNull();
+  });
+
+  it("never makes a coding rehearsal the check, which waits for practice", async () => {
+    const userId = await users.create();
+    const first = coding(userId);
+    await store.start(first);
+    await store.finish(
+      userId,
+      first.id,
+      finish,
+      later(MINUTE),
+      check("council-seats", "2026-12-05"),
+    );
+    const timed = coding(userId, {
+      exerciseId: "council-seats",
+      mode: "rehearsal",
+      endsAt: later(30 * MINUTE),
+    });
+    expect(await store.start(timed, "2026-12-05")).toMatchObject({
+      kind: "started",
+      session: { checkFor: null },
+    });
+    // Picked up again on a later day, it still isn't the check
+    const again = await store.start(
+      { ...timed, id: randomUUID() },
+      "2026-12-06",
+    );
+    expect(again).toMatchObject({
+      kind: "resumed",
+      session: { id: timed.id, checkFor: null },
+    });
+    await store.saveApproach(userId, timed.id, APPROACH, start);
+    await store.lockCode(userId, timed.id, TS, later(2 * MINUTE));
+    const done = await store.finish(
+      userId,
+      timed.id,
+      finish,
+      later(3 * MINUTE),
+    );
+    expect(done).toMatchObject({
+      kind: "finished",
+      session: { checkFor: null },
+    });
+    expect(await store.dueChecks(userId, "2026-12-06")).toMatchObject([
+      { exerciseId: "council-seats", dueOn: "2026-12-05" },
+    ]);
+    const practice = await store.start(
+      coding(userId, { exerciseId: "council-seats" }),
+      "2026-12-06",
+    );
+    expect(practice.kind !== "id_reused" && practice.session.checkFor).toBe(
+      "share-the-bill",
+    );
   });
 
   it("keeps a rehearsal draft for a lock that comes after the grace", async () => {

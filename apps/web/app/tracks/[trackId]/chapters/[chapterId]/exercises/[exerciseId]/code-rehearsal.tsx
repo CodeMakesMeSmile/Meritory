@@ -30,8 +30,11 @@ import {
   type CodeRun,
   type Codes,
   checkApproach,
+  clockEnded,
   codeRun,
   codeStage,
+  DRAFT_TOO_LONG,
+  draftRefusal,
   hiddenRun,
   MAX_REHEARSAL_CODE,
   readKeptCode,
@@ -73,6 +76,7 @@ const DRAFT_EVERY_MS = 10_000;
 const DEADLINE_PASSED = "practice_deadline_passed";
 const APPROACH_LOCKED = "practice_approach_locked";
 const NOT_OPEN = "practice_rehearsal_not_open";
+const RUNNER_OFFLINE = "runner_offline";
 const FINISHED = "practice_finished";
 const TOO_LARGE = "code_too_large";
 const GONE = "not_found";
@@ -154,6 +158,8 @@ export function CodeRehearsal({
   const [testing, setTesting] = useState(false);
   const [held, setHeld] = useState<"not-run" | "unsent" | null>(null);
   const [full, setFull] = useState(false);
+  // The last draft didn't fit, so the server still has the one before it
+  const [unkept, setUnkept] = useState(false);
   // The editor opened in this visit, so the cursor goes straight into it
   const [opened, setOpened] = useState(false);
   const [announcement, setAnnouncement] = useState("");
@@ -285,7 +291,17 @@ export function CodeRehearsal({
       if (key === draftSent.current) return;
       draftSent.current = key;
       void draftCode(sessionId, sent).then((saved) => {
-        if (!saved.ok && draftSent.current === key) draftSent.current = null;
+        if (saved.ok) {
+          setUnkept(false);
+          return;
+        }
+        if (draftSent.current === key) draftSent.current = null;
+        const refused = draftRefusal(saved.code);
+        if (refused === "too-long") setUnkept(true);
+        // Once this page has asked for the lock, the lock's answer decides
+        if (refused === "time-up" && asked.current !== sessionId) {
+          endClock(sessionId);
+        }
       });
     };
     const timer = window.setInterval(save, DRAFT_EVERY_MS);
@@ -380,6 +396,13 @@ export function CodeRehearsal({
     void submit();
   }, [untested, sessionId]);
 
+  /** The server's clock ran out first, so this page's follows it */
+  function endClock(id: string) {
+    const at = Date.now();
+    setNow(at);
+    setRun((now) => (now?.sessionId === id ? clockEnded(now, at) : now));
+  }
+
   async function start() {
     if (busy) return;
     setBusy(true);
@@ -395,17 +418,22 @@ export function CodeRehearsal({
     setBusy(false);
     if (!started.ok) {
       // The page asks again, so the reason shows in place of the button
-      if (started.code === NOT_OPEN) router.refresh();
+      const blocked =
+        started.code === NOT_OPEN || started.code === RUNNER_OFFLINE;
+      if (blocked) router.refresh();
       setProblem(
         started.code === NOT_OPEN
           ? "A rehearsal can't start on this problem right now. It's for a problem you haven't solved, in a chapter you've practised."
-          : savingProblem(started),
+          : started.code === RUNNER_OFFLINE
+            ? BLOCKED_TEXT["runner-offline"]
+            : savingProblem(started),
       );
       return;
     }
     setDraft(NO_APPROACH);
     setFlagged({});
     setOpened(false);
+    setUnkept(false);
     setHeld(null);
     setSubmittedAt(null);
     setNow(Date.now());
@@ -437,10 +465,7 @@ export function CodeRehearsal({
       return;
     }
     if (saved.code === DEADLINE_PASSED) {
-      // The server's clock ran out first, so this page's follows it
-      const at = Date.now();
-      setNow(at);
-      setRun((now) => now && { ...now, endsAt: Math.min(now.endsAt, at) });
+      endClock(run.sessionId);
       return;
     }
     if (saved.code === APPROACH_LOCKED) {
@@ -574,6 +599,7 @@ export function CodeRehearsal({
         code={code}
         nonce={nonce}
         full={full}
+        unkept={unkept}
         opened={opened}
         tests={tests}
         busy={busy}
@@ -636,6 +662,8 @@ interface StageProps {
   code: string;
   nonce?: string;
   full?: boolean;
+  /** The last draft was too long for the server to keep */
+  unkept?: boolean;
   /** The editor opened in this visit, so it takes the cursor */
   opened?: boolean;
   tests: TestsState;
@@ -896,9 +924,11 @@ export function CodeRehearsalStage(props: StageProps) {
             nonce={props.nonce}
             max={MAX_REHEARSAL_CODE}
             full={
-              props.full
-                ? "Your code has reached a rehearsal's limit of 12,000 characters, so the rest wasn't added."
-                : null
+              props.unkept
+                ? DRAFT_TOO_LONG
+                : props.full
+                  ? "Your code has reached a rehearsal's limit of 12,000 characters, so the rest wasn't added."
+                  : null
             }
             onFull={props.onFull}
             editorRef={refs?.editorRef}

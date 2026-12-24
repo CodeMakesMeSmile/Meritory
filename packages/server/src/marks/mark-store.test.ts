@@ -313,6 +313,12 @@ describe.skipIf(!url)("marks against Postgres", () => {
       const me = await users.create();
       const id = await startSession(me, { rehearse: 30 });
       expect((await practice.addRun(me, id, run(1))).kind).toBe("rehearsal");
+      await practice.saveApproach(
+        me,
+        id,
+        { plan: "One pass", cost: "O(n)" },
+        START,
+      );
       await practice.lockCode(
         me,
         id,

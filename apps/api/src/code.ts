@@ -316,6 +316,11 @@ export async function registerCodeRoutes(
           break;
         case "too_long":
           return refuse(reply, 413, REHEARSAL_CODE_TOO_LONG);
+        case "no_approach":
+          return refuse(reply, 409, {
+            code: PRACTICE_ERRORS.approachNeeded,
+            message: "Give your approach before you submit code.",
+          });
         case "not_coding_rehearsal":
           return refuse(reply, 409, NOT_CODING_REHEARSAL);
         case "already_finished":

@@ -249,8 +249,19 @@ describe.skipIf(!url)("skills against Postgres", () => {
     if (design) {
       if (mode === "rehearsal") await practice.lock(userId, id, "Answer", time);
     } else if (mode === "rehearsal") {
-      // A coding rehearsal's one run comes from its lock
-      await practice.lockCode(userId, id, run, time);
+      // A coding rehearsal's one run comes from its lock, which needs the approach
+      await practice.saveApproach(
+        userId,
+        id,
+        { plan: "One pass", cost: "O(n)" },
+        time,
+      );
+      await practice.lockCode(
+        userId,
+        id,
+        { language: run.language, code: run.code },
+        time,
+      );
       await practice.addHiddenRun(userId, id, run);
     } else {
       await practice.addRun(userId, id, run);

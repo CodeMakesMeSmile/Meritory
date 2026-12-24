@@ -271,7 +271,11 @@ export const CodingRehearsalQuery = Type.Object(ExerciseQuery, {
 export type CodingRehearsalQuery = Static<typeof CodingRehearsalQuery>;
 
 /** Why a coding rehearsal can't start on an exercise */
-export const REHEARSAL_BLOCKS = ["chapter-not-practised", "solved"] as const;
+export const REHEARSAL_BLOCKS = [
+  "chapter-not-practised",
+  "solved",
+  "runner-offline",
+] as const;
 export type RehearsalBlock = (typeof REHEARSAL_BLOCKS)[number];
 
 /** Whether a coding rehearsal can start on an exercise, and how long it runs */

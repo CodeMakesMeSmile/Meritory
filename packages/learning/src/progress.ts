@@ -139,16 +139,17 @@ export function firstTryPasses(
 ): number {
   const first = new Map<string, PracticeResult>();
   for (const session of sessions) {
-    if (session.kind !== "coding" || session.mode !== "practice") continue;
+    if (session.kind !== "coding") continue;
     const key = exerciseKey(session);
     const earlier = first.get(key);
-    // An exercise has one open session at a time, so the first to finish is the first tried
+    // A rehearsal shows which hidden cases failed, so the first to finish in any mode is the first tried
     if (!earlier || session.finishedAt < earlier.finishedAt) {
       first.set(key, session);
     }
   }
   return [...first.values()].filter(
     (session) =>
+      session.mode === "practice" &&
       session.testsPassed &&
       session.passed === true &&
       session.lookedUp === false &&

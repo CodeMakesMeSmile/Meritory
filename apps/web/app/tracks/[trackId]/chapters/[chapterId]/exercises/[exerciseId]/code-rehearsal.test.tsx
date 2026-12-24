@@ -109,6 +109,18 @@ describe("coding rehearsal stages", () => {
     expect(solved).not.toContain("A PROBLEM");
   });
 
+  it("says the runner is off in place of the start, since the tests couldn't run", () => {
+    const html = render({ blocked: "runner-offline", problem: "A PROBLEM" });
+    const words = text(html);
+    expect(words).toContain(
+      "The code runner isn&#x27;t running, and a rehearsal needs it to run the hidden tests. Start it in Ubuntu, then open this page again.",
+    );
+    expect(words).not.toContain("Start rehearsal");
+    expect(words).not.toContain("Back to the chapter");
+    expect(words).not.toContain("A PROBLEM");
+    expect(html).not.toContain("<button");
+  });
+
   it("asks for the plan and its cost on the clock, before any editor", () => {
     const html = render({
       stage: "approach",
@@ -181,6 +193,23 @@ describe("coding rehearsal stages", () => {
     expect(words).not.toContain("cases passed");
     // The approach can't be edited any more
     expect(html).not.toMatch(/<label[^>]*>Plan<\/label>/);
+    expect(words).not.toContain("too long to save");
+  });
+
+  it("says at once when a draft was too long to save", () => {
+    const unkept = render({ stage: "running", run: writing, unkept: true });
+    expect(unkept).toMatch(
+      /<p role="status"[^>]*>Your code and approach together are too long to save, so your last changes aren(&#x27;|')t saved yet\. Shorten the code, and it saves again\.<\/p>/,
+    );
+    // It matters more than the cap on typing, so it's the one that shows
+    const both = text(
+      render({ stage: "running", run: writing, unkept: true, full: true }),
+    );
+    expect(both).toContain("too long to save");
+    expect(both).not.toContain("12,000 characters");
+    const full = text(render({ stage: "running", run: writing, full: true }));
+    expect(full).toContain("limit of 12,000 characters");
+    expect(full).not.toContain("too long to save");
   });
 
   it("locks the code at zero and says the hidden tests are running", () => {
