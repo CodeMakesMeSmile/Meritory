@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -47,6 +48,33 @@ describe("loadContent", () => {
     await writeFile(file, canonicalJson(bundle));
     await expect(loadContent(file)).rejects.toThrow(
       /doesn't fit its schema[\s\S]*\/tracks\/0\/chapters\/0\/cards\/0/,
+    );
+  });
+
+  it("loads a bundle built before tracks had certifications", async () => {
+    const { tracks } = JSON.parse((await builtContent()).text);
+    for (const track of tracks) delete track.certifications;
+    const hash = createHash("sha256")
+      .update(canonicalJson(tracks))
+      .digest("hex");
+    await writeFile(file, canonicalJson({ hash, tracks }));
+    expect((await loadContent(file)).hash).toBe(hash);
+  });
+
+  it.each([
+    "http://www.example.com/badges",
+    "https://www.example.com/badges?ref=meritory",
+    "https://www.example.com/badges#ref",
+    "javascript:alert(1)",
+  ])("refuses a bundle whose certification links to %s", async (url) => {
+    const { tracks } = JSON.parse((await builtContent()).text);
+    tracks[0].certifications[0].link.url = url;
+    const hash = createHash("sha256")
+      .update(canonicalJson(tracks))
+      .digest("hex");
+    await writeFile(file, canonicalJson({ hash, tracks }));
+    await expect(loadContent(file)).rejects.toThrow(
+      /doesn't fit its schema[\s\S]*\/tracks\/0\/certifications\/0\/link\/url/,
     );
   });
 

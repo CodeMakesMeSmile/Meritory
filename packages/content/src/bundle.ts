@@ -1,5 +1,6 @@
 import Type, { type Static, type TProperties } from "typebox";
 import { MatchingCard, OrderingCard, PickOneCard, PromptCard } from "./card.ts";
+import { Certification } from "./certification.ts";
 import { ChapterFile, TrackFile } from "./chapter.ts";
 import {
   ClassSignature,
@@ -85,6 +86,8 @@ export const BundleTrack = strict({
   ...TrackFile.properties,
   chapters: Type.Array(BundleChapter),
   rubrics: Type.Array(BundleRubric),
+  /** Left out when the track lists none, so a bundle built before these still loads */
+  certifications: Type.Optional(Type.Array(Certification)),
 });
 export type BundleTrack = Static<typeof BundleTrack>;
 

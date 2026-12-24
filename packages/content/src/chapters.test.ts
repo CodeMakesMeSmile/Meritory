@@ -97,6 +97,7 @@ describe("loadTrackChapters", () => {
       track: undefined,
       chapters: [],
       rubrics: [],
+      certifications: [],
       problems: [],
       warnings: [],
       unpracticed: [],

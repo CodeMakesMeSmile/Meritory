@@ -250,7 +250,7 @@ export function registerContentRoutes(
     {
       schema: {
         summary:
-          "Every track's chapters, cards, exercises, and rubrics. Where lessons are for approved accounts, the others get the sample track.",
+          "Every track's chapters, cards, exercises, rubrics, and certifications. Where lessons are for approved accounts, the others get the sample track.",
         tags: ["content"],
         response: {
           200: ContentResponse,

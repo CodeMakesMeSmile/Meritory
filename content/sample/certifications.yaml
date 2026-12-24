@@ -1,0 +1,32 @@
+- id: ledger-basics-badge
+  name: Ledger Basics Badge
+  provider: Example Ledger School
+  link:
+    url: https://www.example.com/badges/ledger-basics
+    text: See the Example Ledger School badge page
+  skills:
+    - whole-cents
+    - fair-split
+  time: A 30-minute quiz with 10 questions. Free.
+  retakes: You can try again 7 days after your last attempt
+  studyToo: Rounding rules for the currencies you work with
+  sources:
+    - url: https://www.example.com/badges/ledger-basics
+      title: Ledger Basics Badge
+  checkedOn: 2026-12-23
+- id: split-audit-test
+  name: Split Audit Test
+  provider: Example Ledger School
+  link:
+    url: https://www.example.com/tests/split-audit
+    text: See the Example Ledger School test page
+  skills:
+    - record-split
+  time: A timed test of 45 minutes with 2 questions. Free.
+  oneAttempt: true
+  sources:
+    - url: https://www.example.com/tests/split-audit
+      title: Split Audit Test
+    - url: https://www.example.com/help/attempts
+      title: How many attempts you get
+  checkedOn: 2026-12-23

@@ -1,3 +1,4 @@
+import { todayUtc } from "@meritory/content";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, unstable_rethrow } from "next/navigation";
@@ -5,6 +6,7 @@ import { Suspense, use } from "react";
 import { AppShell } from "@/components/app-shell";
 import { buttonClass } from "@/components/button";
 import { StepsLoader } from "@/components/steps-loader";
+import { certificationViews } from "@/lib/certifications";
 import type { Track } from "@/lib/content";
 import { yearIn } from "@/lib/days";
 import { getContent, getSkills, requireMe } from "@/lib/server-api";
@@ -16,6 +18,7 @@ import {
 } from "@/lib/skill-map";
 import { LevelKey, LevelKeyBody, skillMapPath, TrackLinks } from "./parts";
 import { KeyDisclosure, SkillList } from "./skill-list";
+import { TakeItFurther } from "./take-it-further";
 
 export const metadata: Metadata = { title: "Skill map · Meritory" };
 
@@ -30,7 +33,15 @@ function MapLine({ load, track }: { load: MapLoad; track: Track }) {
   );
 }
 
-function Chapters({ load, path }: { load: MapLoad; path: string }) {
+function Chapters({
+  load,
+  path,
+  track,
+}: {
+  load: MapLoad;
+  path: string;
+  track: Track;
+}) {
   const chapters = use(load);
   if (!chapters) {
     return (
@@ -47,7 +58,14 @@ function Chapters({ load, path }: { load: MapLoad; path: string }) {
       </div>
     );
   }
-  return <SkillList chapters={chapters} />;
+  return (
+    <>
+      <SkillList chapters={chapters} />
+      <TakeItFurther
+        entries={certificationViews(track, chapters, todayUtc())}
+      />
+    </>
+  );
 }
 
 export default async function SkillMapPage({
@@ -99,7 +117,7 @@ export default async function SkillMapPage({
             <Suspense
               fallback={<StepsLoader label="Loading your skill levels" />}
             >
-              <Chapters load={load} path={path} />
+              <Chapters load={load} path={path} track={track} />
             </Suspense>
           </div>
           <aside className="hidden lg:block">

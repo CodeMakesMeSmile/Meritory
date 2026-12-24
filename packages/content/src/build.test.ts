@@ -509,6 +509,138 @@ describe("sample track", () => {
   });
 });
 
+describe("certifications", () => {
+  const file = () => path.join(track, "certifications.yaml");
+  const badge = (change: Record<string, unknown> = {}) => ({
+    id: "index-badge",
+    name: "Index Badge",
+    provider: "Example Arrays Academy",
+    link: {
+      url: "https://www.example.com/badges/index",
+      text: "See the Example Arrays Academy badge page",
+    },
+    skills: ["indexing"],
+    time: "A 20-minute quiz. Free.",
+    sources: [
+      { url: "https://www.example.com/badges/index", title: "Index Badge" },
+    ],
+    checkedOn: "2026-12-23",
+    ...change,
+  });
+  const on = async (today: string) =>
+    buildBundle(await trackFolders(contentDir), today);
+
+  beforeEach(async () => {
+    await lockTrack(track);
+  });
+
+  it("ride with their track, without file paths", async () => {
+    await write(file(), stringify([badge()]));
+    const { bundle, problems } = await on("2026-12-24");
+    expect(problems).toEqual([]);
+    expect(bundle?.tracks[0]?.certifications).toEqual([badge()]);
+    expect([...Value.Errors(Bundle, bundle)]).toEqual([]);
+  });
+
+  it("need no lock, and change the bundle's hash", async () => {
+    const before = await built();
+    await write(file(), stringify([badge()]));
+    const { bundle, problems } = await on("2026-12-24");
+    expect(problems).toEqual([]);
+    expect(bundle?.hash).not.toBe(before.hash);
+    expect((await lockTrack(track)).versions).toEqual([]);
+  });
+
+  it("leave nothing in a track with no entries", async () => {
+    expect(await built()).not.toHaveProperty("tracks.0.certifications");
+    const hash = (await built()).hash;
+    await write(file(), "[]\n");
+    const empty = await built();
+    expect(empty).not.toHaveProperty("tracks.0.certifications");
+    expect(empty.hash).toBe(hash);
+  });
+
+  it("keep an entry past its recheck date, so the same files build the same bundle", async () => {
+    await write(file(), stringify([badge()]));
+    const fresh = await on("2026-12-24");
+    const expired = await on("2027-06-23");
+    expect(expired.problems).toEqual([]);
+    expect(expired.bundle?.tracks[0]?.certifications).toHaveLength(1);
+    expect(expired.bundle?.hash).toBe(fresh.bundle?.hash);
+  });
+
+  it("refuse a skill from another track, with its line", async () => {
+    await write(
+      file(),
+      stringify([badge({ skills: ["indexing", "hashing"] })]),
+    );
+    const { bundle, problems } = await on("2026-12-24");
+    expect(bundle).toBeUndefined();
+    expect(problems.map((problem) => formatProblem(problem, track))).toEqual([
+      "certifications.yaml:9 skill hashing is not a skill in this track",
+    ]);
+  });
+
+  it("refuse a link that isn't https, and stop the lock", async () => {
+    await write(
+      file(),
+      stringify([
+        badge({
+          link: { url: "http://www.example.com/badges/index", text: "See it" },
+        }),
+      ]),
+    );
+    const { bundle, problems } = await on("2026-12-24");
+    expect(bundle).toBeUndefined();
+    expect(problems.map((problem) => formatProblem(problem, track))).toEqual([
+      "certifications.yaml:5 0/link/url must be an https link with no user name, query string, or fragment",
+    ]);
+    await write(path.join(chapterDir, "explanation.md"), "# Arrays\n\nNew.\n");
+    expect((await lockTrack(track)).problems.map((p) => p.message)).toEqual([
+      "can't record versions while the track has problems",
+    ]);
+  });
+
+  it("are checked in a track with no chapters yet", async () => {
+    await write(
+      path.join(contentDir, "stack-decisions", "certifications.yaml"),
+      stringify([badge()]),
+    );
+    const { bundle, problems } = await on("2026-12-24");
+    expect(bundle).toBeUndefined();
+    expect(problems.map((problem) => problem.message)).toEqual([
+      "skill indexing is not a skill in this track",
+    ]);
+  });
+
+  it("don't report every skill as unknown when a chapter didn't load", async () => {
+    await write(file(), stringify([badge()]));
+    await write(path.join(chapterDir, "chapter.yaml"), "id: arrays\n");
+    const { problems } = await on("2026-12-24");
+    expect(problems.map((problem) => problem.message)).not.toContain(
+      "skill indexing is not a skill in this track",
+    );
+  });
+
+  it("stay out of the bundle of another track, such as the sample on its own", async () => {
+    const sample = path.join(contentDir, SAMPLE_TRACK);
+    await cp(track, sample, { recursive: true });
+    await write(
+      path.join(sample, "track.yaml"),
+      `id: ${SAMPLE_TRACK}\ntitle: Sample\n`,
+    );
+    await rm(path.join(sample, "certifications.yaml"), { force: true });
+    await lockTrack(sample);
+    await write(file(), stringify([badge()]));
+    const all = await on("2026-12-24");
+    expect(all.bundle?.tracks.map((t) => t.id)).toEqual(["dsa"]);
+    const alone = await buildBundle([sample], "2026-12-24");
+    expect(alone.problems).toEqual([]);
+    expect(canonicalJson(alone.bundle)).not.toContain("index-badge");
+    expect(alone.bundle).not.toHaveProperty("tracks.0.certifications");
+  });
+});
+
 describe("card chapters", () => {
   const listsDir = () => path.join(track, "chapters", "lists");
   const card = (id: string, skill: string, asks: string) => ({

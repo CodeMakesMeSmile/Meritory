@@ -1,6 +1,7 @@
 // Shared with the web and the phone, so nothing here may import Node modules
 export * from "./bundle.ts";
 export * from "./card.ts";
+export * from "./certification.ts";
 export * from "./chapter.ts";
 export * from "./exercise.ts";
 export * from "./fact.ts";

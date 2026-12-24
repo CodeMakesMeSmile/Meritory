@@ -27,6 +27,9 @@ export function builtContent(): Promise<ServedContent> {
 /** The track that stands in for the lessons in tests of who gets them */
 export const LESSON_TRACK = "lessons";
 
+/** Starts the id of every certification in that track */
+export const LESSON_CERTIFICATION = "lesson-only-";
+
 let lessons: Promise<ServedContent> | undefined;
 
 /** The sample track under another id, as a bundle only approved accounts get */
@@ -38,6 +41,10 @@ export function lessonContent(): Promise<ServedContent> {
       ...track,
       id: LESSON_TRACK,
       title: "Lessons",
+      certifications: track.certifications?.map((certification) => ({
+        ...certification,
+        id: `${LESSON_CERTIFICATION}${certification.id}`,
+      })),
     }));
     const hash = createHash("sha256")
       .update(canonicalJson(tracks))

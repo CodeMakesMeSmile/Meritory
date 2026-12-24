@@ -3,6 +3,7 @@ import path from "node:path";
 import type { Bundle, BundleTrack } from "./bundle.ts";
 import { loadTrackChapters } from "./chapters.ts";
 import { loadTrackFacts } from "./load.ts";
+import { todayUtc } from "./recheck.ts";
 import { SAMPLE_TRACK } from "./tracks.ts";
 import { canonicalJson } from "./values.ts";
 import {
@@ -23,21 +24,25 @@ export type BuildResult = {
 };
 
 /**
- * Checks each track folder, with its facts, chapters, rubrics, and recorded
- * versions, and builds the bundle learners get. Tracks with no chapters yet
- * are checked but left out, and so is the sample track when there's another one.
+ * Checks each track folder, with its facts, chapters, rubrics, certifications,
+ * and recorded versions, and builds the bundle learners get. Tracks with no
+ * chapters yet are checked but left out, and so is the sample track when
+ * there's another one.
  */
-export async function buildBundle(trackDirs: string[]): Promise<BuildResult> {
+export async function buildBundle(
+  trackDirs: string[],
+  today: string = todayUtc(),
+): Promise<BuildResult> {
   const problems: Problem[] = [];
   const warnings: Problem[] = [];
   const tracks: { id: string; order: number; build: () => BundleTrack }[] = [];
 
   for (const trackDir of trackDirs) {
-    problems.push(...(await loadTrackFacts(trackDir)).problems);
-    const loaded = await loadTrackChapters(trackDir);
+    problems.push(...(await loadTrackFacts(trackDir, today)).problems);
+    const loaded = await loadTrackChapters(trackDir, today);
     problems.push(...loaded.problems, ...loaded.unpracticed);
     warnings.push(...loaded.warnings);
-    const { track, chapters, rubrics } = loaded;
+    const { track, chapters, rubrics, certifications } = loaded;
     if (!track) continue;
 
     const versions = await readVersions(
@@ -48,7 +53,8 @@ export async function buildBundle(trackDirs: string[]): Promise<BuildResult> {
     tracks.push({
       id: track.id,
       order: track.order ?? Number.POSITIVE_INFINITY,
-      build: () => bundleTrack(track, chapters, rubrics, versions),
+      build: () =>
+        bundleTrack(track, chapters, rubrics, versions, certifications),
     });
   }
 

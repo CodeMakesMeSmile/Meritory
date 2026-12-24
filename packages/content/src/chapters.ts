@@ -1,6 +1,10 @@
 import path from "node:path";
 import type { Card } from "./card.ts";
 import { checkChapterCards, loadCards, longAnswerWarnings } from "./cards.ts";
+import {
+  type LoadedCertification,
+  loadTrackCertifications,
+} from "./certifications.ts";
 import { ChapterFile, TrackFile } from "./chapter.ts";
 import {
   type LoadedExercise,
@@ -8,6 +12,7 @@ import {
   type TrackIds,
 } from "./exercises.ts";
 import { checkExplanation } from "./explanation.ts";
+import { todayUtc } from "./recheck.ts";
 import { type LoadedRubric, loadRubrics } from "./rubrics.ts";
 import {
   type Problem,
@@ -29,6 +34,8 @@ export type TrackChapters = {
   track: TrackFile | undefined;
   chapters: LoadedChapter[];
   rubrics: LoadedRubric[];
+  /** Every entry in the file, including those past their recheck date */
+  certifications: LoadedCertification[];
   problems: Problem[];
   /** Worth fixing, but they don't stop the build */
   warnings: Problem[];
@@ -37,13 +44,14 @@ export type TrackChapters = {
 };
 
 /**
- * Reads a track's `track.yaml`, its `rubrics/`, and every folder in
- * `chapters/`, with each chapter's explanation, cards, and exercises, and
- * reports each problem with its file and line. A track with no chapters
- * folder has no chapters.
+ * Reads a track's `track.yaml`, its `rubrics/`, its `certifications.yaml`,
+ * and every folder in `chapters/`, with each chapter's explanation, cards,
+ * and exercises, and reports each problem with its file and line. A track
+ * with no chapters folder has no chapters.
  */
 export async function loadTrackChapters(
   trackDir: string,
+  today: string = todayUtc(),
 ): Promise<TrackChapters> {
   const problems: Problem[] = [];
   const warnings: Problem[] = [];
@@ -77,10 +85,16 @@ export async function loadTrackChapters(
   const rubrics = await loadRubrics(trackDir, problems);
   // Its track file and rubrics are still checked, but it's left out of the bundle
   if (folders.length === 0) {
+    const listed = await loadTrackCertifications(trackDir, {
+      today,
+      skills: new Set(),
+    });
+    problems.push(...listed.problems);
     return {
       track: undefined,
       chapters,
       rubrics: [],
+      certifications: [],
       problems,
       warnings,
       unpracticed,
@@ -166,7 +180,28 @@ export async function loadTrackChapters(
   checkAcrossChapters(chapters, lines, problems);
   chapters.sort((a, b) => a.order - b.order);
   const loaded = [...rubrics.values()].filter((rubric) => rubric !== undefined);
-  return { track, chapters, rubrics: loaded, problems, warnings, unpracticed };
+  const listed = await loadTrackCertifications(trackDir, {
+    today,
+    // A chapter that didn't load would make its skills look unknown
+    skills:
+      chapters.length === folders.length
+        ? new Set(
+            chapters.flatMap((chapter) =>
+              chapter.skills.map((skill) => skill.id),
+            ),
+          )
+        : undefined,
+  });
+  problems.push(...listed.problems);
+  return {
+    track,
+    chapters,
+    rubrics: loaded,
+    certifications: listed.certifications,
+    problems,
+    warnings,
+    unpracticed,
+  };
 }
 
 function checkAcrossChapters(

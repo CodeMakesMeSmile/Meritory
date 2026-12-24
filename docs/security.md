@@ -16,6 +16,7 @@ React escapes every value it renders as text or as an attribute. Keep it that wa
 - Build query strings with `URLSearchParams` or `encodeURIComponent`, never by joining strings.
 - Don't put untrusted data into `<script>`, `<style>`, inline style strings, or event handler attributes.
 - HTML emails are built only with `renderEmail` in `packages/server/src/mail/email-layout.ts`. It HTML-encodes every value and refuses links that aren't http or https.
+- A certification's link is checked when the content is built, when the API loads the bundle, and again on the page. It must start with `https://` and have no user name, query string, or fragment. It opens in a new tab with `rel="noopener noreferrer"` and `referrerpolicy="no-referrer"`, so the provider's site isn't told where the learner came from. Its other fields are plain text.
 - Chapter explanations, recall card text, exercise statements, model answers, and rubric level descriptions are checked by `markdownProblems` in `packages/content/src/explanation.ts`. It parses them as CommonMark and refuses raw HTML, plus links and images that don't start with `https://` or `#`.
 
 ### 2. Bind every SQL value
