@@ -21,6 +21,23 @@ export const TrackProgress = Type.Object({
 });
 export type TrackProgress = Static<typeof TrackProgress>;
 
+export const Rank = Type.Union([
+  Type.Literal("draft"),
+  Type.Literal("checked"),
+  Type.Literal("approved"),
+  Type.Literal("signed-off"),
+]);
+export type Rank = Static<typeof Rank>;
+
+/** A track's rank, which comes from its skill levels and never drops */
+export const TrackRank = Type.Object({
+  trackId: Type.String(),
+  rank: Rank,
+  /** Skills fell below the rank's bar, so it stays until they're back */
+  recheckDue: Type.Boolean(),
+});
+export type TrackRank = Static<typeof TrackRank>;
+
 /** Recall and practice over the last 30 days, and the goals over all time */
 export const ProgressResponse = Type.Object(
   {
@@ -37,6 +54,8 @@ export const ProgressResponse = Type.Object(
     }),
     /** Only tracks with something finished, in the content's own order */
     tracks: Type.Array(TrackProgress),
+    /** Every track, in the content's own order */
+    ranks: Type.Array(TrackRank),
     gates: Type.Object({
       /** Medium coding exercises passed in their first session */
       firstTries: Gate,

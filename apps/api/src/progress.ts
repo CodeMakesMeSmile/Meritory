@@ -13,6 +13,7 @@ import type { PracticeStore, RecallStore } from "@meritory/server";
 import type { FastifyInstance } from "fastify";
 import type { ServedChapter } from "./content.ts";
 import { interviewAnswer } from "./learner-day.ts";
+import type { TrackRanks } from "./ranks.ts";
 import { servedCards } from "./served-cards.ts";
 import type { CurrentSession } from "./session.ts";
 
@@ -20,6 +21,7 @@ export interface ProgressDependencies {
   practice: PracticeStore;
   recall: RecallStore;
   chapters: ServedChapter[];
+  ranks: TrackRanks;
   /** The server's clock, which tests replace */
   now: () => Date;
 }
@@ -80,9 +82,10 @@ export async function registerProgressRoutes(
       );
       const { learner, timeZone } = day.stored;
       const since = progressStart(now, timeZone, learner.dayStartsAt);
-      const [answers, finished] = await Promise.all([
+      const [answers, finished, ranks] = await Promise.all([
         deps.recall.answersSince(user.id, since),
         deps.practice.finished(user.id),
+        deps.ranks.all(user.id),
       ]);
       const byTrack = practiceResults(finished, since);
       return {
@@ -107,6 +110,7 @@ export async function registerProgressRoutes(
           const results = byTrack.get(trackId);
           return results ? [{ trackId, ...results }] : [];
         }),
+        ranks,
         gates: {
           firstTries: gate(
             firstTryPasses(finished, (trackId, exerciseId) =>

@@ -16,6 +16,7 @@ import type {
   MarkStore,
   MistakeStore,
   PracticeStore,
+  RankStore,
   RecallStore,
   RecordStore,
 } from "@meritory/server";
@@ -30,6 +31,7 @@ import { registerMarkRoutes } from "./marks.ts";
 import { registerMistakeRoutes } from "./mistakes.ts";
 import { registerPracticeRoutes } from "./practice.ts";
 import { registerProgressRoutes } from "./progress.ts";
+import { createTrackRanks } from "./ranks.ts";
 import { registerRecallRoutes } from "./recall.ts";
 import { registerRecordRoutes } from "./record.ts";
 import { createSkillLevels, registerSkillsRoutes } from "./skills.ts";
@@ -102,6 +104,7 @@ export interface SessionDependencies {
   mistakes: MistakeStore;
   marks: MarkStore;
   record: RecordStore;
+  ranks: RankStore;
   /** Checks coding answers, unset until the runner is set up */
   codeRunner?: CodeRunner;
   /** Says whether AI is open to an account. Only the worker calls the model. */
@@ -175,6 +178,13 @@ export async function registerSignedInRoutes(
       chapters: deps.content.chapters,
       now,
     });
+    const trackRanks = createTrackRanks({
+      ranks: deps.ranks,
+      levels: skillLevels,
+      chapters: deps.content.chapters,
+      now,
+    });
+    const raiseRank = trackRanks.raise;
 
     registerContentRoutes(scope, deps.content);
     // Its own scope, so its rate limits stay on recall routes
@@ -183,6 +193,7 @@ export async function registerSignedInRoutes(
         store: deps.recall,
         chapters: deps.content.chapters,
         now,
+        raiseRank,
       }),
     );
     await scope.register((code) =>
@@ -200,6 +211,7 @@ export async function registerSignedInRoutes(
         chapters: deps.content.chapters,
         now,
         today,
+        raiseRank,
       }),
     );
 
@@ -246,6 +258,7 @@ export async function registerSignedInRoutes(
         practice: deps.practice,
         recall: deps.recall,
         chapters: deps.content.chapters,
+        ranks: trackRanks,
         now,
       }),
     );

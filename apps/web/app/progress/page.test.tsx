@@ -62,6 +62,10 @@ const progress = (
       scoredBy: "self",
     },
   ],
+  ranks: [
+    { trackId: "dsa", rank: "checked", recheckDue: false },
+    { trackId: "design", rank: "draft", recheckDue: false },
+  ],
   gates: {
     firstTries: { passed: 3, goal: 8 },
     rehearsals: { passed: 1, goal: 3 },

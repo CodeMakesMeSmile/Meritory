@@ -55,6 +55,14 @@ export {
   trackNewLeft,
 } from "./queue.ts";
 export {
+  RANKS,
+  type Rank,
+  rankFor,
+  ranksBelow,
+  type TrackRank,
+  trackRank,
+} from "./ranks.ts";
+export {
   AWAY_WEEKS_AHEAD,
   AWAY_WEEKS_PER_QUARTER,
   type AwayWeekProblem,

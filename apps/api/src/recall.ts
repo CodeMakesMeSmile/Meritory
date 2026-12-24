@@ -48,6 +48,8 @@ export interface RecallDependencies {
   chapters: ServedChapter[];
   /** The server's clock, which tests replace */
   now: () => Date;
+  /** Raises a track's rank after its skill evidence changes */
+  raiseRank: (userId: string, trackId: string) => Promise<void>;
 }
 
 /** Due and new cards for each started chapter, counted from the queue a sitting would serve */
@@ -323,6 +325,7 @@ export async function registerRecallRoutes(
           message: "That rating was undone, so it no longer counts.",
         });
       }
+      await deps.raiseRank(user.id, body.trackId);
       return {
         id: result.review.id,
         dueAt: result.review.dueAt.toISOString(),
@@ -368,6 +371,8 @@ export async function registerRecallRoutes(
           message: "A rating can only be undone for a day.",
         });
       }
+      // Taking back a miss can lift a skill again
+      await deps.raiseRank(user.id, result.card.trackId);
       return { ...result.card, dueAt: result.card.dueAt.toISOString() };
     },
   );

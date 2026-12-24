@@ -123,6 +123,7 @@ async function start(
     mistakes: UNREACHABLE as never,
     marks: UNREACHABLE as never,
     record: UNREACHABLE as never,
+    ranks: UNREACHABLE as never,
     practice,
     codeRunner,
   });

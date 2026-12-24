@@ -60,6 +60,7 @@ async function start(options: {
     mistakes: UNREACHABLE as never,
     marks: UNREACHABLE as never,
     record: UNREACHABLE as never,
+    ranks: UNREACHABLE as never,
     accountDeletion: UNREACHABLE as never,
     dataExport: UNREACHABLE as never,
     content: { chapters: [] } as unknown as ServedContent,

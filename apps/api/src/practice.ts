@@ -48,7 +48,12 @@ export interface PracticeDependencies {
   now: () => Date;
   /** The learner's own calendar day, as YYYY-MM-DD */
   today: (userId: string) => Promise<string>;
+  /** Raises a track's rank after its skill evidence changes */
+  raiseRank: (userId: string, trackId: string) => Promise<void>;
 }
+
+/** What reading practice needs, which Today shares */
+type PracticeReads = Omit<PracticeDependencies, "raiseRank">;
 
 /** Requests each user may make in a minute */
 export const PRACTICE_LIMITS = {
@@ -159,7 +164,7 @@ function resultOf(
 
 /** The session with what it means for transfer checks and mistakes */
 async function described(
-  deps: PracticeDependencies,
+  deps: PracticeReads,
   userId: string,
   session: StoredPracticeSession,
 ): Promise<PracticeSession> {
@@ -235,7 +240,7 @@ interface TitledCheck extends ScheduledCheck {
 }
 
 async function checksDue(
-  { store, mistakes, chapters }: PracticeDependencies,
+  { store, mistakes, chapters }: PracticeReads,
   userId: string,
   today: string,
 ): Promise<TitledCheck[]> {
@@ -269,7 +274,7 @@ async function checksDue(
 
 /** Transfer checks due on or before the learner's day, whose exercises are still in the content */
 export async function transferChecks(
-  deps: PracticeDependencies,
+  deps: PracticeReads,
   userId: string,
 ): Promise<TransferChecksResponse> {
   const due = await checksDue(deps, userId, await deps.today(userId));
@@ -310,7 +315,7 @@ export async function mixedPractice(
 
 /** The check a finish today would set */
 async function nextCheckFor(
-  deps: PracticeDependencies,
+  deps: PracticeReads,
   userId: string,
   session: Pick<StoredPracticeSession, "trackId" | "chapterId" | "exerciseId">,
 ): Promise<ScheduledCheck> {
@@ -748,6 +753,7 @@ export async function registerPracticeRoutes(
             message: "A test run just finished. Save your Debrief again.",
           });
         case "finished":
+          await deps.raiseRank(user.id, finished.session.trackId);
           return described(deps, user.id, finished.session);
         case "not_locked":
           return refuse(reply, 409, {
