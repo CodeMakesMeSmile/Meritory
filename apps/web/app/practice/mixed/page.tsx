@@ -1,3 +1,4 @@
+import { briefStanding, todayUtc } from "@meritory/content";
 import { namedTracks } from "@meritory/recall-client";
 import type { Metadata } from "next";
 import { headers } from "next/headers";
@@ -17,6 +18,7 @@ import {
   requireMe,
 } from "@/lib/server-api";
 import { CodePractice } from "../../tracks/[trackId]/chapters/[chapterId]/exercises/[exerciseId]/code-practice";
+import { BriefStrip } from "../../tracks/[trackId]/chapters/[chapterId]/exercises/[exerciseId]/decision-record";
 import { DesignPractice } from "../../tracks/[trackId]/chapters/[chapterId]/exercises/[exerciseId]/design-practice";
 
 export const metadata: Metadata = { title: "Mixed practice · Meritory" };
@@ -125,10 +127,23 @@ export default async function MixedPracticePage() {
     lookAlike,
     ...(exercise.whyThisPattern ? { why: exercise.whyThisPattern } : {}),
   };
+  const brief = exercise.kind === "design" ? exercise.brief : undefined;
+  const standing = brief
+    ? briefStanding(brief, track.facts ?? [], todayUtc())
+    : null;
   const statement = (
-    <article className="border border-border bg-card p-5 md:p-8">
-      <Markdown text={exercise.statement} />
-    </article>
+    <>
+      <article className="border border-border bg-card p-5 md:p-8">
+        <Markdown text={exercise.statement} />
+      </article>
+      {brief && standing && (
+        <BriefStrip
+          brief={brief}
+          facts={standing.facts}
+          checkedOn={standing.checkedOn}
+        />
+      )}
+    </>
   );
   const shared = {
     trackId: track.id,
@@ -144,7 +159,9 @@ export default async function MixedPracticePage() {
   return (
     <AppShell page="home" user={me}>
       <StampNamesProvider tracks={namedTracks([track])} timeZone={me.timeZone}>
-        <div className="mx-auto flex max-w-170 flex-col gap-8">
+        <div
+          className={`mx-auto flex flex-col gap-8 ${brief ? "max-w-280" : "max-w-170"}`}
+        >
           <header className="flex flex-col gap-2">
             <Breadcrumb />
             <h1 className="text-display">{exercise.title}</h1>
@@ -160,6 +177,7 @@ export default async function MixedPracticePage() {
               {...shared}
               version={exercise.version}
               answer={exercise.answer}
+              patterns={brief?.patterns}
             />
           ) : (
             <CodePractice
