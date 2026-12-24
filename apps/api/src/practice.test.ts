@@ -11,10 +11,14 @@ import {
   createPracticeStore,
   createRankStore,
   createRecallStore,
+  createRecordStore,
+  createStampStore,
   type MistakeStore,
   type PracticeStore,
   type RankStore,
   type RecallStore,
+  type RecordStore,
+  type StampStore,
 } from "@meritory/server";
 import { testUsers } from "@meritory/server/testing";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -72,6 +76,8 @@ async function start(options: {
   mistakes?: MistakeStore;
   recall?: RecallStore;
   ranks?: RankStore;
+  record?: RecordStore;
+  stamps?: StampStore;
   chapters?: ServedContent["chapters"];
   sessions?: Record<string, CurrentSession>;
   now?: () => Date;
@@ -97,8 +103,9 @@ async function start(options: {
     practice: options.practice,
     mistakes: options.mistakes ?? (UNREACHABLE as unknown as MistakeStore),
     marks: UNREACHABLE as never,
-    record: UNREACHABLE as never,
+    record: options.record ?? (UNREACHABLE as never),
     ranks: options.ranks ?? (UNREACHABLE as never),
+    stamps: options.stamps ?? (UNREACHABLE as never),
     now: options.now,
   });
   return app;
@@ -294,6 +301,8 @@ describe.skipIf(!url)("practice routes against Postgres", () => {
       mistakes: createMistakeStore(database.db),
       recall,
       ranks: createRankStore(database.db),
+      record: createRecordStore(database.db),
+      stamps: createStampStore(database.db),
       chapters,
       sessions: {
         "session=anna": signedIn(anna),

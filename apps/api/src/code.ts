@@ -76,6 +76,8 @@ export interface CodeDependencies {
   practice: PracticeStore;
   /** The server's clock, which tests replace */
   now: () => Date;
+  /** Awards stamps after a run earns a mark */
+  afterMark: (userId: string) => Promise<void>;
 }
 
 /** Test names come from the exercise's cases, so this only guards the database */
@@ -209,6 +211,9 @@ export async function registerCodeRoutes(
             durationMs: Math.max(0, deps.now().getTime() - started.getTime()),
             ranAt: started,
           });
+          if (saved.kind === "saved" && saved.marked) {
+            await deps.afterMark(user.id);
+          }
           return {
             ...answer.result,
             run: saved.kind === "saved" ? runJson(saved.run) : null,

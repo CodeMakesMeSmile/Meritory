@@ -48,12 +48,12 @@ export interface PracticeDependencies {
   now: () => Date;
   /** The learner's own calendar day, as YYYY-MM-DD */
   today: (userId: string) => Promise<string>;
-  /** Raises a track's rank after its skill evidence changes */
-  raiseRank: (userId: string, trackId: string) => Promise<void>;
+  /** Raises a track's rank and awards stamps after its evidence changes */
+  afterCheck: (userId: string, trackId: string) => Promise<void>;
 }
 
 /** What reading practice needs, which Today shares */
-type PracticeReads = Omit<PracticeDependencies, "raiseRank">;
+type PracticeReads = Omit<PracticeDependencies, "afterCheck">;
 
 /** Requests each user may make in a minute */
 export const PRACTICE_LIMITS = {
@@ -753,7 +753,7 @@ export async function registerPracticeRoutes(
             message: "A test run just finished. Save your Debrief again.",
           });
         case "finished":
-          await deps.raiseRank(user.id, finished.session.trackId);
+          await deps.afterCheck(user.id, finished.session.trackId);
           return described(deps, user.id, finished.session);
         case "not_locked":
           return refuse(reply, 409, {

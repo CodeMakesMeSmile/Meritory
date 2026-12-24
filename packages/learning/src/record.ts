@@ -37,26 +37,44 @@ export interface RunTotals {
   bestRun: number;
 }
 
+/** Where the current run began, as an index into the weeks, with the totals */
+function walkRuns(weeks: readonly JudgedWeek[]): RunTotals & {
+  start: number | null;
+} {
+  let run: number | null = null;
+  let start: number | null = null;
+  let best = 0;
+  for (const [i, week] of weeks.entries()) {
+    if (week.away) continue;
+    if (run === null) {
+      if (week.practiceDays > 0) {
+        run = week.practiceDays;
+        start = i;
+      }
+    } else if (week.finished && week.practiceDays < week.goal) {
+      run = null;
+      start = null;
+    } else {
+      run += week.practiceDays;
+    }
+    best = Math.max(best, run ?? 0);
+  }
+  return { daysOnRecord: run ?? 0, bestRun: best, start };
+}
+
 /**
  * Walks the weeks oldest first. A run starts in a week with practice, which is
  * never judged. After that, a finished week that misses its goal ends the run
  * and its own days are dropped. Away weeks count neither way.
  */
 export function judgeRuns(weeks: readonly JudgedWeek[]): RunTotals {
-  let run: number | null = null;
-  let best = 0;
-  for (const week of weeks) {
-    if (week.away) continue;
-    if (run === null) {
-      if (week.practiceDays > 0) run = week.practiceDays;
-    } else if (week.finished && week.practiceDays < week.goal) {
-      run = null;
-    } else {
-      run += week.practiceDays;
-    }
-    best = Math.max(best, run ?? 0);
-  }
-  return { daysOnRecord: run ?? 0, bestRun: best };
+  const { daysOnRecord, bestRun } = walkRuns(weeks);
+  return { daysOnRecord, bestRun };
+}
+
+/** The index of the week the current run began in, or null with no run */
+export function runStart(weeks: readonly JudgedWeek[]): number | null {
+  return walkRuns(weeks).start;
 }
 
 /**
@@ -114,8 +132,15 @@ export interface LearnerRecord extends RunTotals {
   upcomingAway: string[];
 }
 
-/** The learner's days on record, judged from their marks and settings history */
-export function learnerRecord(input: RecordInput): LearnerRecord {
+/** A judged week with the Monday it's named for and when it starts and ends */
+export interface DatedWeek extends JudgedWeek {
+  date: string;
+  start: Date;
+  end: Date;
+}
+
+/** Every week from the one holding the first mark through this one, oldest first */
+export function judgedWeeks(input: RecordInput): DatedWeek[] {
   const { practiceTimes, current, now } = input;
   const settingsAt = settingsReader(input.past, current);
   const weeks: ClockWeek[] = clockWeeks(
@@ -125,14 +150,21 @@ export function learnerRecord(input: RecordInput): LearnerRecord {
   );
   const practiceDays = weekPracticeDays(weeks, practiceTimes);
   const away = new Set(input.awayWeeks);
-  const judged = weeks.map((week, i) => ({
+  return weeks.map((week, i) => ({
+    date: week.date,
+    start: week.start,
+    end: week.end,
     practiceDays: practiceDays[i] ?? 0,
     goal: settingsAt(week.start).goal,
     away: away.has(week.date),
     finished: i < weeks.length - 1,
   }));
-  const thisWeek = weeks.at(-1) as ClockWeek;
-  const thisJudged = judged.at(-1) as JudgedWeek;
+}
+
+/** The learner's days on record, judged from their marks and settings history */
+export function learnerRecord(input: RecordInput): LearnerRecord {
+  const judged = judgedWeeks(input);
+  const thisWeek = judged.at(-1) as DatedWeek;
   const { from, to } = quarterOf(thisWeek.date);
   const takenThisQuarter = input.awayWeeks.filter(
     (week) => week >= from && week < to,
@@ -141,11 +173,11 @@ export function learnerRecord(input: RecordInput): LearnerRecord {
     ...judgeRuns(judged),
     thisWeek: {
       date: thisWeek.date,
-      practiceDays: thisJudged.practiceDays,
-      goal: thisJudged.goal,
-      away: thisJudged.away,
+      practiceDays: thisWeek.practiceDays,
+      goal: thisWeek.goal,
+      away: thisWeek.away,
     },
-    nextGoal: current.goal === thisJudged.goal ? null : current.goal,
+    nextGoal: input.current.goal === thisWeek.goal ? null : input.current.goal,
     awayWeeksLeft: Math.max(0, AWAY_WEEKS_PER_QUARTER - takenThisQuarter),
     upcomingAway: input.awayWeeks
       .filter((week) => week >= thisWeek.date)

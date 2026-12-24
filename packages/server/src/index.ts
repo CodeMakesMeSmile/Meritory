@@ -127,3 +127,8 @@ export {
   createRecordStore,
   type RecordStore,
 } from "./record/record-store.ts";
+export {
+  createStampStore,
+  type StampStore,
+  type StoredStamp,
+} from "./stamps/stamp-store.ts";

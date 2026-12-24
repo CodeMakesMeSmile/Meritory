@@ -746,3 +746,50 @@ export const trackRanks = pgTable(
     ),
   ],
 );
+
+// Milestones a learner reached, which stay when the evidence behind them goes
+export const stamps = pgTable(
+  "stamps",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    // Tells one event of the kind from another, so a retried award adds nothing
+    key: text("key").notNull(),
+    trackId: text("track_id"),
+    skillId: text("skill_id"),
+    rank: text("rank"),
+    weeks: smallint("weeks"),
+    earnedAt: timestamp("earned_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("stamps_key_idx").on(table.userId, table.kind, table.key),
+    check(
+      "stamps_kind",
+      sql`${table.kind} in ('first-entry', 'first-mock-loop', 'retained', 'rank', 'on-record', 'back-on-record')`,
+    ),
+    check(
+      "stamps_rank",
+      sql`${table.rank} in ('checked', 'approved', 'signed-off')`,
+    ),
+    check("stamps_weeks", sql`${table.weeks} > 0`),
+    check(
+      "stamps_track_details",
+      sql`(${table.kind} in ('retained', 'rank')) = (${table.trackId} is not null)`,
+    ),
+    check(
+      "stamps_skill_details",
+      sql`(${table.kind} = 'retained') = (${table.skillId} is not null)`,
+    ),
+    check(
+      "stamps_rank_details",
+      sql`(${table.kind} = 'rank') = (${table.rank} is not null)`,
+    ),
+    check(
+      "stamps_weeks_details",
+      sql`(${table.kind} = 'on-record') = (${table.weeks} is not null)`,
+    ),
+  ],
+);

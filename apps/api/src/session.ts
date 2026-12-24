@@ -19,6 +19,7 @@ import type {
   RankStore,
   RecallStore,
   RecordStore,
+  StampStore,
 } from "@meritory/server";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { type AiDependencies, registerAiRoutes } from "./ai.ts";
@@ -35,6 +36,7 @@ import { createTrackRanks } from "./ranks.ts";
 import { registerRecallRoutes } from "./recall.ts";
 import { registerRecordRoutes } from "./record.ts";
 import { createSkillLevels, registerSkillsRoutes } from "./skills.ts";
+import { createStampAwards, registerStampRoutes } from "./stamps.ts";
 import { registerTodayRoutes } from "./today.ts";
 
 export interface CurrentSession {
@@ -105,6 +107,7 @@ export interface SessionDependencies {
   marks: MarkStore;
   record: RecordStore;
   ranks: RankStore;
+  stamps: StampStore;
   /** Checks coding answers, unset until the runner is set up */
   codeRunner?: CodeRunner;
   /** Says whether AI is open to an account. Only the worker calls the model. */
@@ -184,7 +187,18 @@ export async function registerSignedInRoutes(
       chapters: deps.content.chapters,
       now,
     });
-    const raiseRank = trackRanks.raise;
+    const stampAwards = createStampAwards({
+      stamps: deps.stamps,
+      record: deps.record,
+      levels: skillLevels,
+      chapters: deps.content.chapters,
+      now,
+    });
+    // One after the other, so the awards reuse the levels the raise just worked out
+    const afterCheck = async (userId: string, trackId: string) => {
+      await trackRanks.raise(userId, trackId);
+      await stampAwards.award(userId, trackId);
+    };
 
     registerContentRoutes(scope, deps.content);
     // Its own scope, so its rate limits stay on recall routes
@@ -193,7 +207,7 @@ export async function registerSignedInRoutes(
         store: deps.recall,
         chapters: deps.content.chapters,
         now,
-        raiseRank,
+        afterCheck,
       }),
     );
     await scope.register((code) =>
@@ -202,6 +216,7 @@ export async function registerSignedInRoutes(
         chapters: deps.content.chapters,
         practice: deps.practice,
         now,
+        afterMark: (userId) => stampAwards.award(userId),
       }),
     );
     await scope.register((practice) =>
@@ -211,7 +226,7 @@ export async function registerSignedInRoutes(
         chapters: deps.content.chapters,
         now,
         today,
-        raiseRank,
+        afterCheck,
       }),
     );
 
@@ -244,6 +259,10 @@ export async function registerSignedInRoutes(
 
     await scope.register((record) =>
       registerRecordRoutes(record, { record: deps.record, now }),
+    );
+
+    await scope.register((stamps) =>
+      registerStampRoutes(stamps, { stamps: deps.stamps }),
     );
 
     await scope.register((skills) =>

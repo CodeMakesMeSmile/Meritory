@@ -151,7 +151,8 @@ export type StartResult =
 type Closed = { kind: "not_found" } | { kind: "already_finished" };
 
 export type RunResult =
-  | { kind: "saved"; run: StoredRun }
+  /** Marked when the run earned a revision mark */
+  | { kind: "saved"; run: StoredRun; marked: boolean }
   | Closed
   | { kind: "not_coding" }
   | { kind: "full" };
@@ -590,11 +591,13 @@ export function createPracticeStore(
         const { sessionId: _session, ...stored } = row as typeof row & object;
         // Only a revision can rise, so the session's first run earns nothing
         const before = best?.passed ?? null;
-        if (before !== null && passed > before) {
-          await awardRevision(tx, session, stored.id, stored.ranAt);
-        }
+        const marked =
+          before !== null &&
+          passed > before &&
+          (await awardRevision(tx, session, stored.id, stored.ranAt));
         return {
           kind: "saved",
+          marked,
           run: {
             ...stored,
             language: stored.language as StoredRun["language"],
