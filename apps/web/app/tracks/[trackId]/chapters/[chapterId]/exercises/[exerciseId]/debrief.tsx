@@ -344,6 +344,9 @@ function Earned({ gains }: { gains: Gains }) {
   );
 }
 
+/** Time between seals pressing in one dialog */
+const STAMP_PRESS_GAP_MS = 240;
+
 /** Opens once when the save earned a stamp, with the seal at full size */
 export function StampsEarned({
   stamps,
@@ -371,15 +374,21 @@ export function StampsEarned({
       }
       lead={
         <div className="flex flex-wrap justify-center gap-6">
-          {named.map(({ key, stamp, rings, date, name }) => (
-            <StampSeal
+          {named.map(({ key, stamp, rings, date, name }, index) => (
+            // Each seal presses once, one after another
+            <span
               key={key}
-              stamp={stamp}
-              rings={rings}
-              date={date}
-              size={one ? 176 : 144}
-              label={`${name} stamp, ${date}`}
-            />
+              className="stamp-press"
+              style={{ animationDelay: `${index * STAMP_PRESS_GAP_MS}ms` }}
+            >
+              <StampSeal
+                stamp={stamp}
+                rings={rings}
+                date={date}
+                size={one ? 176 : 144}
+                label={`${name} stamp, ${date}`}
+              />
+            </span>
           ))}
         </div>
       }

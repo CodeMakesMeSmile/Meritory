@@ -497,6 +497,41 @@ describe("Debrief", () => {
     expect(words).toContain("First entry , 23 Dec 2026");
   });
 
+  it("presses each earned seal once, one after another, only in the dialog", () => {
+    const earned = renderToStaticMarkup(
+      <StampsEarned
+        open
+        onClose={() => {}}
+        stamps={[
+          { kind: "first-entry", earnedAt: "2026-11-03T15:00:00.000Z" },
+          {
+            kind: "on-record",
+            weeks: 12,
+            earnedAt: "2026-11-03T15:00:00.000Z",
+          },
+        ]}
+      />,
+    );
+    const delays = [
+      ...earned.matchAll(
+        /class="stamp-press" style="animation-delay:(\d+)ms"/g,
+      ),
+    ].map((match) => Number(match[1]));
+    expect(delays).toEqual([0, 240]);
+    const saved = render({
+      initial: {
+        status: "saved",
+        gains: {
+          marks: 5,
+          stamps: [
+            { kind: "first-entry", earnedAt: "2026-11-03T15:00:00.000Z" },
+          ],
+        },
+      },
+    });
+    expect(saved).not.toContain("stamp-press");
+  });
+
   it("names a rank stamp with the track from the page", () => {
     const html = renderToStaticMarkup(
       <StampNamesProvider

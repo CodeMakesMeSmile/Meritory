@@ -351,3 +351,26 @@ body {
     animation: none;
   }
 }
+
+/* A seal earned in the dialog presses down once and settles, with no bounce */
+.stamp-press {
+  display: inline-block;
+  animation: stamp-press 200ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+@keyframes stamp-press {
+  from {
+    transform: scale(1.08);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stamp-press {
+    animation: none;
+  }
+}
