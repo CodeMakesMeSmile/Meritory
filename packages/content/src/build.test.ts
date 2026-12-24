@@ -266,6 +266,35 @@ describe("content bundle", () => {
     expect([...Value.Errors(Bundle, bundle)]).toEqual([]);
   });
 
+  it("carries a track's facts, without where they were written", async () => {
+    await write(
+      path.join(track, "categories.yaml"),
+      stringify([{ id: "code-hosting", name: "Code hosting" }]),
+    );
+    const fact = {
+      id: "readme-limit",
+      claim: "A README is cut off after 500 KiB.",
+      sources: [{ url: "https://example.com/readme", title: "README" }],
+      checkedOn: "2026-01-05",
+    };
+    await write(
+      path.join(track, "facts", "code-hosting.yaml"),
+      stringify({ category: "code-hosting", facts: [fact] }),
+    );
+    await lockTrack(track);
+    const bundle = await built();
+    expect([...Value.Errors(Bundle, bundle)]).toEqual([]);
+    expect(bundle.tracks[0]?.facts).toEqual([
+      { ...fact, category: "code-hosting" },
+    ]);
+  });
+
+  it("leaves facts out of a track that has none", async () => {
+    await lockTrack(track);
+    const bundle = await built();
+    expect(bundle.tracks[0]).not.toHaveProperty("facts");
+  });
+
   it("leaves out reference solutions, lock files, and file paths", async () => {
     await lockTrack(track);
     const text = canonicalJson(await built());

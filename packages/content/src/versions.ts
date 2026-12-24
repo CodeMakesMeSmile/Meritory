@@ -12,6 +12,7 @@ import type { LoadedCertification } from "./certifications.ts";
 import type { TrackFile } from "./chapter.ts";
 import type { LoadedChapter } from "./chapters.ts";
 import type { LoadedExercise } from "./exercises.ts";
+import type { CategorizedFact } from "./fact.ts";
 import type { LoadedRubric } from "./rubrics.ts";
 import { parseJson } from "./test-cases.ts";
 import { canonicalJson } from "./values.ts";
@@ -243,6 +244,7 @@ export function bundleTrack(
   chapters: LoadedChapter[],
   rubrics: LoadedRubric[],
   versions: Versions,
+  facts: readonly CategorizedFact[] = [],
   certifications: LoadedCertification[] = [],
 ): BundleTrack {
   const versioned = <T>(type: ItemType, id: string, content: T) => {
@@ -272,6 +274,7 @@ export function bundleTrack(
       (rubric): BundleRubric =>
         versioned("rubric", rubric.id, rubricContent(rubric)),
     ),
+    ...(facts.length > 0 ? { facts: [...facts] } : {}),
     ...(certifications.length > 0 && {
       certifications: certifications.map(({ file, line, ...own }) => own),
     }),
