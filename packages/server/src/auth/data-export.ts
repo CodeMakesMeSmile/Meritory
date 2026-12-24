@@ -1,14 +1,27 @@
-import { DEFAULT_TIME_ZONE, type LearnerSettings } from "@meritory/learning";
+import {
+  DEFAULT_TIME_ZONE,
+  type LearnerSettings,
+  PRACTICE_EMAILS_OFF,
+  type PracticeEmails,
+  type Weekday,
+} from "@meritory/learning";
 import { asc, eq, inArray } from "drizzle-orm";
 import type { Database } from "../db/client.ts";
 import {
+  awayWeeks,
   learnerSettings,
+  marks,
   mistakeRecalls,
   mistakes,
+  practiceEmails,
+  practiceGoals,
   practiceRuns,
   practiceScores,
   practiceSessions,
   recallReviews,
+  recordSettingsHistory,
+  stamps,
+  trackRanks,
   users,
 } from "../db/schema.ts";
 import { readSettings } from "../recall/recall-store.ts";
@@ -96,6 +109,46 @@ export interface ExportedReview {
   undone: boolean;
 }
 
+export interface ExportedMark {
+  reason: string;
+  points: number;
+  earnedAt: Time;
+}
+
+export interface ExportedPracticeGoal {
+  /** Practice days a week, or null until the learner picks one */
+  current: number | null;
+  /** The settings each earlier week was judged by, oldest first */
+  history: {
+    /** In effect until this moment */
+    until: Time;
+    timeZone: string;
+    dayStartsAt: number;
+    goal: number;
+  }[];
+}
+
+export interface ExportedAwayWeek {
+  /** The Monday the week is named for */
+  week: string;
+  createdAt: Time;
+}
+
+export interface ExportedRank {
+  trackId: string;
+  rank: string;
+  reachedAt: Time;
+}
+
+export interface ExportedStamp {
+  kind: string;
+  trackId: string | null;
+  skillId: string | null;
+  rank: string | null;
+  weeks: number | null;
+  earnedAt: Time;
+}
+
 export interface LearnerExport {
   exportedAt: Time;
   format: typeof EXPORT_FORMAT;
@@ -107,6 +160,12 @@ export interface LearnerExport {
   practiceSessions: ExportedPracticeSession[];
   mistakes: ExportedMistake[];
   recallReviews: ExportedReview[];
+  marks: ExportedMark[];
+  practiceGoal: ExportedPracticeGoal;
+  awayWeeks: ExportedAwayWeek[];
+  ranks: ExportedRank[];
+  stamps: ExportedStamp[];
+  practiceEmails: PracticeEmails;
 }
 
 export interface DataExport {
@@ -148,7 +207,19 @@ export function createDataExport(db: Database["db"]): DataExport {
             .orderBy(asc(mistakes.createdAt));
           const mistakeIds = mistakeRows.map((row) => row.id);
 
-          const [scores, runs, recalls, reviews] = await Promise.all([
+          const [
+            scores,
+            runs,
+            recalls,
+            reviews,
+            markRows,
+            [goal],
+            history,
+            away,
+            ranks,
+            stampRows,
+            [emails],
+          ] = await Promise.all([
             ids.length
               ? tx
                   .select()
@@ -174,6 +245,66 @@ export function createDataExport(db: Database["db"]): DataExport {
               .from(recallReviews)
               .where(eq(recallReviews.userId, userId))
               .orderBy(asc(recallReviews.acceptedAt)),
+            tx
+              .select({
+                reason: marks.reason,
+                points: marks.points,
+                earnedAt: marks.earnedAt,
+              })
+              .from(marks)
+              .where(eq(marks.userId, userId))
+              .orderBy(asc(marks.earnedAt), asc(marks.reason)),
+            tx
+              .select({ goal: practiceGoals.goal })
+              .from(practiceGoals)
+              .where(eq(practiceGoals.userId, userId)),
+            tx
+              .select({
+                until: recordSettingsHistory.until,
+                timeZone: recordSettingsHistory.timeZone,
+                dayStartsAt: recordSettingsHistory.dayStartsAt,
+                goal: recordSettingsHistory.goal,
+              })
+              .from(recordSettingsHistory)
+              .where(eq(recordSettingsHistory.userId, userId))
+              .orderBy(
+                asc(recordSettingsHistory.until),
+                asc(recordSettingsHistory.id),
+              ),
+            tx
+              .select({ week: awayWeeks.week, createdAt: awayWeeks.createdAt })
+              .from(awayWeeks)
+              .where(eq(awayWeeks.userId, userId))
+              .orderBy(asc(awayWeeks.week)),
+            tx
+              .select({
+                trackId: trackRanks.trackId,
+                rank: trackRanks.rank,
+                reachedAt: trackRanks.reachedAt,
+              })
+              .from(trackRanks)
+              .where(eq(trackRanks.userId, userId))
+              .orderBy(asc(trackRanks.reachedAt), asc(trackRanks.trackId)),
+            tx
+              .select({
+                kind: stamps.kind,
+                trackId: stamps.trackId,
+                skillId: stamps.skillId,
+                rank: stamps.rank,
+                weeks: stamps.weeks,
+                earnedAt: stamps.earnedAt,
+              })
+              .from(stamps)
+              .where(eq(stamps.userId, userId))
+              .orderBy(asc(stamps.earnedAt), asc(stamps.kind)),
+            // The sent-for dates are only there so a week never gets two emails
+            tx
+              .select({
+                weeklySummary: practiceEmails.weeklySummary,
+                reminderDay: practiceEmails.reminderDay,
+              })
+              .from(practiceEmails)
+              .where(eq(practiceEmails.userId, userId)),
           ]);
 
           const undone = new Set(reviews.flatMap((row) => row.undoes ?? []));
@@ -275,6 +406,43 @@ export function createDataExport(db: Database["db"]): DataExport {
                     },
                   ],
             ),
+            marks: markRows.map((row) => ({
+              reason: row.reason,
+              points: row.points,
+              earnedAt: row.earnedAt.toISOString(),
+            })),
+            practiceGoal: {
+              current: goal?.goal ?? null,
+              history: history.map((row) => ({
+                until: row.until.toISOString(),
+                timeZone: row.timeZone,
+                dayStartsAt: row.dayStartsAt,
+                goal: row.goal,
+              })),
+            },
+            awayWeeks: away.map((row) => ({
+              week: row.week,
+              createdAt: row.createdAt.toISOString(),
+            })),
+            ranks: ranks.map((row) => ({
+              trackId: row.trackId,
+              rank: row.rank,
+              reachedAt: row.reachedAt.toISOString(),
+            })),
+            stamps: stampRows.map((row) => ({
+              kind: row.kind,
+              trackId: row.trackId,
+              skillId: row.skillId,
+              rank: row.rank,
+              weeks: row.weeks,
+              earnedAt: row.earnedAt.toISOString(),
+            })),
+            practiceEmails: emails
+              ? {
+                  weeklySummary: emails.weeklySummary,
+                  reminderDay: emails.reminderDay as Weekday | null,
+                }
+              : PRACTICE_EMAILS_OFF,
           };
         },
         { isolationLevel: "repeatable read", accessMode: "read only" },

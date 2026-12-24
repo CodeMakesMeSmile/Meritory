@@ -6,14 +6,21 @@ import { afterAll, describe, expect, it } from "vitest";
 import { createDatabase } from "../db/client.ts";
 import {
   accounts,
+  awayWeeks,
   learnerSettings,
+  marks,
   mistakeRecalls,
   mistakes,
+  practiceEmails,
+  practiceGoals,
   practiceRuns,
   practiceScores,
   practiceSessions,
   recallReviews,
+  recordSettingsHistory,
   sessions,
+  stamps,
+  trackRanks,
   users,
 } from "../db/schema.ts";
 import { testUsers } from "../testing.ts";
@@ -176,7 +183,118 @@ describe.skipIf(!url)("data export against Postgres", () => {
         acceptedAt: at("2026-12-05T13:00:11Z"),
       },
     ]);
-    return { ids: [design, coding, open, mistake, review, undo, kept] };
+    const markIds = [randomUUID(), randomUUID()];
+    await db.insert(marks).values([
+      {
+        id: markIds[0],
+        userId,
+        reason: "debrief",
+        key: `mark-key-${mark}`,
+        points: 3,
+        earnedAt: at("2026-12-01T14:50:00Z"),
+        sessionId: design,
+      },
+      {
+        id: markIds[1],
+        userId,
+        reason: "recall-review",
+        key: `mark-key-${mark}-review`,
+        points: 1,
+        earnedAt: at("2026-12-05T13:00:10Z"),
+        reviewId: kept,
+      },
+    ]);
+    await db.insert(practiceGoals).values({ userId, goal: 5 });
+    await db.insert(recordSettingsHistory).values([
+      {
+        userId,
+        until: at("2026-12-07T05:00:00Z"),
+        timeZone: `Zone/${mark}`,
+        dayStartsAt: 4,
+        goal: 3,
+      },
+      {
+        userId,
+        until: at("2026-12-14T05:00:00Z"),
+        timeZone: "UTC",
+        dayStartsAt: 0,
+        goal: 4,
+      },
+    ]);
+    await db.insert(awayWeeks).values([
+      { userId, week: "2027-01-11", createdAt: at("2026-12-20T12:00:00Z") },
+      { userId, week: "2026-12-28", createdAt: at("2026-12-20T12:00:00Z") },
+    ]);
+    await db.insert(trackRanks).values([
+      {
+        userId,
+        trackId: `design-${mark}`,
+        rank: "approved",
+        reachedAt: at("2026-12-10T09:00:00Z"),
+      },
+      {
+        userId,
+        trackId: `dsa-${mark}`,
+        rank: "checked",
+        reachedAt: at("2026-12-06T09:00:00Z"),
+      },
+    ]);
+    const stampIds = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+    await db.insert(stamps).values([
+      {
+        id: stampIds[0],
+        userId,
+        kind: "on-record",
+        key: `stamp-key-${mark}-run`,
+        weeks: 2,
+        earnedAt: at("2026-12-14T05:00:00Z"),
+      },
+      {
+        id: stampIds[1],
+        userId,
+        kind: "first-entry",
+        key: `stamp-key-${mark}-first`,
+        earnedAt: at("2026-12-01T14:50:00Z"),
+      },
+      {
+        id: stampIds[2],
+        userId,
+        kind: "rank",
+        key: `stamp-key-${mark}-rank`,
+        trackId: `dsa-${mark}`,
+        rank: "checked",
+        earnedAt: at("2026-12-06T09:00:00Z"),
+      },
+      {
+        id: stampIds[3],
+        userId,
+        kind: "retained",
+        key: `stamp-key-${mark}-retained`,
+        trackId: `design-${mark}`,
+        skillId: `caching-${mark}`,
+        earnedAt: at("2026-12-08T09:00:00Z"),
+      },
+    ]);
+    await db.insert(practiceEmails).values({
+      userId,
+      weeklySummary: true,
+      reminderDay: "thursday",
+      summarySentFor: "2026-11-30",
+      reminderSentFor: "2026-11-23",
+    });
+    return {
+      ids: [
+        design,
+        coding,
+        open,
+        mistake,
+        review,
+        undo,
+        kept,
+        ...markIds,
+        ...stampIds,
+      ],
+    };
   }
 
   it("holds only the learner's own work, with no ids or sign-in secrets", async () => {
@@ -213,7 +331,102 @@ describe.skipIf(!url)("data export against Postgres", () => {
     expect(text).not.toContain("session-token-anna");
     expect(text).not.toContain("scrypt-hash-anna");
     expect(text).not.toContain("revlog");
-    expect(text).not.toMatch(/"(id|userId|sessionId|mistakeId)":/);
+    expect(text).not.toContain("mark-key");
+    expect(text).not.toContain("stamp-key");
+    expect(text).not.toContain("2026-11-30");
+    expect(text).not.toContain("2026-11-23");
+    expect(text).not.toMatch(
+      /"(id|userId|sessionId|mistakeId|reviewId|runId|key|summarySentFor|reminderSentFor|updatedAt)":/,
+    );
+  });
+
+  it("has marks, the goal with its history, Away weeks, ranks, stamps, and emails", async () => {
+    const anna = await people.create();
+    const other = await people.create();
+    await fill(anna, "anna");
+    await fill(other, "bryn");
+
+    const data = await store.export(anna, NOW);
+
+    expect(data?.marks).toEqual([
+      { reason: "debrief", points: 3, earnedAt: "2026-12-01T14:50:00.000Z" },
+      {
+        reason: "recall-review",
+        points: 1,
+        earnedAt: "2026-12-05T13:00:10.000Z",
+      },
+    ]);
+    expect(data?.practiceGoal).toEqual({
+      current: 5,
+      history: [
+        {
+          until: "2026-12-07T05:00:00.000Z",
+          timeZone: "Zone/anna",
+          dayStartsAt: 4,
+          goal: 3,
+        },
+        {
+          until: "2026-12-14T05:00:00.000Z",
+          timeZone: "UTC",
+          dayStartsAt: 0,
+          goal: 4,
+        },
+      ],
+    });
+    expect(data?.awayWeeks).toEqual([
+      { week: "2026-12-28", createdAt: "2026-12-20T12:00:00.000Z" },
+      { week: "2027-01-11", createdAt: "2026-12-20T12:00:00.000Z" },
+    ]);
+    expect(data?.ranks).toEqual([
+      {
+        trackId: "dsa-anna",
+        rank: "checked",
+        reachedAt: "2026-12-06T09:00:00.000Z",
+      },
+      {
+        trackId: "design-anna",
+        rank: "approved",
+        reachedAt: "2026-12-10T09:00:00.000Z",
+      },
+    ]);
+    expect(data?.stamps).toEqual([
+      {
+        kind: "first-entry",
+        trackId: null,
+        skillId: null,
+        rank: null,
+        weeks: null,
+        earnedAt: "2026-12-01T14:50:00.000Z",
+      },
+      {
+        kind: "rank",
+        trackId: "dsa-anna",
+        skillId: null,
+        rank: "checked",
+        weeks: null,
+        earnedAt: "2026-12-06T09:00:00.000Z",
+      },
+      {
+        kind: "retained",
+        trackId: "design-anna",
+        skillId: "caching-anna",
+        rank: null,
+        weeks: null,
+        earnedAt: "2026-12-08T09:00:00.000Z",
+      },
+      {
+        kind: "on-record",
+        trackId: null,
+        skillId: null,
+        rank: null,
+        weeks: 2,
+        earnedAt: "2026-12-14T05:00:00.000Z",
+      },
+    ]);
+    expect(data?.practiceEmails).toEqual({
+      weeklySummary: true,
+      reminderDay: "thursday",
+    });
   });
 
   it("has each session with its answer or code and its Debrief", async () => {
@@ -336,6 +549,12 @@ describe.skipIf(!url)("data export against Postgres", () => {
       practiceSessions: [],
       mistakes: [],
       recallReviews: [],
+      marks: [],
+      practiceGoal: { current: null, history: [] },
+      awayWeeks: [],
+      ranks: [],
+      stamps: [],
+      practiceEmails: { weeklySummary: false, reminderDay: null },
     });
 
     await db.insert(learnerSettings).values({
