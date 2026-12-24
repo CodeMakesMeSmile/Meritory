@@ -6,6 +6,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { stringify } from "yaml";
 import { loadTrackChapters } from "./chapters.ts";
 import { MAX_POINTS, POINT_LENGTH } from "./checklist.ts";
+import { loadChecklistFile } from "./checklists.ts";
+import { loadRubrics } from "./rubrics.ts";
+import type { Problem } from "./yaml-file.ts";
 import { formatProblem } from "./yaml-file.ts";
 
 const ANSWER = `# Model answer
@@ -395,4 +398,45 @@ describe("a checklist", () => {
       ]);
     },
   );
+});
+
+describe("a checklist kept apart from its exercise", () => {
+  const exercise = {
+    skills: ["indexing", "slicing"],
+    rubric: "design-review",
+  };
+
+  async function loadDraft(points: unknown) {
+    const file = path.join(root, "drafts", "url-short.yaml");
+    await write(file, stringify(points));
+    const problems: Problem[] = [];
+    const loaded = await loadChecklistFile(
+      file,
+      path.join(exercisesDir, "url-short", "exercise.yaml"),
+      exercise,
+      () => null,
+      await loadRubrics(track, problems),
+      ANSWER,
+      problems,
+    );
+    return {
+      loaded,
+      lines: problems.map((problem) => formatProblem(problem, root)),
+    };
+  }
+
+  it("loads from any file by the same rules", async () => {
+    expect(await loadDraft(POINTS)).toEqual({ loaded: POINTS, lines: [] });
+  });
+
+  it("names the draft when a skill has no point, or a point doesn't fit", async () => {
+    const { lines } = await loadDraft([
+      point("counts-up", { criterion: "speed", answer: "Costs" }),
+    ]);
+    expect(lines).toEqual([
+      "drafts/url-short.yaml:4 speed is not a criterion in rubric design-review",
+      'drafts/url-short.yaml:5 answer "Costs" is not a heading in answer.md',
+      "dsa/chapters/arrays/exercises/url-short/exercise.yaml skill slicing has no point in url-short.yaml",
+    ]);
+  });
 });

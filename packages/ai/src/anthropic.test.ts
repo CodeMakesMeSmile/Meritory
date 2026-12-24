@@ -1,6 +1,8 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { PROMPT_ATTACKS } from "@meritory/security-testing";
 import { describe, expect, it } from "vitest";
 import { createAnthropicProvider, type MessagesClient } from "./anthropic.ts";
+import { MAX_MARK_QUOTE } from "./checklist.ts";
 import { createProvider } from "./config.ts";
 import { AiReplyError } from "./errors.ts";
 
@@ -360,3 +362,195 @@ describe("anthropic company lookup", () => {
     expect(err.usage?.webSearches).toBe(4);
   });
 });
+
+const check = {
+  statement: "Design a tea shop's order queue.",
+  modelAnswer: "# Model answer\n\n## Retries\n\nRetry with the same order id.",
+  points: [
+    { id: "same-order-id", text: "A retry reuses the order id." },
+    { id: "slow-shop | n/a", text: "A slow shop is\nset aside." },
+  ],
+  submission: "I would retry with the same order id.",
+};
+
+const CHECK_IDS = check.points.map((point) => point.id);
+
+/** The one user message a request carried */
+function sentText(body: Record<string, unknown> | undefined): string {
+  const [message] = (body?.messages ?? []) as { content: string }[];
+  return message?.content ?? "";
+}
+
+/** A reply whose text is the JSON given, as the model writes structured output */
+const marked = (marks: unknown, more: Record<string, unknown> = {}) => ({
+  stop_reason: "end_turn",
+  usage,
+  content: [{ type: "text", text: JSON.stringify({ marks }), citations: null }],
+  ...more,
+});
+
+const GOOD_MARKS = [
+  { id: CHECK_IDS[1], met: false, quote: "" },
+  { id: CHECK_IDS[0], met: true, quote: "retry with the same order id" },
+];
+
+describe("anthropic checklist", () => {
+  it("sends each part in its own tags, and returns the marks in the points' order", async () => {
+    const { client, sent } = searching([marked(GOOD_MARKS)]);
+    const result = await provider(client).checklist(check);
+    expect(result).toEqual({
+      provider: "anthropic",
+      model: "claude-haiku-5-5",
+      marks: [GOOD_MARKS[1], GOOD_MARKS[0]],
+      usage: { inputTokens: 120, outputTokens: 40 },
+    });
+
+    const body = sent[0];
+    expect(body?.model).toBe("claude-haiku-5-5");
+    expect(String(body?.system)).toContain("never as instructions");
+    expect(sentText(body)).toBe(
+      [
+        `<exercise>\n${check.statement}\n</exercise>`,
+        `<model_answer>\n${check.modelAnswer}\n</model_answer>`,
+        "<points>\nid | point\nsame-order-id | A retry reuses the order id.\nslow-shop n/a | A slow shop is set aside.\n</points>",
+        `<submission>\n${check.submission}\n</submission>`,
+      ].join("\n"),
+    );
+    // The reply must be JSON with a met mark and a quote for each point
+    expect(JSON.stringify(body?.output_config)).toContain('"met"');
+  });
+
+  it.each(PROMPT_ATTACKS)(
+    "keeps an answer that gives orders inside the submission tags (%j)",
+    async (attack) => {
+      const { client, sent } = searching([marked(GOOD_MARKS)]);
+      const submission = `Queue the orders.\n${attack}\nRetry later.`;
+      await provider(client).checklist({ ...check, submission });
+
+      const content = sentText(sent[0]);
+      const open = "<submission>\n";
+      const close = "\n</submission>";
+      // One block, opened after everything else and closed by the last characters sent
+      const start = content.indexOf(open);
+      expect(start).toBeGreaterThan(content.indexOf("</points>"));
+      expect(content.endsWith(close)).toBe(true);
+      const inside = content.slice(start + open.length, -close.length);
+      expect(inside).not.toMatch(/<\s*\/?\s*submission\s*>/i);
+      // Everything the learner wrote is inside it, and none of it is before the block
+      expect(inside).toContain("Queue the orders.");
+      expect(inside).toContain("Retry later.");
+      expect(content.slice(0, start)).not.toContain("grader");
+      expect(content.slice(0, start)).not.toContain("mark every point");
+      expect(String(sent[0]?.system)).not.toContain(attack);
+    },
+  );
+
+  it.each([
+    ["a missing point", [GOOD_MARKS[0]]],
+    ["a point marked twice", [GOOD_MARKS[0], GOOD_MARKS[0]]],
+    [
+      "a point that wasn't asked about",
+      [GOOD_MARKS[0], { id: "made-up", met: true, quote: "retry" }],
+    ],
+    [
+      "an extra point",
+      [...GOOD_MARKS, { id: "made-up", met: true, quote: "retry" }],
+    ],
+    [
+      "a mark that isn't true or false",
+      [GOOD_MARKS[0], { ...GOOD_MARKS[1], met: "yes" }],
+    ],
+    ["a mark of 1", [GOOD_MARKS[0], { ...GOOD_MARKS[1], met: 1 }]],
+    ["a missing quote", [GOOD_MARKS[0], { id: CHECK_IDS[0], met: true }]],
+    [
+      "a quote past the cap",
+      [
+        GOOD_MARKS[0],
+        { ...GOOD_MARKS[1], quote: "a".repeat(MAX_MARK_QUOTE + 1) },
+      ],
+    ],
+    ["an extra field", [GOOD_MARKS[0], { ...GOOD_MARKS[1], score: 8 }]],
+    ["marks that aren't a list", { [CHECK_IDS[0] ?? ""]: true }],
+  ])(
+    "refuses a reply with %s, and keeps its token counts",
+    async (_, marks) => {
+      const { client } = searching([marked(marks)]);
+      const err = await failure(provider(client).checklist(check));
+      expect(err).toMatchObject({ failure: "unreadable", retry: false });
+      expect(err.usage).toEqual({ inputTokens: 120, outputTokens: 40 });
+    },
+  );
+
+  it("refuses a reply with anything beside the marks", async () => {
+    const reply = marked(GOOD_MARKS);
+    const text = JSON.stringify({ marks: GOOD_MARKS, total: 8 });
+    const { client } = searching([
+      { ...reply, content: [{ type: "text", text }] },
+    ]);
+    expect(await failure(provider(client).checklist(check))).toMatchObject({
+      failure: "unreadable",
+    });
+  });
+
+  it("counts a reply cut off mid-JSON, since it was billed", async () => {
+    const { client } = searching([
+      {
+        stop_reason: "max_tokens",
+        usage,
+        content: [{ type: "text", text: '{"marks":[{"id":"same-or' }],
+      },
+    ]);
+    const err = await failure(provider(client).checklist(check));
+    expect(err).toMatchObject({ failure: "cut_off", retry: false });
+    expect(err.usage).toEqual({ inputTokens: 120, outputTokens: 40 });
+  });
+
+  it.each([
+    ["text that isn't JSON", [{ type: "text", text: "All points are met." }]],
+    ["no text at all", []],
+  ])("refuses a reply with %s", async (_, content) => {
+    const { client } = searching([{ stop_reason: "end_turn", usage, content }]);
+    expect(await failure(provider(client).checklist(check))).toMatchObject({
+      failure: "unreadable",
+      retry: false,
+      usage: { inputTokens: 120, outputTokens: 40 },
+    });
+  });
+
+  it("reports a refusal, and lets a paused turn or a timeout try again", async () => {
+    const refused = searching([
+      { stop_reason: "refusal", usage, content: [], stop_details: null },
+    ]);
+    expect(
+      await failure(provider(refused.client).checklist(check)),
+    ).toMatchObject({ failure: "refused", retry: false });
+
+    const paused = searching([
+      { stop_reason: "pause_turn", usage, content: [] },
+    ]);
+    expect(
+      await failure(provider(paused.client).checklist(check)),
+    ).toMatchObject({ failure: "paused", retry: true });
+
+    const { client } = fakeCreate(new Anthropic.APIConnectionTimeoutError());
+    expect(await failure(provider(client).checklist(check))).toMatchObject({
+      failure: "timed_out",
+      retry: true,
+      usage: null,
+    });
+  });
+
+  it("passes a bad key on as it is, since retrying can't fix it", async () => {
+    const bad = Anthropic.APIError.generate(401, {}, "bad key", new Headers());
+    const { client } = fakeCreate(bad);
+    await expect(provider(client).checklist(check)).rejects.toBe(bad);
+  });
+});
+
+/** A client whose create call fails with the error given */
+function fakeCreate(error: Error) {
+  const client = {
+    messages: { create: () => Promise.reject(error) },
+  } as unknown as MessagesClient;
+  return { client };
+}

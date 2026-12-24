@@ -453,6 +453,10 @@ importers:
       '@anthropic-ai/sdk':
         specifier: 1.24.0
         version: 1.24.0
+    devDependencies:
+      '@meritory/security-testing':
+        specifier: workspace:*
+        version: link:../security-testing
 
   packages/content:
     dependencies:
@@ -514,6 +518,25 @@ importers:
       '@meritory/contracts':
         specifier: workspace:*
         version: link:../contracts
+
+  packages/scoring-test:
+    dependencies:
+      '@meritory/ai':
+        specifier: workspace:*
+        version: link:../ai
+      '@meritory/content':
+        specifier: workspace:*
+        version: link:../content
+      typebox:
+        specifier: ^1.4.7
+        version: 1.4.7
+    devDependencies:
+      '@meritory/security-testing':
+        specifier: workspace:*
+        version: link:../security-testing
+      yaml:
+        specifier: ^2.9.1
+        version: 2.9.1
 
   packages/security-testing: {}
 

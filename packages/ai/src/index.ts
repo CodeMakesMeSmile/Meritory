@@ -1,8 +1,10 @@
 export {
   createAnthropicClient,
   createAnthropicProvider,
+  MAX_REPLY_TOKENS,
   type MessagesClient,
 } from "./anthropic.ts";
+export { MAX_MARK_QUOTE, readMarks } from "./checklist.ts";
 export {
   type CitedText,
   factsFrom,
@@ -17,6 +19,7 @@ export {
   type AiConfig,
   createProvider,
   providerPrices,
+  providerReady,
   readAiConfig,
 } from "./config.ts";
 export {
@@ -30,11 +33,15 @@ export { type AiFailure, AiReplyError } from "./errors.ts";
 export { createMockProvider } from "./mock.ts";
 export type {
   AiProvider,
+  ChecklistRequest,
+  ChecklistResult,
   CompanyRequest,
   CompanyResult,
   FeedbackRequest,
   FeedbackResult,
   FoundFact,
+  PointMark,
+  PointToCheck,
   ReadRequirement,
   RequirementsRequest,
   RequirementsResult,
