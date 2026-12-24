@@ -23,7 +23,11 @@ import {
   practiceTime,
   transferChecks,
 } from "../db/schema.ts";
-import { awardFinished, awardRevision } from "../marks/mark-store.ts";
+import {
+  awardFinished,
+  awardRecordRevision,
+  awardRevision,
+} from "../marks/mark-store.ts";
 import {
   closeUncheckable,
   dueForCheck,
@@ -142,6 +146,8 @@ export interface FinishInput {
   firstPassSeconds?: number;
   /** The runs the scores were worked out from, so a run saved since is noticed */
   runs?: number;
+  /** Set for a decision record, where a higher score than before earns revision marks */
+  record?: boolean;
 }
 
 export type StartResult =
@@ -841,6 +847,7 @@ export function createPracticeStore(
         );
         await closeUncheckable(tx, userId, turn.uncheckable, now);
         await awardFinished(tx, row as SessionRow, turn.today, now);
+        if (input.record) await awardRecordRevision(tx, row as SessionRow, now);
         if (!checking && !inHand && next) {
           await tx
             .insert(transferChecks)

@@ -652,7 +652,7 @@ export const marks = pgTable(
     index("marks_mistake_idx").on(table.mistakeId),
     check(
       "marks_reason",
-      sql`${table.reason} in ('recall-review', 'mistake-corrected', 'debrief', 'coding-revision', 'story', 'mock-loop')`,
+      sql`${table.reason} in ('recall-review', 'mistake-corrected', 'debrief', 'coding-revision', 'record-revision', 'story', 'mock-loop')`,
     ),
     check("marks_points", sql`${table.points} > 0`),
     check(
@@ -669,7 +669,7 @@ export const marks = pgTable(
     ),
     check(
       "marks_session_evidence",
-      sql`(${table.reason} in ('mistake-corrected', 'debrief', 'story')) = (${table.sessionId} is not null)`,
+      sql`(${table.reason} in ('mistake-corrected', 'debrief', 'record-revision', 'story')) = (${table.sessionId} is not null)`,
     ),
   ],
 );
