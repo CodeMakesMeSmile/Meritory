@@ -1,9 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { eq, like, or } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
+import { createApprovalStore } from "../approvals/approval-store.ts";
 import { createDatabase } from "../db/client.ts";
 import {
   accounts,
+  aiCalls,
+  jobs,
   rateLimits,
   sessions,
   users,
@@ -180,6 +183,61 @@ describe.skipIf(!url)("deleting an account against Postgres", () => {
       expect(cookie).toMatch(/^[^=]+=; Path=\/; Max-Age=0; HttpOnly/);
     }
     expect(cookies.join("\n")).toContain("better-auth.session_token=;");
+  });
+
+  it("removes saved jobs, and keeps AI spend without its replies", async () => {
+    const rowan = await newAccount();
+    const jobId = randomUUID();
+    const requestId = randomUUID();
+    await db.insert(jobs).values({
+      id: jobId,
+      userId: rowan.id,
+      title: "Backend Developer",
+      company: "Larkspur Payments",
+      posting: "Design REST APIs",
+      status: "reading",
+      requestId,
+      readStartedAt: new Date(),
+    });
+    await db.insert(aiCalls).values({
+      jobId: requestId,
+      attempt: 1,
+      userId: rowan.id,
+      kind: "requirements",
+      outcome: "done",
+      model: "claude-haiku-5-5",
+      inputTokens: 100,
+      outputTokens: 20,
+      costMicroUsd: 20,
+      result: { requirements: [{ quote: "Design REST APIs" }] },
+      final: true,
+    });
+
+    await deletion.delete(rowan.id);
+
+    expect(await db.select().from(jobs).where(eq(jobs.id, jobId))).toEqual([]);
+    const [spend] = await db
+      .select()
+      .from(aiCalls)
+      .where(eq(aiCalls.jobId, requestId));
+    expect(spend).toMatchObject({
+      userId: null,
+      costMicroUsd: 20,
+      result: null,
+    });
+    await db.delete(aiCalls).where(eq(aiCalls.jobId, requestId));
+  });
+
+  it("takes the account's address off the approved list, and leaves the others", async () => {
+    const approvals = createApprovalStore(db);
+    const leaving = await newAccount();
+    const staying = `delete-${randomUUID()}@meritory.test`;
+    await approvals.add(leaving.email.toUpperCase());
+    const kept = await approvals.add(staying);
+    await deletion.delete(leaving.id);
+    expect(await approvals.has(leaving.email)).toBe(false);
+    expect(await approvals.has(staying)).toBe(true);
+    if (kept !== "full") await approvals.remove(kept.id);
   });
 
   it("emails a confirmation that names no way back in", async () => {

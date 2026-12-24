@@ -3,6 +3,9 @@ import {
   createAiLedger,
   createBoss,
   createDatabase,
+  createPracticeEmailStore,
+  createQueuedMailer,
+  createRecordStore,
   createSmtpMailer,
   loggedError,
   PURGE_INTERVAL_MS,
@@ -10,8 +13,10 @@ import {
   readAiSettings,
   readMailKey,
   readSmtpConfig,
+  readWebOrigin,
   startAiWorker,
   startMailWorker,
+  startPracticeEmails,
 } from "@meritory/server";
 import pino from "pino";
 
@@ -26,6 +31,7 @@ if (!databaseUrl) {
 }
 
 const key = readMailKey(process.env.MAIL_JOB_KEY);
+const webOrigin = readWebOrigin(process.env);
 // Only the worker is given the provider key
 const aiConfig = readAiConfig(process.env);
 const aiProvider = createProvider(aiConfig, process.env);
@@ -45,9 +51,12 @@ const purge = () =>
     .then((removed) => log.info(removed, "expired sign-in rows removed"))
     .catch((err: unknown) => log.error({ err }, "purge failed"));
 
+let stopPracticeEmails = async () => {};
+
 async function shutdown(signal: string) {
   log.info({ signal }, "shutting down");
   setTimeout(() => process.exit(1), 55_000).unref();
+  await stopPracticeEmails();
   // Longer than SEND_DEADLINE_MS, so a send in progress ends before the worker does
   await boss.stop({ graceful: true, timeout: 50_000 });
   await database.close();
@@ -73,6 +82,15 @@ await startAiWorker({
   settings: aiSettings,
   log,
   now: () => new Date(),
+});
+// Through the mail queue, like every other email
+stopPracticeEmails = startPracticeEmails({
+  store: createPracticeEmailStore(database.db),
+  record: createRecordStore(database.db),
+  mailer: createQueuedMailer(boss, key),
+  origin: webOrigin,
+  now: () => new Date(),
+  log,
 });
 void purge();
 setInterval(() => void purge(), PURGE_INTERVAL_MS).unref();

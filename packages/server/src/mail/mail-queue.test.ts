@@ -244,7 +244,7 @@ describe.skipIf(!url)("the mail queue against Postgres", () => {
     expect(JSON.parse(row?.output ?? "{}")).toMatchObject({ smtpCode });
     expectNothingReadable(row?.output ?? null, mail);
     const [details, message] = log.warn.mock.calls[0] ?? [];
-    expect(message).toBe("sign-in email will retry");
+    expect(message).toBe("email will retry");
     expect(details).toMatchObject({ ...tag, attempt: 1, smtpCode });
     expectNothingReadable(logged(log.warn.mock.calls), mail);
     expect(await rows(names.deadLetter)).toEqual([]);
@@ -264,7 +264,7 @@ describe.skipIf(!url)("the mail queue against Postgres", () => {
     expectNothingReadable(failed?.output ?? null, mail);
     const [dead] = await rows(names.deadLetter);
     expectNothingReadable(dead?.data ?? null, mail);
-    expect(log.error.mock.calls[0]?.[1]).toBe("sign-in email gave up");
+    expect(log.error.mock.calls[0]?.[1]).toBe("email gave up");
     expectNothingReadable(logged(log.error.mock.calls), mail);
     await boss.deleteAllJobs(names.queue);
     await boss.deleteAllJobs(names.deadLetter);

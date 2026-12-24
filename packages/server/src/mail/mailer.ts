@@ -22,7 +22,9 @@ export type MailKind =
   | "email-in-use"
   | "confirm-new-email"
   | "email-changed"
-  | "account-deleted";
+  | "account-deleted"
+  | "weekly-summary"
+  | "goal-reminder";
 
 /** What a log may say about a mail. Never the address or the text. */
 export interface MailTag {

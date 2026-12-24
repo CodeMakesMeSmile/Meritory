@@ -6,6 +6,7 @@ import { ContentResponse } from "@meritory/contracts";
 import type { FastifyInstance } from "fastify";
 import Type from "typebox";
 import Value from "typebox/value";
+import type { View } from "./view.ts";
 
 /** A coding exercise's signature and cases, which the code runner checks against */
 export interface ServedCoding {
@@ -35,6 +36,8 @@ export interface ServedExercise {
 /** A skill with the cards and exercises its level comes from */
 export interface ServedSkill {
   id: string;
+  /** Left out by tests that don't need it */
+  name?: string;
   cards: string[];
   exercises: string[];
 }
@@ -49,9 +52,13 @@ export interface ServedCard {
 /** A chapter's cards, which recall needs to start and check reviews */
 export interface ServedChapter {
   trackId: string;
+  /** Left out by tests that don't need it */
+  trackTitle?: string;
   chapterId: string;
   /** Chapters in the same track whose problems look alike */
   confusedWith?: string[];
+  /** Chapters in the same track to finish first */
+  prerequisites?: string[];
   cards: ServedCard[];
   coding?: ServedCoding[];
   exercises?: ServedExercise[];
@@ -109,8 +116,10 @@ export function indexContent(bundle: Pick<Bundle, "tracks">): ServedChapter[] {
   return bundle.tracks.flatMap((track) =>
     track.chapters.map((chapter) => ({
       trackId: track.id,
+      trackTitle: track.title,
       chapterId: chapter.id,
       confusedWith: chapter.confusedWith ?? [],
+      prerequisites: chapter.prerequisites ?? [],
       cards: chapter.cards.map((card) => ({
         id: card.id,
         version: card.version,
@@ -127,8 +136,9 @@ export function indexContent(bundle: Pick<Bundle, "tracks">): ServedChapter[] {
             ]
           : [],
       ),
-      skills: chapter.skills.map(({ id }) => ({
+      skills: chapter.skills.map(({ id, name }) => ({
         id,
+        name,
         cards: chapter.cards
           .filter((card) => card.skill === id)
           .map((card) => card.id),
@@ -233,13 +243,14 @@ export function ifNoneMatchHits(
 /** Only for the signed-in scope, since the curriculum isn't public */
 export function registerContentRoutes(
   scope: FastifyInstance,
-  content: ServedContent,
+  view: View<ServedContent>,
 ) {
   scope.get(
     "/content",
     {
       schema: {
-        summary: "Every track's chapters, cards, exercises, and rubrics",
+        summary:
+          "Every track's chapters, cards, exercises, and rubrics. Where lessons are for approved accounts, the others get the sample track.",
         tags: ["content"],
         response: {
           200: ContentResponse,
@@ -248,6 +259,7 @@ export function registerContentRoutes(
       },
     },
     async (request, reply) => {
+      const content = view(request);
       reply
         .header("etag", `"${content.hash}"`)
         .header("cache-control", "private, no-cache");

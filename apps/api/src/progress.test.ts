@@ -7,9 +7,11 @@ import {
 import {
   createDatabase,
   createPracticeStore,
+  createRankStore,
   createRecallStore,
   type FinishedPractice,
   type PracticeStore,
+  type RankStore,
   type RecallStore,
 } from "@meritory/server";
 import { testUsers } from "@meritory/server/testing";
@@ -99,9 +101,10 @@ const signedIn = (id: string): CurrentSession => ({
 
 async function start(
   sessions: Record<string, CurrentSession> = {},
-  stores: { practice: PracticeStore; recall: RecallStore } = {
+  stores: { practice: PracticeStore; recall: RecallStore; ranks: RankStore } = {
     practice: UNREACHABLE as PracticeStore,
     recall: UNREACHABLE as RecallStore,
+    ranks: UNREACHABLE as RankStore,
   },
 ) {
   app = await buildApp({
@@ -115,6 +118,8 @@ async function start(
     signInMethods: UNREACHABLE as never,
     mistakes: UNREACHABLE as never,
     marks: UNREACHABLE as never,
+    record: UNREACHABLE as never,
+    stamps: UNREACHABLE as never,
     accountDeletion: UNREACHABLE as never,
     dataExport: UNREACHABLE as never,
     content: { chapters: CHAPTERS } as ServedContent,
@@ -153,8 +158,16 @@ function memory(
 ) {
   const addedAt = at("2026-12-01T15:00:00Z");
   return {
-    practice: { finished: async () => sessions } as unknown as PracticeStore,
+    practice: {
+      finished: async () => sessions,
+      finishedStamp: async () => "",
+      finishedIn: async () => [],
+    } as unknown as PracticeStore,
+    // No track here has skills, so every rank stays at Draft
+    ranks: { highest: async () => new Map() } as unknown as RankStore,
     recall: {
+      answersStamp: async () => "",
+      answers: async () => [],
       settings: async () => ({
         learner: SUGGESTED_SETTINGS,
         timeZone: "America/Toronto",
@@ -200,6 +213,10 @@ describe("progress", () => {
         target: 90,
       },
       tracks: [],
+      ranks: [
+        { trackId: "dsa", rank: "draft", recheckDue: false },
+        { trackId: "system-design", rank: "draft", recheckDue: false },
+      ],
       gates: {
         firstTries: { passed: 0, goal: 8 },
         rehearsals: { passed: 0, goal: 3 },
@@ -368,7 +385,7 @@ describe.skipIf(!url)("progress against Postgres", () => {
 
     const api = await start(
       { "session=anna": signedIn(anna), "session=other": signedIn(other) },
-      { practice, recall },
+      { practice, recall, ranks: createRankStore(database.db) },
     );
     const due = (await get(api, "session=anna", "/v1/recall/due"))?.json();
     expect((await get(api))?.json()).toEqual({
@@ -386,6 +403,10 @@ describe.skipIf(!url)("progress against Postgres", () => {
           transferChecks: { finished: 0, passed: 0 },
           scoredBy: "tests",
         },
+      ],
+      ranks: [
+        { trackId: "dsa", rank: "draft", recheckDue: false },
+        { trackId: "system-design", rank: "draft", recheckDue: false },
       ],
       gates: {
         firstTries: { passed: 2, goal: 8 },

@@ -1,15 +1,25 @@
 import "server-only";
 import type {
+  ApprovalsResponse,
+  CompanyCardsResponse,
+  CompanyResponse,
   ContentResponse,
   InterviewDateResponse,
+  JobResponse,
+  JobsResponse,
+  MarksResponse,
   MeResponse,
   MistakesResponse,
   MixedPracticeResponse,
+  PlanResponse,
   ProgressResponse,
   RecallDueResponse,
   RecallSessionResponse,
+  RecordResponse,
   SettingsResponse,
+  SkillRequestsResponse,
   SkillsResponse,
+  StampsResponse,
   TodayResponse,
   TransferChecksResponse,
   WeekHoursResponse,
@@ -51,21 +61,36 @@ export function requireMe(path: string): Promise<MeResponse> {
   return serverGet<MeResponse>("/v1/me", path);
 }
 
-// The bundle is the same for every learner, so one copy serves until its ETag changes
-let bundle: { etag: string; content: ContentResponse } | null = null;
+// One copy of each bundle serves until its ETag changes. There are two where
+// lessons are for approved accounts: the lessons, and the sample track.
+const bundles = new Map<string, ContentResponse>();
+const KEPT_BUNDLES = 2;
 
-/** Every chapter and card, read once per page request and sent again only when changed */
+/** Every chapter and card this account gets, read once per page request and sent again only when changed */
 export const getContent = cache(async (path: string) => {
-  const kept = bundle;
   const res = await send(
     "/v1/content",
     path,
-    kept ? { "if-none-match": kept.etag } : {},
+    bundles.size > 0 ? { "if-none-match": [...bundles.keys()].join(", ") } : {},
   );
-  if (res.status === 304 && kept) return kept.content;
-  const content = (await res.json()) as ContentResponse;
   const etag = res.headers.get("etag");
-  bundle = etag ? { etag, content } : null;
+  // The API names which bundle is unchanged, so one account never gets another's
+  const only = bundles.size === 1 ? [...bundles.values()][0] : undefined;
+  const kept = etag ? bundles.get(etag) : only;
+  if (res.status === 304 && kept) return kept;
+  if (res.status === 304) {
+    bundles.clear();
+    return (await (await send("/v1/content", path)).json()) as ContentResponse;
+  }
+  const content = (await res.json()) as ContentResponse;
+  if (etag) {
+    bundles.set(etag, content);
+    // The oldest goes, and is fetched again if an account still gets it
+    for (const tag of bundles.keys()) {
+      if (bundles.size <= KEPT_BUNDLES) break;
+      bundles.delete(tag);
+    }
+  }
   return content;
 });
 
@@ -74,7 +99,11 @@ export function getDue(path: string): Promise<RecallDueResponse> {
 }
 
 export function getSession(path: string): Promise<RecallSessionResponse> {
-  return serverGet<RecallSessionResponse>("/v1/recall/session", path);
+  // Only the website can show company cards, so it alone asks for them
+  return serverGet<RecallSessionResponse>(
+    "/v1/recall/session?company=true",
+    path,
+  );
 }
 
 export function getInterviewDate(path: string): Promise<InterviewDateResponse> {
@@ -96,6 +125,109 @@ export function getToday(path: string): Promise<TodayResponse> {
 
 export function getMixedPractice(path: string): Promise<MixedPracticeResponse> {
   return serverGet<MixedPracticeResponse>("/v1/practice/mixed", path);
+}
+
+export function getJobs(path: string): Promise<JobsResponse> {
+  return serverGet<JobsResponse>("/v1/jobs", path);
+}
+
+/** One job, or null when it isn't this learner's */
+export async function getJobById(
+  id: string,
+  path: string,
+): Promise<JobResponse | null> {
+  const cookie = (await headers()).get("cookie") ?? "";
+  const res = await fetch(`${API_ORIGIN}/v1/jobs/${encodeURIComponent(id)}`, {
+    headers: { cookie },
+    cache: "no-store",
+  });
+  if (res.status === 401) redirect(`/sign-in?next=${encodeURIComponent(path)}`);
+  if (res.status === 404 || res.status === 400) return null;
+  if (!res.ok) throw new Error(`GET /v1/jobs/:id failed with ${res.status}`);
+  return (await res.json()) as JobResponse;
+}
+
+/** A job's plan, null when it isn't the learner's, or "unchecked" before its match is saved */
+export async function getJobPlan(
+  id: string,
+  path: string,
+): Promise<PlanResponse | null | "unchecked"> {
+  const cookie = (await headers()).get("cookie") ?? "";
+  const res = await fetch(
+    `${API_ORIGIN}/v1/jobs/${encodeURIComponent(id)}/plan`,
+    { headers: { cookie }, cache: "no-store" },
+  );
+  if (res.status === 401) redirect(`/sign-in?next=${encodeURIComponent(path)}`);
+  if (res.status === 404 || res.status === 400) return null;
+  if (res.status === 409) return "unchecked";
+  if (!res.ok)
+    throw new Error(`GET /v1/jobs/:id/plan failed with ${res.status}`);
+  return (await res.json()) as PlanResponse;
+}
+
+/** What was found about a job's company, or null for a job that isn't the learner's */
+export async function getCompany(
+  id: string,
+  path: string,
+): Promise<CompanyResponse | null> {
+  const cookie = (await headers()).get("cookie") ?? "";
+  const res = await fetch(
+    `${API_ORIGIN}/v1/jobs/${encodeURIComponent(id)}/company`,
+    { headers: { cookie }, cache: "no-store" },
+  );
+  if (res.status === 401) redirect(`/sign-in?next=${encodeURIComponent(path)}`);
+  if (res.status === 404 || res.status === 400) return null;
+  if (!res.ok)
+    throw new Error(`GET /v1/jobs/:id/company failed with ${res.status}`);
+  return (await res.json()) as CompanyResponse;
+}
+
+/** A job's kept facts as recall cards, or null for a job that isn't the learner's */
+export async function getCompanyCards(
+  id: string,
+  path: string,
+): Promise<CompanyCardsResponse | null> {
+  const cookie = (await headers()).get("cookie") ?? "";
+  const res = await fetch(
+    `${API_ORIGIN}/v1/jobs/${encodeURIComponent(id)}/company/cards`,
+    { headers: { cookie }, cache: "no-store" },
+  );
+  if (res.status === 401) redirect(`/sign-in?next=${encodeURIComponent(path)}`);
+  if (res.status === 404 || res.status === 400) return null;
+  if (!res.ok)
+    throw new Error(`GET /v1/jobs/:id/company/cards failed with ${res.status}`);
+  return (await res.json()) as CompanyCardsResponse;
+}
+
+/** The owner's requested skills, or null for anyone else */
+export async function getSkillRequests(
+  path: string,
+): Promise<SkillRequestsResponse | null> {
+  const cookie = (await headers()).get("cookie") ?? "";
+  const res = await fetch(`${API_ORIGIN}/v1/skill-requests`, {
+    headers: { cookie },
+    cache: "no-store",
+  });
+  if (res.status === 401) redirect(`/sign-in?next=${encodeURIComponent(path)}`);
+  if (res.status === 403) return null;
+  if (!res.ok)
+    throw new Error(`GET /v1/skill-requests failed with ${res.status}`);
+  return (await res.json()) as SkillRequestsResponse;
+}
+
+/** The approved addresses, or null for an account that isn't the owner's */
+export async function getApprovals(
+  path: string,
+): Promise<ApprovalsResponse | null> {
+  const cookie = (await headers()).get("cookie") ?? "";
+  const res = await fetch(`${API_ORIGIN}/v1/approvals`, {
+    headers: { cookie },
+    cache: "no-store",
+  });
+  if (res.status === 401) redirect(`/sign-in?next=${encodeURIComponent(path)}`);
+  if (res.status === 403) return null;
+  if (!res.ok) throw new Error(`GET /v1/approvals failed with ${res.status}`);
+  return (await res.json()) as ApprovalsResponse;
 }
 
 export function getMistakes(path: string): Promise<MistakesResponse> {
@@ -122,4 +254,16 @@ export function getSkills(
     `/v1/tracks/${encodeURIComponent(trackId)}/skills`,
     path,
   );
+}
+
+export function getRecord(path: string): Promise<RecordResponse> {
+  return serverGet<RecordResponse>("/v1/me/record", path);
+}
+
+export function getMarks(path: string): Promise<MarksResponse> {
+  return serverGet<MarksResponse>("/v1/me/marks", path);
+}
+
+export function getStamps(path: string): Promise<StampsResponse> {
+  return serverGet<StampsResponse>("/v1/me/stamps", path);
 }

@@ -9,7 +9,10 @@ import {
   createDatabase,
   createMistakeStore,
   createPracticeStore,
+  createRankStore,
   createRecallStore,
+  createRecordStore,
+  createStampStore,
 } from "@meritory/server";
 import { testUsers } from "@meritory/server/testing";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -248,6 +251,9 @@ describe.skipIf(!url)("mixed practice routes against Postgres", () => {
       practice,
       mistakes,
       marks: {} as never,
+      record: createRecordStore(database.db),
+      ranks: createRankStore(database.db),
+      stamps: createStampStore(database.db),
       now: () => new Date("2026-12-02T20:00:00Z"),
     });
     const api = app;

@@ -597,9 +597,13 @@ export const aiCalls = pgTable(
     model: text("model").notNull(),
     inputTokens: integer("input_tokens").notNull(),
     outputTokens: integer("output_tokens").notNull(),
+    // Billed on top of tokens, and already in the cost
+    webSearches: integer("web_searches").notNull().default(0),
     // Millionths of a dollar
     costMicroUsd: bigint("cost_micro_usd", { mode: "number" }).notNull(),
     result: jsonb("result"),
+    // The job won't be tried again, so its outcome is the answer
+    final: boolean("final").notNull().default(false),
     createdAt: createdAt(),
   },
   (table) => [
@@ -666,6 +670,366 @@ export const marks = pgTable(
     check(
       "marks_session_evidence",
       sql`(${table.reason} in ('mistake-corrected', 'debrief', 'story')) = (${table.sessionId} is not null)`,
+    ),
+  ],
+);
+
+// Practice days a week the learner aims for, missing until they pick one
+export const practiceGoals = pgTable(
+  "practice_goals",
+  {
+    userId: uuid("user_id")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    goal: smallint("goal").notNull(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [check("practice_goals_goal", sql`${table.goal} between 1 and 7`)],
+);
+
+// What days on record were judged by before each change, so a week keeps the settings it began with
+export const recordSettingsHistory = pgTable(
+  "record_settings_history",
+  {
+    id: bigint("id", { mode: "number" })
+      .primaryKey()
+      .generatedAlwaysAsIdentity(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    // These settings were in effect until this moment
+    until: timestamp("until", { withTimezone: true }).notNull(),
+    timeZone: text("time_zone").notNull(),
+    dayStartsAt: smallint("day_starts_at").notNull(),
+    goal: smallint("goal").notNull(),
+  },
+  (table) => [
+    index("record_settings_history_user_idx").on(table.userId, table.until),
+    check(
+      "record_settings_history_day_start",
+      sql`${table.dayStartsAt} between 0 and 23`,
+    ),
+    check("record_settings_history_goal", sql`${table.goal} between 1 and 7`),
+  ],
+);
+
+// Weeks the learner is away, which count neither for nor against days on record
+export const awayWeeks = pgTable(
+  "away_weeks",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    // The Monday the week is named for, on the learner's calendar
+    week: date("week", { mode: "string" }).notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.week] }),
+    check("away_weeks_monday", sql`extract(isodow from ${table.week}) = 1`),
+  ],
+);
+
+// The highest rank each learner has reached in a track, which never drops
+export const trackRanks = pgTable(
+  "track_ranks",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    trackId: text("track_id").notNull(),
+    // Draft is where every track starts, so it's never stored
+    rank: text("rank").notNull(),
+    reachedAt: timestamp("reached_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.trackId] }),
+    check(
+      "track_ranks_rank",
+      sql`${table.rank} in ('checked', 'approved', 'signed-off')`,
+    ),
+  ],
+);
+
+// Milestones a learner reached, which stay when the evidence behind them goes
+export const stamps = pgTable(
+  "stamps",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    // Tells one event of the kind from another, so a retried award adds nothing
+    key: text("key").notNull(),
+    trackId: text("track_id"),
+    skillId: text("skill_id"),
+    rank: text("rank"),
+    weeks: smallint("weeks"),
+    earnedAt: timestamp("earned_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("stamps_key_idx").on(table.userId, table.kind, table.key),
+    check(
+      "stamps_kind",
+      sql`${table.kind} in ('first-entry', 'first-mock-loop', 'retained', 'rank', 'on-record', 'back-on-record')`,
+    ),
+    check(
+      "stamps_rank",
+      sql`${table.rank} in ('checked', 'approved', 'signed-off')`,
+    ),
+    check("stamps_weeks", sql`${table.weeks} > 0`),
+    check(
+      "stamps_track_details",
+      sql`(${table.kind} in ('retained', 'rank')) = (${table.trackId} is not null)`,
+    ),
+    check(
+      "stamps_skill_details",
+      sql`(${table.kind} = 'retained') = (${table.skillId} is not null)`,
+    ),
+    check(
+      "stamps_rank_details",
+      sql`(${table.kind} = 'rank') = (${table.rank} is not null)`,
+    ),
+    check(
+      "stamps_weeks_details",
+      sql`(${table.kind} = 'on-record') = (${table.weeks} is not null)`,
+    ),
+  ],
+);
+
+// The Monday summary and goal reminder emails, which are off until the learner turns them on
+export const practiceEmails = pgTable(
+  "practice_emails",
+  {
+    userId: uuid("user_id")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    weeklySummary: boolean("weekly_summary").notNull().default(false),
+    // Empty means no reminder
+    reminderDay: text("reminder_day"),
+    // The Monday of the week each email last went for, so a week never gets two
+    summarySentFor: date("summary_sent_for", { mode: "string" }),
+    reminderSentFor: date("reminder_sent_for", { mode: "string" }),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    index("practice_emails_on_idx")
+      .on(table.userId)
+      .where(sql`${table.weeklySummary} or ${table.reminderDay} is not null`),
+    check(
+      "practice_emails_reminder_day",
+      sql`${table.reminderDay} in ('monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday')`,
+    ),
+    check(
+      "practice_emails_summary_monday",
+      sql`extract(isodow from ${table.summarySentFor}) = 1`,
+    ),
+    check(
+      "practice_emails_reminder_monday",
+      sql`extract(isodow from ${table.reminderSentFor}) = 1`,
+    ),
+  ],
+);
+
+// A job the learner is preparing for, with its pasted posting
+export const jobs = pgTable(
+  "jobs",
+  {
+    // Made by the app, so a retried save is stored once
+    id: uuid("id").primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    company: text("company").notNull(),
+    interviewOn: date("interview_on", { mode: "string" }),
+    // Untrusted text, shown only as text
+    posting: text("posting").notNull(),
+    // reading, read_failed, checking, or confirmed
+    status: text("status").notNull(),
+    // The AI job reading the posting now
+    requestId: uuid("request_id").notNull(),
+    readStartedAt: timestamp("read_started_at", {
+      withTimezone: true,
+    }).notNull(),
+    active: boolean("active").notNull().default(false),
+    confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    index("jobs_user_idx").on(table.userId),
+    // One active job for each learner
+    uniqueIndex("jobs_active_idx").on(table.userId).where(sql`${table.active}`),
+    check(
+      "jobs_status",
+      sql`${table.status} in ('reading', 'read_failed', 'checking', 'confirmed')`,
+    ),
+  ],
+);
+
+// The latest look-up of a job's company, from the website the learner gave
+export const companyLookups = pgTable(
+  "company_lookups",
+  {
+    jobId: uuid("job_id")
+      .primaryKey()
+      .references(() => jobs.id, { onDelete: "cascade" }),
+    // https only, so a common name finds the right company
+    website: text("website").notNull(),
+    // looking, failed, or found
+    status: text("status").notNull(),
+    // The AI job looking now
+    requestId: uuid("request_id").notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    check(
+      "company_lookups_status",
+      sql`${table.status} in ('looking', 'failed', 'found')`,
+    ),
+  ],
+);
+
+// A fact about a job's company, found with its source or written by the learner
+export const companyFacts = pgTable(
+  "company_facts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    jobId: uuid("job_id")
+      .notNull()
+      .references(() => jobs.id, { onDelete: "cascade" }),
+    position: integer("position").notNull(),
+    // Untrusted page text, shown only as text
+    fact: text("fact").notNull(),
+    quote: text("quote"),
+    url: text("url"),
+    fromCompany: boolean("from_company").notNull().default(false),
+    foundOn: date("found_on", { mode: "string" }),
+    // Ticked by the learner, so nothing found is used until then
+    kept: boolean("kept").notNull().default(false),
+    edited: boolean("edited").notNull().default(false),
+    // Written by the learner rather than found
+    mine: boolean("mine").notNull().default(false),
+    // The question its recall card asks, from the lookup or the learner
+    question: text("question"),
+    // Set once it's a recall card, and raised when the card's words change
+    cardVersion: integer("card_version"),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    index("company_facts_job_idx").on(table.jobId, table.position),
+    // A found fact always has its source
+    // Only a kept fact with a question is a card
+    check(
+      "company_facts_card",
+      sql`${table.cardVersion} is null or (${table.kept} and ${table.question} is not null)`,
+    ),
+    check(
+      "company_facts_sourced",
+      sql`${table.mine} or (${table.quote} is not null and ${table.url} is not null and ${table.foundOn} is not null)`,
+    ),
+  ],
+);
+
+// A skill learners asked for that no lesson covers, private to the owner
+export const skillRequests = pgTable(
+  "skill_requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    // The name folded for matching, so the same skill is asked for once
+    key: text("key").notNull(),
+    // requested, planned, added, or not_planned
+    status: text("status").notNull().default("requested"),
+    // The lesson skill it became, all three set once it's added
+    trackId: text("track_id"),
+    chapterId: text("chapter_id"),
+    skillId: text("skill_id"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    uniqueIndex("skill_requests_key_idx").on(table.key),
+    check(
+      "skill_requests_status",
+      sql`${table.status} in ('requested', 'planned', 'added', 'not_planned')`,
+    ),
+    check(
+      "skill_requests_skill_whole",
+      sql`(${table.trackId} is null) = (${table.skillId} is null) and (${table.chapterId} is null) = (${table.skillId} is null)`,
+    ),
+  ],
+);
+
+// One requirement line a learner asked for, so deleting the job or account removes it from the counts
+export const skillRequestLinks = pgTable(
+  "skill_request_links",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    requestId: uuid("request_id")
+      .notNull()
+      .references(() => skillRequests.id, { onDelete: "cascade" }),
+    jobId: uuid("job_id")
+      .notNull()
+      .references(() => jobs.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    quote: text("quote").notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    uniqueIndex("skill_request_links_line_idx").on(table.jobId, table.quote),
+    index("skill_request_links_request_idx").on(table.requestId),
+  ],
+);
+
+// What a job's posting asks for, matched to a skill or to none
+export const jobRequirements = pgTable(
+  "job_requirements",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    jobId: uuid("job_id")
+      .notNull()
+      .references(() => jobs.id, { onDelete: "cascade" }),
+    position: integer("position").notNull(),
+    quote: text("quote").notNull(),
+    required: boolean("required").notNull(),
+    // All three set, or none for a skill Meritory doesn't teach
+    trackId: text("track_id"),
+    chapterId: text("chapter_id"),
+    skillId: text("skill_id"),
+    // Written by the learner rather than found in the posting
+    added: boolean("added").notNull().default(false),
+  },
+  (table) => [
+    uniqueIndex("job_requirements_position_idx").on(
+      table.jobId,
+      table.position,
+    ),
+    check(
+      "job_requirements_skill_whole",
+      sql`(${table.trackId} is null) = (${table.skillId} is null) and (${table.chapterId} is null) = (${table.skillId} is null)`,
+    ),
+  ],
+);
+
+// An email address the owner lets have the lessons, kept apart from accounts so it can be approved before it signs up
+export const approvedEmails = pgTable(
+  "approved_emails",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    // Trimmed and lowercased, so one address is approved once
+    email: text("email").notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    uniqueIndex("approved_emails_email_idx").on(table.email),
+    check(
+      "approved_emails_normal",
+      sql`${table.email} = lower(btrim(${table.email})) and ${table.email} <> ''`,
     ),
   ],
 );

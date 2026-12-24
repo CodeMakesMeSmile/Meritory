@@ -12,8 +12,17 @@ export interface AiCallRow {
   model: string;
   inputTokens: number;
   outputTokens: number;
+  webSearches?: number;
   costMicroUsd: number;
   result?: unknown;
+  /** No more tries will follow */
+  final?: boolean;
+}
+
+export interface AiOutcome {
+  outcome: string;
+  result: unknown;
+  final: boolean;
 }
 
 export interface AiLedger {
@@ -23,10 +32,9 @@ export interface AiLedger {
   finished(jobId: string): Promise<boolean>;
   record(row: AiCallRow): Promise<void>;
   /** The latest try of one account's job, or null while it waits */
-  latest(
-    jobId: string,
-    userId: string,
-  ): Promise<{ outcome: string; result: unknown } | null>;
+  latest(jobId: string, userId: string): Promise<AiOutcome | null>;
+  /** Drops a job's reply once it's copied or no longer wanted, keeping its cost */
+  forget(jobId: string): Promise<void>;
 }
 
 export function createAiLedger(db: Database["db"]): AiLedger {
@@ -52,17 +60,32 @@ export function createAiLedger(db: Database["db"]): AiLedger {
       // A try the worker records twice, after a crash between the call and the job's end, counts once
       await db
         .insert(aiCalls)
-        .values({ ...row, result: row.result ?? null })
+        .values({
+          ...row,
+          webSearches: row.webSearches ?? 0,
+          result: row.result ?? null,
+          final: row.final ?? false,
+        })
         .onConflictDoNothing();
     },
     async latest(jobId, userId) {
       const [row] = await db
-        .select({ outcome: aiCalls.outcome, result: aiCalls.result })
+        .select({
+          outcome: aiCalls.outcome,
+          result: aiCalls.result,
+          final: aiCalls.final,
+        })
         .from(aiCalls)
         .where(and(eq(aiCalls.jobId, jobId), eq(aiCalls.userId, userId)))
         .orderBy(desc(aiCalls.attempt))
         .limit(1);
       return row ?? null;
+    },
+    async forget(jobId) {
+      await db
+        .update(aiCalls)
+        .set({ result: null })
+        .where(eq(aiCalls.jobId, jobId));
     },
   };
 }

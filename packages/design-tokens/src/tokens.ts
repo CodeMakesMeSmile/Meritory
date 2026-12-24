@@ -24,6 +24,10 @@ export const colors = {
     statusWarning: "#8a5a00",
     statusDanger: "#d0362a",
     statusSuccess: "#2f6b45",
+    stampPractice: "#8a2a6b",
+    stampRecall: "#2346c8",
+    stampRank: "#f5c518",
+    stampRankInk: "#191a19",
   },
   dark: {
     bgDesk: "#121416",
@@ -46,6 +50,10 @@ export const colors = {
     statusWarning: "#f0b44c",
     statusDanger: "#ff6b5e",
     statusSuccess: "#7fd19b",
+    stampPractice: "#e58ac6",
+    stampRecall: "#93abff",
+    stampRank: "#f5c518",
+    stampRankInk: "#191a19",
   },
 } as const satisfies Record<ColorMode, Record<string, string>>;
 

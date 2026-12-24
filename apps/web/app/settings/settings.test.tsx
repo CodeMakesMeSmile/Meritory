@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
+  owner: false,
   settings: null as unknown,
   theme: undefined as string | undefined,
 }));
@@ -23,6 +24,7 @@ vi.mock("@/lib/server-api", () => ({
     name: "Rowan",
     email: "a@b.test",
     timeZone: "America/Toronto",
+    owner: api.owner,
   }),
   getContent: async () => ({
     hash: "h",
@@ -68,6 +70,7 @@ const page = async () =>
 beforeEach(() => {
   api.settings = response();
   api.theme = undefined;
+  api.owner = false;
 });
 
 describe("Settings", () => {
@@ -151,6 +154,29 @@ describe("Settings", () => {
     expect(html).toContain("Remove date");
   });
 
+  it("shows the active job's date, changed on its plan, with no date field", async () => {
+    api.settings = response({
+      interview: {
+        date: "2027-01-12",
+        startsOn: "2026-12-15",
+        status: "on",
+        target: 0.95,
+        job: {
+          id: "j1",
+          title: "Backend Developer",
+          company: "Larkspur Payments",
+        },
+      },
+    });
+    const html = await page();
+    expect(html).toContain(
+      "January 12, 2027, from your active job, Backend Developer at Larkspur Payments.",
+    );
+    expect(html).toContain('href="/jobs/j1/plan"');
+    expect(html).not.toContain('id="interview-date"');
+    expect(html).not.toContain("Remove date");
+  });
+
   it("offers the learner's data as a file, just before Reset all", async () => {
     const html = await page();
     const card = html.indexOf(">Your data</h2>");
@@ -168,6 +194,14 @@ describe("Settings", () => {
     api.theme = "dark";
     const html = await page();
     expect(html).toMatch(/<input[^>]*checked=""[^>]*value="dark"/);
+  });
+
+  it("links the owner, and only the owner, to Approved accounts", async () => {
+    expect(await page()).not.toContain("/settings/approved");
+    api.owner = true;
+    const html = await page();
+    expect(html).toContain('href="/settings/approved"');
+    expect(html).toContain("Approved accounts");
   });
 
   it("escapes a stored time zone as text", async () => {

@@ -37,6 +37,10 @@ export const MeResponse = Type.Object(
     signInMethods: SignInMethods,
     /** The zone each recall day starts in, UTC until a browser sends one */
     timeZone: Type.String(),
+    /** Runs Meritory's AI, which opens owner-only pages like Jobs */
+    owner: Type.Optional(Type.Boolean()),
+    /** False when lessons are for approved accounts and this one has only the sample */
+    lessons: Type.Optional(Type.Boolean()),
   },
   { $id: "MeResponse" },
 );

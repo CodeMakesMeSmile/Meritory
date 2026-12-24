@@ -12,6 +12,7 @@ import {
   nothingLeftLine,
   plural,
   queueNote,
+  SAMPLE_NOTE,
   todayMeta,
   todayReason,
   todayTitle,
@@ -184,15 +185,24 @@ export default function Home() {
   const { signOut } = useSession();
   const { linked, clear } = useProviderSignIn();
   const [load, setLoad] = useState<Load>({ state: "loading" });
+  // Only the owner can save jobs, so most people never see the link
+  const [hasPlan, setHasPlan] = useState(false);
+  const [sampleOnly, setSampleOnly] = useState(false);
 
   useEffect(() => clear, [clear]);
 
   const refresh = useCallback(async () => {
-    const [content, due, today] = await Promise.all([
+    const [content, due, today, jobs, me] = await Promise.all([
       fetchContent(),
       recallApi.loadDue(),
       recallApi.loadToday(),
+      recallApi.loadJobs(),
+      recallApi.loadMe(),
     ]);
+    // Extra, so Home still works when it doesn't load
+    setSampleOnly(me.ok && me.data.lessons === false);
+    // Home still works when the jobs list doesn't load
+    setHasPlan(jobs.ok && jobs.data.jobs.some((job) => job.active));
     if (!content.ok || !due.ok || !today.ok) {
       const signedOut =
         (!content.ok && content.reason === "signed_out") ||
@@ -219,7 +229,8 @@ export default function Home() {
 
   const ready = load.state === "ready" ? load : null;
   const items = ready ? [...ready.today.top, ...ready.today.more] : [];
-  const recall = items.some((item) => item.kind === "recall");
+  const company = items.some((item) => item.kind === "company");
+  const recall = company || items.some((item) => item.kind === "recall");
   const mistakes = items.some((item) => item.kind === "mistakes");
   const started = (ready?.due.chapters.length ?? 0) > 0;
   const capped = ready ? cappedLine(ready.due) : null;
@@ -230,6 +241,11 @@ export default function Home() {
         <AppText variant="small" color="textSecondary">
           {today()}
         </AppText>
+        {sampleOnly && (
+          <AppText variant="small" color="textSecondary">
+            {SAMPLE_NOTE}
+          </AppText>
+        )}
       </Heading>
       {linked && <Alert tone="success" text={linked} />}
 
@@ -292,7 +308,9 @@ export default function Home() {
 
       {ready && !started && (
         <View style={styles.tight}>
-          <AppText variant="bodyStrong">Nothing to recall yet</AppText>
+          <AppText variant="bodyStrong">
+            {company ? "No lesson cards yet" : "Nothing to recall yet"}
+          </AppText>
           <AppText variant="small" color="textSecondary">
             {ready.due.newCardsPerDay > 0
               ? `Start a chapter on the website and its cards join recall, up to ${ready.due.newCardsPerDay} new a day.`
@@ -320,6 +338,9 @@ export default function Home() {
 
       {ready && (
         <View style={styles.links}>
+          {hasPlan && (
+            <TextLink label="Your plan" onPress={() => router.push("/plan")} />
+          )}
           <TextLink label="Progress" onPress={() => router.push("/progress")} />
           <TextLink label="Mistakes" onPress={() => router.push("/mistakes")} />
           <TextLink label="Settings" onPress={() => router.push("/settings")} />

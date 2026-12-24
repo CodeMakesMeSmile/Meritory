@@ -3,13 +3,15 @@
 import {
   ENTER_A_NUMBER,
   INTERVIEW_DESCRIPTION,
+  interviewJobLine,
   interviewStatusLine,
   interviewTargetHelp,
   interviewWeeksHelp,
   wholeNumber,
 } from "@meritory/recall-client";
+import Link from "next/link";
 import { type FormEvent, useState } from "react";
-import { Button } from "@/components/button";
+import { Button, linkClass } from "@/components/button";
 import { TextField } from "@/components/text-field";
 import type { SettingsResponse } from "@/lib/recall-api";
 import { Card } from "../account/card";
@@ -41,6 +43,8 @@ export function InterviewCard({
   const [weeks, setWeeks] = useState(String(settings.interviewWeeks));
   const [removing, setRemoving] = useState(false);
 
+  // The active job's date wins, and is changed on its plan
+  const fromJob = interviewJobLine(interview);
   const line = interviewStatusLine(interview, settings);
   const savedLine = (next: SettingsResponse) =>
     interviewStatusLine(next.interview, next.settings) ?? "Saved.";
@@ -59,7 +63,7 @@ export function InterviewCard({
     }
     await save(
       {
-        interviewDate: date || null,
+        ...(fromJob ? {} : { interviewDate: date || null }),
         interviewTarget: interviewTarget ?? undefined,
         interviewWeeks: interviewWeeks ?? undefined,
       },
@@ -78,22 +82,35 @@ export function InterviewCard({
     if (removed) setDate("");
   }
 
-  const removable = interview.date !== null && interview.status !== "passed";
+  const removable =
+    !fromJob && interview.date !== null && interview.status !== "passed";
 
   return (
     <Card title="Interview date" description={INTERVIEW_DESCRIPTION}>
       <OfflineAlert online={online} />
       <form noValidate onSubmit={onSubmit} className="flex flex-col gap-4">
-        <div className="sm:max-w-80">
-          <TextField
-            id="interview-date"
-            type="date"
-            label="Date of your interview"
-            value={date}
-            onChange={(event) => setDate(event.target.value)}
-            error={errors.interviewDate}
-          />
-        </div>
+        {fromJob && interview.job ? (
+          <div className="flex flex-col gap-1">
+            <p className="text-body">{fromJob}</p>
+            <Link
+              href={`/jobs/${encodeURIComponent(interview.job.id)}/plan`}
+              className={`${linkClass} flex min-h-control items-center self-start`}
+            >
+              Change the date on the plan
+            </Link>
+          </div>
+        ) : (
+          <div className="sm:max-w-80">
+            <TextField
+              id="interview-date"
+              type="date"
+              label="Date of your interview"
+              value={date}
+              onChange={(event) => setDate(event.target.value)}
+              error={errors.interviewDate}
+            />
+          </div>
+        )}
         <div className="grid gap-4 sm:grid-cols-2">
           <NumberField
             id="interview-target"

@@ -9,11 +9,15 @@ import {
   emailInUse,
   existingAccount,
   finishSignUp,
+  goalReminder,
   passwordChanged,
   providerLinked,
   providerUnlinked,
+  reminderLine,
   resetPassword,
+  summaryLine,
   verifyEmail,
+  weeklySummary,
 } from "./emails.ts";
 
 const TO = "rowan@meritory.test";
@@ -29,6 +33,8 @@ const notices = () => [
   emailInUse(TO, ORIGIN),
   emailChanged(TO, NEXT),
   accountDeleted(TO, ORIGIN),
+  weeklySummary(TO, { practiceDays: 4, goal: 3, marks: 38 }, ORIGIN),
+  goalReminder(TO, { goal: 3, left: 2 }, ORIGIN),
 ];
 
 describe("emails", () => {
@@ -88,5 +94,79 @@ describe("emails", () => {
       expect(mail.to).toBe(TO);
       expect(mail.text.endsWith(`Sent to ${TO} by Meritory.`)).toBe(true);
     }
+  });
+});
+
+// Words that would make a missed goal sound like a loss
+const LOSS_WORDS =
+  /lose|losing|lost|loss|streak|break|broke|miss|fail|behind|reset|only \d|hurry|don't|!/i;
+
+describe("practice emails", () => {
+  it("sum up last week in numbers", () => {
+    expect(summaryLine({ practiceDays: 4, goal: 3, marks: 38 })).toBe(
+      "Last week: 4 of 3 days, 38 marks.",
+    );
+    expect(summaryLine({ practiceDays: 1, goal: 1, marks: 1 })).toBe(
+      "Last week: 1 of 1 day, 1 mark.",
+    );
+    expect(summaryLine({ practiceDays: 2, goal: 5, marks: 9 })).toBe(
+      "Last week: 2 of 5 days, 9 marks.",
+    );
+    expect(summaryLine({ practiceDays: 0, goal: 3, marks: 0 })).toBe(
+      "No practice days last week.",
+    );
+  });
+
+  it("remind with what's left of the goal", () => {
+    expect(reminderLine({ goal: 3, left: 2 })).toBe(
+      "2 more days this week to reach your goal of 3.",
+    );
+    expect(reminderLine({ goal: 1, left: 1 })).toBe(
+      "1 more day this week to reach your goal of 1.",
+    );
+  });
+
+  it("never talk about losing anything", () => {
+    const mails = [];
+    for (let goal = 1; goal <= 7; goal++) {
+      for (let days = 0; days <= 7; days++) {
+        mails.push(
+          weeklySummary(
+            TO,
+            { practiceDays: days, goal, marks: days * 7 },
+            ORIGIN,
+          ),
+        );
+      }
+      for (let left = 1; left <= goal; left++) {
+        mails.push(goalReminder(TO, { goal, left }, ORIGIN));
+      }
+    }
+    for (const mail of mails) {
+      const body = mail.text.replace(`Sent to ${TO} by Meritory.`, "");
+      expect(`${mail.subject} ${body}`).not.toMatch(LOSS_WORDS);
+    }
+  });
+
+  it("say how to turn each one off in Account, as plain text and HTML", () => {
+    const summary = weeklySummary(
+      TO,
+      { practiceDays: 4, goal: 3, marks: 38 },
+      ORIGIN,
+    );
+    const reminder = goalReminder(TO, { goal: 3, left: 2 }, ORIGIN);
+    for (const [mail, name] of [
+      [summary, "Monday summary"],
+      [reminder, "Goal reminder"],
+    ] as const) {
+      expect(mail.text).toContain(
+        `because ${name} is on. You can turn it off in Account.`,
+      );
+      expect(mail.text).toContain(`Open Account: ${ORIGIN}/account`);
+      expect(mail.html).toContain(`href="${ORIGIN}/account"`);
+      expect(mail.html).toContain(`${name} is on.`);
+    }
+    expect(summary.subject).toBe("Last week in Meritory");
+    expect(reminder.subject).toBe("Your practice goal this week");
   });
 });

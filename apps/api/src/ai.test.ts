@@ -37,12 +37,20 @@ const SESSIONS: Record<string, CurrentSession> = {
 
 // Answers like the real service, from the owner setting alone
 const settings = readAiSettings({ OWNER_EMAIL: "rowan@meritory.test" });
-const fakeAi: Pick<AiService, "status"> = {
+type Ai = Pick<
+  AiService,
+  "status" | "requestRequirements" | "requestCompany" | "result" | "forget"
+>;
+const fakeAi: Ai = {
   status: async (user) =>
     user.email === settings.ownerEmail ? "ready" : "not_allowed",
+  requestRequirements: UNREACHABLE as never,
+  requestCompany: UNREACHABLE as never,
+  result: UNREACHABLE as never,
+  forget: UNREACHABLE as never,
 };
 
-async function start(ai?: Pick<AiService, "status">) {
+async function start(ai?: Ai) {
   app = await buildApp({
     pingDatabase: async () => true,
     handleAuth: async () => new Response(null),
@@ -56,6 +64,9 @@ async function start(ai?: Pick<AiService, "status">) {
     dataExport: UNREACHABLE as never,
     mistakes: UNREACHABLE as never,
     marks: UNREACHABLE as never,
+    record: UNREACHABLE as never,
+    ranks: UNREACHABLE as never,
+    stamps: UNREACHABLE as never,
     recall: UNREACHABLE as never,
     practice: UNREACHABLE as never,
     content: { chapters: [] } as unknown as ServedContent,

@@ -153,6 +153,9 @@ async function start(
     practice: NO_RECALL as never,
     mistakes: NO_RECALL as never,
     marks: NO_RECALL as never,
+    record: NO_RECALL as never,
+    ranks: NO_RECALL as never,
+    stamps: NO_RECALL as never,
   });
   return app;
 }
@@ -315,7 +318,27 @@ describe("signed-in routes", () => {
       ...ANNA,
       signInMethods: SIGN_IN_METHODS,
       timeZone: TIME_ZONE,
+      owner: false,
+      lessons: true,
     });
+  });
+
+  it("says when the user is the owner", async () => {
+    const app = await start(
+      true,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      (email) => email === ANNA.email,
+    );
+    const res = await app.inject({
+      url: "/v1/me",
+      headers: { cookie: "session=good" },
+    });
+    expect(res.json().owner).toBe(true);
   });
 
   it("returns 401 without a session", async () => {
@@ -345,6 +368,8 @@ describe("signed-in routes", () => {
       "email",
       "signInMethods",
       "timeZone",
+      "owner",
+      "lessons",
     ]);
   });
 

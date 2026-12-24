@@ -35,6 +35,7 @@ function Routes() {
         <Stack.Screen name="progress" />
         <Stack.Screen name="skill-map" />
         <Stack.Screen name="settings" />
+        <Stack.Screen name="plan" />
       </Stack.Protected>
       <Stack.Protected guard={user === null}>
         <Stack.Screen name="sign-in" />

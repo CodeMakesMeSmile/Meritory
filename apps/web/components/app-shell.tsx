@@ -1,5 +1,13 @@
+import {
+  daysOnRecordText,
+  thisWeekText,
+  weekSquares,
+} from "@meritory/recall-client";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { unstable_rethrow } from "next/navigation";
+import { type ReactNode, Suspense } from "react";
+import { getRecord } from "@/lib/server-api";
+import { CountSquares } from "./count-squares";
 import { DraftOwner } from "./draft-owner";
 import { KeepSession } from "./keep-session";
 import { LogoLockup } from "./logo";
@@ -11,6 +19,7 @@ type Page =
   | "mistakes"
   | "skill-map"
   | "progress"
+  | "jobs"
   | "settings";
 
 function NavItem({
@@ -37,6 +46,35 @@ function NavItem({
   );
 }
 
+/** Days on record and this week's squares, at the foot of the rail */
+async function RailRecord() {
+  let record: Awaited<ReturnType<typeof getRecord>>;
+  try {
+    record = await getRecord("/");
+  } catch (error) {
+    // The rest of the page still works without it
+    unstable_rethrow(error);
+    return null;
+  }
+  const squares = weekSquares(record.thisWeek);
+  return (
+    <div className="hidden flex-col gap-2 px-3 pt-5 text-small text-secondary md:flex">
+      <p>{daysOnRecordText(record.daysOnRecord)}</p>
+      <p className="flex items-center gap-2">
+        This week
+        {squares ? (
+          <>
+            <CountSquares filled={squares.filled} total={squares.total} />
+            <span className="sr-only">{thisWeekText(record.thisWeek)}</span>
+          </>
+        ) : (
+          <span>{thisWeekText(record.thisWeek)}</span>
+        )}
+      </p>
+    </div>
+  );
+}
+
 /** The rail beside every signed-in page that isn't a recall sitting */
 export function AppShell({
   page,
@@ -44,7 +82,8 @@ export function AppShell({
   children,
 }: {
   page: Page;
-  user: { id: string; name: string; timeZone: string };
+  /** Owner marks the account that runs the AI, the only one with Jobs for now */
+  user: { id: string; name: string; timeZone: string; owner?: boolean };
   children: ReactNode;
 }) {
   return (
@@ -73,6 +112,11 @@ export function AppShell({
           <NavItem href="/progress" current={page === "progress"}>
             Progress
           </NavItem>
+          {user.owner && (
+            <NavItem href="/jobs" current={page === "jobs"}>
+              Jobs
+            </NavItem>
+          )}
         </div>
         <div className="order-2 ml-auto flex min-w-0 items-center gap-1 md:contents">
           <NavItem href="/settings" current={page === "settings"}>
@@ -86,6 +130,9 @@ export function AppShell({
             </NavItem>
           </div>
         </div>
+        <Suspense fallback={null}>
+          <RailRecord />
+        </Suspense>
       </nav>
       <main className="graph-paper min-w-0 flex-1 px-4 py-8 md:px-10 md:py-9">
         {children}

@@ -16,6 +16,7 @@ const { answerRule, Explanation, FeedbackHeading, Lesson } = await import(
 const { PickOneAnswers, PickOneCard } = await import("./pick-one-card.tsx");
 const { OrderingCard, StepOrder } = await import("./ordering-card.tsx");
 const { CheckedMatches, MatchingCard } = await import("./matching-card.tsx");
+const companyCardModule = await import("./company-card.tsx");
 
 const count = (html: string, text: string) => html.split(text).length - 1;
 
@@ -59,6 +60,64 @@ function item(card: Record<string, unknown>, retry = false): SittingCard {
 
 const render = (items: SittingCard[]) =>
   renderToStaticMarkup(<Sitting items={items} now={NOW} />);
+
+function companyItem(question: string, answer: string): SittingCard {
+  const base = item({ type: "prompt", points: [answer] });
+  return {
+    ...base,
+    key: "job-company/j1/f1",
+    chapterTitle: "Larkspur Payments",
+    company: {
+      company: "Larkspur Payments",
+      question,
+      answer,
+      url: "https://larkspur.example/about",
+      foundOn: "2026-12-23",
+    },
+  };
+}
+
+describe("a company card", () => {
+  it("asks the question under the company's name", () => {
+    const html = render([
+      companyItem("When was it founded?", "In 2014, in Toronto."),
+    ]);
+    expect(html).toContain("Larkspur Payments");
+    expect(html).toContain("When was it founded?");
+    expect(html).toContain("Show answer");
+    expect(html).toContain("I don&#x27;t know");
+    expect(html).not.toContain("In 2014, in Toronto.");
+  });
+
+  it("keeps HTML in its words as plain text", () => {
+    for (const attack of ATTACKS) {
+      const html = render([companyItem(attack, "x")]);
+      expect(html).toContain(escapeHtml(attack));
+    }
+  });
+
+  it("shows the answer with its source and day found after I don't know", () => {
+    const { CompanyCard } = companyCardModule;
+    const entry = companyItem("When was it founded?", "In 2014, in Toronto.");
+    const html = renderToStaticMarkup(
+      <CompanyCard
+        item={entry}
+        text={entry.company ?? ({} as never)}
+        now={new Date(NOW)}
+        checked={dontKnowResult(entry, new Date(NOW), false).checked}
+        focusOnOpen={false}
+        shortcuts={false}
+        saving={false}
+        onRate={() => {}}
+        onDontKnow={() => {}}
+        after={null}
+      />,
+    );
+    expect(html).toContain("In 2014, in Toronto.");
+    expect(html).toContain(">larkspur.example/about<");
+    expect(html).toContain(", found December 23");
+  });
+});
 
 describe("a recall sitting", () => {
   it("opens a prompt card with no line about shortcuts", () => {

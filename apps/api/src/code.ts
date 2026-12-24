@@ -15,6 +15,7 @@ import type { FastifyInstance, FastifyReply } from "fastify";
 import type { ServedChapter } from "./content.ts";
 import { runJson } from "./practice.ts";
 import type { CurrentSession } from "./session.ts";
+import type { View } from "./view.ts";
 
 /** What the runner said, in terms the route answers with */
 export type RunnerAnswer =
@@ -76,6 +77,8 @@ export interface CodeDependencies {
   practice: PracticeStore;
   /** The server's clock, which tests replace */
   now: () => Date;
+  /** Awards stamps after a run earns a mark */
+  afterMark: (userId: string) => Promise<void>;
 }
 
 /** Test names come from the exercise's cases, so this only guards the database */
@@ -94,7 +97,7 @@ const TOO_LARGE = "Your code is over 64 KB. Shorten it, then run it again.";
 
 export async function registerCodeRoutes(
   scope: FastifyInstance,
-  deps: CodeDependencies,
+  view: View<CodeDependencies>,
 ) {
   await scope.register(rateLimit, {
     global: false,
@@ -127,6 +130,7 @@ export async function registerCodeRoutes(
       },
     },
     async (request, reply) => {
+      const deps = view(request);
       const { sessionId, trackId, chapterId, exerciseId, language, code } =
         request.body;
       const exercise = deps.chapters
@@ -209,6 +213,9 @@ export async function registerCodeRoutes(
             durationMs: Math.max(0, deps.now().getTime() - started.getTime()),
             ranAt: started,
           });
+          if (saved.kind === "saved" && saved.marked) {
+            await deps.afterMark(user.id);
+          }
           return {
             ...answer.result,
             run: saved.kind === "saved" ? runJson(saved.run) : null,

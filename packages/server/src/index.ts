@@ -1,4 +1,8 @@
-export { type AiLedger, createAiLedger } from "./ai/ai-ledger.ts";
+export {
+  type AiLedger,
+  type AiOutcome,
+  createAiLedger,
+} from "./ai/ai-ledger.ts";
 export {
   AI_DEAD_QUEUE,
   AI_QUEUE,
@@ -16,6 +20,14 @@ export {
   readAiSettings,
 } from "./ai/ai-settings.ts";
 export { type AiWorkerLog, startAiWorker } from "./ai/ai-worker.ts";
+export {
+  type ApprovalStore,
+  type ApprovedEmail,
+  createApprovalStore,
+  MAX_APPROVED,
+  MAX_EMAIL,
+  normalEmail,
+} from "./approvals/approval-store.ts";
 export {
   type AccountSession,
   type AccountSessions,
@@ -58,6 +70,41 @@ export {
 } from "./auth/sign-in-methods.ts";
 export { createDatabase, type Database } from "./db/client.ts";
 export { type LoggedError, loggedError } from "./db/logged-error.ts";
+export {
+  type CardChange,
+  COMPANY_TRACK,
+  type CompanyStore,
+  companyCardKey,
+  createCompanyStore,
+  type FactChange,
+  type FoundCompanyFact,
+  type LiveCompanyCard,
+  type LookupStatus,
+  MAX_NOTES,
+  type StoredCompanyCard,
+  type StoredFact,
+  type StoredLookup,
+} from "./jobs/company-store.ts";
+export {
+  createJobStore,
+  type JobCounts,
+  type JobSkill,
+  type JobStatus,
+  type JobStore,
+  type NewJob,
+  type StoredJob,
+  type StoredRequirement,
+} from "./jobs/job-store.ts";
+export {
+  createSkillRequestStore,
+  type LineRequest,
+  MAX_REQUEST_NAME,
+  type RequestStatus,
+  type RequestSummary,
+  requestKey,
+  requestName,
+  type SkillRequestStore,
+} from "./jobs/skill-request-store.ts";
 export { readMailKey } from "./mail/mail-crypto.ts";
 export { createBoss, createQueuedMailer } from "./mail/mail-queue.ts";
 export { type MailWorkerLog, startMailWorker } from "./mail/mail-worker.ts";
@@ -103,6 +150,21 @@ export {
   type TimePart,
   type TimeResult,
 } from "./practice/practice-store.ts";
+export {
+  PRACTICE_EMAIL_INTERVAL_MS,
+  type PracticeEmailDeps,
+  type PracticeEmailLog,
+  readWebOrigin,
+  sendPracticeEmails,
+  startPracticeEmails,
+} from "./practice-emails/practice-email-runner.ts";
+export {
+  createPracticeEmailStore,
+  type PracticeEmailKind,
+  type PracticeEmailStore,
+  type Recipient,
+} from "./practice-emails/practice-email-store.ts";
+export { createRankStore, type RankStore } from "./ranks/rank-store.ts";
 export type { CardChecks } from "./recall/card-mistakes.ts";
 export {
   type CardKey,
@@ -122,3 +184,12 @@ export {
   UNDO_WINDOW_MS,
   type UndoResult,
 } from "./recall/recall-store.ts";
+export {
+  createRecordStore,
+  type RecordStore,
+} from "./record/record-store.ts";
+export {
+  createStampStore,
+  type StampStore,
+  type StoredStamp,
+} from "./stamps/stamp-store.ts";

@@ -39,7 +39,7 @@ export async function registerExportRoutes(
     {
       schema: {
         summary:
-          "Download your practice sessions, Debriefs, mistakes, and recall reviews",
+          "Download your practice sessions, Debriefs, mistakes, recall reviews, marks, and record",
         tags: ["account"],
         response: { 200: DataExportResponse, 404: ErrorResponse },
       },

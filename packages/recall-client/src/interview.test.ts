@@ -4,6 +4,7 @@ import {
   dayAndYear,
   dayName,
   interviewIsAhead,
+  interviewJobLine,
   interviewStatusLine,
 } from "./interview.ts";
 
@@ -21,6 +22,21 @@ describe("interview date wording", () => {
   it("names a day without shifting it by time zone", () => {
     expect(dayName("2026-12-14")).toBe("December 14");
     expect(dayAndYear("2027-01-01")).toBe("January 1, 2027");
+  });
+
+  it("names the active job when its date is the one in use", () => {
+    const job = {
+      id: "j1",
+      title: "Backend Developer",
+      company: "Larkspur Payments",
+    };
+    expect(interviewJobLine(state({ date: "2027-01-12", job }))).toBe(
+      "January 12, 2027, from your active job, Backend Developer at Larkspur Payments. The date you set here comes back if that job has no date.",
+    );
+    expect(
+      interviewJobLine(state({ date: "2027-01-12", job: null })),
+    ).toBeNull();
+    expect(interviewJobLine(state({ job }))).toBeNull();
   });
 
   it("says nothing without a date", () => {

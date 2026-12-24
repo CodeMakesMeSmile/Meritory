@@ -19,6 +19,10 @@
   --color-warning: var(--color-status-warning);
   --color-danger: var(--color-status-danger);
   --color-success: var(--color-status-success);
+  --color-stamp-practice: var(--color-stamp-practice);
+  --color-stamp-recall: var(--color-stamp-recall);
+  --color-stamp-rank: var(--color-stamp-rank);
+  --color-stamp-rank-ink: var(--color-stamp-rank-ink);
 
   --radius-control: var(--radius-control);
   --radius-item: var(--radius-item);
@@ -140,6 +144,24 @@ body {
     outline: none;
     box-shadow: var(--focus-ring);
   }
+}
+
+/* A seal inked onto the page. Multiply leaves a grey disc in dark mode, so dark blends normally. */
+@layer components {
+  .pressed-seal {
+    mix-blend-mode: multiply;
+    opacity: 0.92;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .pressed-seal {
+    mix-blend-mode: normal;
+  }
+}
+
+:root[data-theme="dark"] .pressed-seal {
+  mix-blend-mode: normal;
 }
 
 /* Google's sign-in button colours, which GitHub's button matches */
@@ -326,6 +348,29 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
   .steps-loader svg * {
+    animation: none;
+  }
+}
+
+/* A seal earned in the dialog presses down once and settles, with no bounce */
+.stamp-press {
+  display: inline-block;
+  animation: stamp-press 200ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+@keyframes stamp-press {
+  from {
+    transform: scale(1.08);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stamp-press {
     animation: none;
   }
 }

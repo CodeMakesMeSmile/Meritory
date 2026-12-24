@@ -2,6 +2,7 @@ export {
   DAY_STARTS_AT_HOUR,
   DEFAULT_TIME_ZONE,
   dayReader,
+  dayStartOn,
   isKnownTimeZone,
   nextRecallDayStart,
   recallDayStart,
@@ -35,6 +36,18 @@ export {
   TRANSFER_DAYS,
 } from "./mistakes.ts";
 export {
+  PRACTICE_EMAILS_OFF,
+  type PracticeEmailInput,
+  type PracticeEmails,
+  REMINDER_AFTER_HOURS,
+  type ReminderDue,
+  reminderDue,
+  type SummaryDue,
+  summaryDue,
+  WEEKDAYS,
+  type Weekday,
+} from "./practice-emails.ts";
+export {
   firstTryPasses,
   PROGRESS_DAYS,
   type PracticeResult,
@@ -53,6 +66,34 @@ export {
   type QueueLimits,
   trackNewLeft,
 } from "./queue.ts";
+export {
+  RANKS,
+  type Rank,
+  rankFor,
+  ranksBelow,
+  type TrackRank,
+  trackRank,
+} from "./ranks.ts";
+export {
+  AWAY_WEEKS_AHEAD,
+  AWAY_WEEKS_PER_QUARTER,
+  type AwayWeekProblem,
+  awayWeekProblem,
+  type DatedWeek,
+  type JudgedWeek,
+  judgedWeeks,
+  judgeRuns,
+  type LearnerRecord,
+  learnerRecord,
+  type PastRecordSettings,
+  PRACTICE_GOAL,
+  quarterOf,
+  type RecordInput,
+  type RecordSettings,
+  type RunTotals,
+  runStart,
+  settingsReader,
+} from "./record.ts";
 export { effectiveReviewTime } from "./review-time.ts";
 export {
   DEFAULT_RECALL_TARGET,
@@ -90,4 +131,26 @@ export {
   type SkillStanding,
   skillStanding,
 } from "./skills.ts";
-export { type LearnerWeek, recentWeeks, weekStart } from "./week.ts";
+export {
+  BACK_ON_RECORD_GAP,
+  backOnRecordWeeks,
+  type EarnedStamp,
+  firstEntryStamp,
+  ON_RECORD_WEEKS,
+  rankStamps,
+  recordStamps,
+  retainedStamp,
+  runWeeks,
+  STAMP_KINDS,
+  type StampKind,
+} from "./stamps.ts";
+export {
+  type ClockWeek,
+  clockWeeks,
+  type LearnerClock,
+  type LearnerWeek,
+  mondayOf,
+  recentWeeks,
+  weekPracticeDays,
+  weekStart,
+} from "./week.ts";

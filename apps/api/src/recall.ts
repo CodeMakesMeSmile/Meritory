@@ -1,6 +1,7 @@
 import rateLimit from "@fastify/rate-limit";
 import {
   ChapterParams,
+  COMPANY_TRACK,
   type ErrorResponse,
   InterviewDateResponse,
   RECALL_ERRORS,
@@ -11,6 +12,7 @@ import {
   ReviewParams,
   StartChapterResponse,
   TimeZoneBody,
+  type TodayItem,
   UndoReviewResponse,
 } from "@meritory/contracts";
 import {
@@ -18,15 +20,22 @@ import {
   isLearned,
   nextDueDates,
   nextRecallDayStart,
+  recallDate,
 } from "@meritory/learning";
-import type { RecallStore } from "@meritory/server";
+import type {
+  CompanyStore,
+  LiveCompanyCard,
+  RecallStore,
+} from "@meritory/server";
 import type { FastifyInstance, FastifyReply } from "fastify";
+import Type from "typebox";
 import type { ServedChapter } from "./content.ts";
 import { interviewAnswer } from "./learner-day.ts";
 import { cardChecks } from "./mistakes.ts";
 import { chapterKey, servedCards } from "./served-cards.ts";
 import type { CurrentSession } from "./session.ts";
 import { registerSettingsRoutes } from "./settings.ts";
+import { perView, type View } from "./view.ts";
 
 /** The most cards one session answer holds, so a long gap can't make it huge */
 export const SESSION_LIMIT = 100;
@@ -48,7 +57,17 @@ export interface RecallDependencies {
   chapters: ServedChapter[];
   /** The server's clock, which tests replace */
   now: () => Date;
+  /** Raises a track's rank and awards stamps after its evidence changes */
+  afterCheck: (userId: string, trackId: string) => Promise<void>;
+  /** Company cards from the learner's jobs, left out when unset */
+  company?: Pick<CompanyStore, "liveCards">;
 }
+
+/** A client asks for company cards once it can show them, so an older phone build never gets one */
+const SessionQuery = Type.Object(
+  { company: Type.Optional(Type.Boolean()) },
+  { additionalProperties: false },
+);
 
 /** Due and new cards for each started chapter, counted from the queue a sitting would serve */
 export async function recallDue(
@@ -133,6 +152,47 @@ export async function recallDue(
   };
 }
 
+/** Company cards a sitting would serve today, one item for each job */
+export async function companyDue(
+  deps: Pick<RecallDependencies, "store" | "chapters"> & {
+    company: Pick<CompanyStore, "liveCards">;
+  },
+  userId: string,
+  now: Date,
+): Promise<Extract<TodayItem, { kind: "company" }>[]> {
+  const { queue, company } = await servedCards(
+    deps.store,
+    deps.chapters,
+    userId,
+    now,
+    deps.company,
+  );
+  const jobs = new Map<string, Extract<TodayItem, { kind: "company" }>>();
+  for (const { stored } of queue) {
+    const key = chapterKey(stored.trackId, stored.chapterId);
+    const live = company.get(`${key}/${stored.cardId}`);
+    if (!live) continue;
+    const item = jobs.get(live.jobId) ?? {
+      kind: "company",
+      jobId: live.jobId,
+      company: live.company,
+      due: 0,
+      offered: 0,
+    };
+    if (stored.card.scheduleStatus === "new") item.offered += 1;
+    else item.due += 1;
+    jobs.set(live.jobId, item);
+  }
+  return [...jobs.values()];
+}
+
+/** A company card's words for the session, which the lessons don't have */
+function companyText(card: LiveCompanyCard | undefined) {
+  if (!card) return {};
+  const { company, question, answer, url, foundOn } = card;
+  return { company: { company, question, answer, url, foundOn } };
+}
+
 function refuse(reply: FastifyReply, status: number, body: ErrorResponse) {
   return reply.code(status).send(body);
 }
@@ -143,7 +203,7 @@ const perMinute = (max: number, groupId: string) => ({
 
 export async function registerRecallRoutes(
   scope: FastifyInstance,
-  deps: RecallDependencies,
+  view: View<RecallDependencies>,
 ) {
   await scope.register(rateLimit, {
     global: false,
@@ -156,23 +216,41 @@ export async function registerRecallRoutes(
     }),
   });
 
-  // What could check a card's mistake, for the answer that takes it past Recall 2
-  const checks = cardChecks(deps.chapters);
+  const helpers = perView((deps: RecallDependencies) => {
+    // What could check a card's mistake, for the answer that takes it past Recall 2
+    const checks = cardChecks(deps.chapters);
 
-  const findChapter = (trackId: string, chapterId: string) =>
-    deps.chapters.find(
-      (chapter) =>
-        chapter.trackId === trackId && chapter.chapterId === chapterId,
-    );
+    const findChapter = (trackId: string, chapterId: string) =>
+      deps.chapters.find(
+        (chapter) =>
+          chapter.trackId === trackId && chapter.chapterId === chapterId,
+      );
 
-  /** Today's recall target from the learner's settings and interview date */
-  async function target(userId: string, now: Date) {
-    const stored = await deps.store.settings(userId);
-    return interviewAnswer(stored, now).answer.target;
-  }
+    /** Today's recall target from the learner's settings and interview date */
+    async function target(userId: string, now: Date) {
+      const stored = await deps.store.settings(userId);
+      return interviewAnswer(stored, now).answer.target;
+    }
 
-  const servedToday = (userId: string, now: Date) =>
-    servedCards(deps.store, deps.chapters, userId, now);
+    const servedToday = (userId: string, now: Date, company: boolean) =>
+      servedCards(
+        deps.store,
+        deps.chapters,
+        userId,
+        now,
+        company ? deps.company : undefined,
+      );
+
+    /** The current version of a company card, or undefined once it's gone */
+    async function companyVersion(userId: string, key: string, now: Date) {
+      if (!deps.company) return undefined;
+      const { timeZone, learner } = await deps.store.settings(userId);
+      const today = recallDate(now, timeZone, learner.dayStartsAt);
+      return (await deps.company.liveCards(userId, today)).get(key)?.version;
+    }
+
+    return { checks, findChapter, target, servedToday, companyVersion };
+  });
 
   scope.post<{ Params: ChapterParams }>(
     "/recall/tracks/:trackId/chapters/:chapterId/start",
@@ -186,8 +264,9 @@ export async function registerRecallRoutes(
       config: perMinute(RECALL_LIMITS.starts, "recall-starts"),
     },
     async (request, reply) => {
+      const deps = view(request);
       const { user } = request.current as CurrentSession;
-      const chapter = findChapter(
+      const chapter = helpers(deps).findChapter(
         request.params.trackId,
         request.params.chapterId,
       );
@@ -213,25 +292,37 @@ export async function registerRecallRoutes(
       config: perMinute(RECALL_LIMITS.reads, "recall-reads"),
     },
     async (request) => {
+      const deps = view(request);
       const { user } = request.current as CurrentSession;
-      return recallDue(deps, user.id, deps.now());
+      return recallDue(
+        { store: deps.store, chapters: deps.chapters },
+        user.id,
+        deps.now(),
+      );
     },
   );
 
-  scope.get(
+  scope.get<{ Querystring: { company?: boolean } }>(
     "/recall/session",
     {
       schema: {
-        summary: "The cards to recall now, due cards first",
+        summary:
+          "The cards to recall now, due cards first. With company=true, company cards from your jobs come too, with their words.",
         tags: ["recall"],
+        querystring: SessionQuery,
         response: { 200: RecallSessionResponse },
       },
       config: perMinute(RECALL_LIMITS.reads, "recall-reads"),
     },
     async (request) => {
+      const deps = view(request);
       const { user } = request.current as CurrentSession;
       const now = deps.now();
-      const { day, queue } = await servedToday(user.id, now);
+      const { day, queue, company } = await helpers(deps).servedToday(
+        user.id,
+        now,
+        request.query.company === true,
+      );
       const { target } = interviewAnswer(day.stored, now).answer;
       return {
         newLeftToday: day.limits.newLeft,
@@ -251,6 +342,11 @@ export async function registerRecallRoutes(
               good: next.good.toISOString(),
               easy: next.easy.toISOString(),
             },
+            ...companyText(
+              company.get(
+                `${stored.trackId}/${stored.chapterId}/${stored.cardId}`,
+              ),
+            ),
           };
         }),
       };
@@ -270,6 +366,7 @@ export async function registerRecallRoutes(
       config: perMinute(RECALL_LIMITS.reviews, "recall-reviews"),
     },
     async (request, reply) => {
+      const deps = view(request);
       const { user } = request.current as CurrentSession;
       const body = request.body;
       const answeredAt = new Date(body.answeredAt);
@@ -279,16 +376,23 @@ export async function registerRecallRoutes(
           message: "body/answeredAt must be a real date and time",
         });
       }
-      const current = findChapter(body.trackId, body.chapterId)?.cards.find(
-        (card) => card.id === body.cardId,
-      );
-      if (!current || body.cardVersion > current.version) {
+      const now = deps.now();
+      const version =
+        body.trackId === COMPANY_TRACK
+          ? await helpers(deps).companyVersion(
+              user.id,
+              `${body.trackId}/${body.chapterId}/${body.cardId}`,
+              now,
+            )
+          : helpers(deps)
+              .findChapter(body.trackId, body.chapterId)
+              ?.cards.find((card) => card.id === body.cardId)?.version;
+      if (version === undefined || body.cardVersion > version) {
         return refuse(reply, 404, {
           code: "not_found",
           message: "That card doesn't exist.",
         });
       }
-      const now = deps.now();
       const result = await deps.store.review(
         user.id,
         {
@@ -302,8 +406,8 @@ export async function registerRecallRoutes(
           durationMs: body.durationMs ?? null,
         },
         now,
-        await target(user.id, now),
-        checks,
+        await helpers(deps).target(user.id, now),
+        helpers(deps).checks,
       );
       if (result.kind === "not_found") {
         return refuse(reply, 404, {
@@ -323,6 +427,7 @@ export async function registerRecallRoutes(
           message: "That rating was undone, so it no longer counts.",
         });
       }
+      await deps.afterCheck(user.id, body.trackId);
       return {
         id: result.review.id,
         dueAt: result.review.dueAt.toISOString(),
@@ -343,12 +448,13 @@ export async function registerRecallRoutes(
       config: perMinute(RECALL_LIMITS.reviews, "recall-reviews"),
     },
     async (request, reply) => {
+      const deps = view(request);
       const { user } = request.current as CurrentSession;
       const result = await deps.store.undo(
         user.id,
         request.params.id,
         deps.now(),
-        checks,
+        helpers(deps).checks,
       );
       if (result.kind === "not_found") {
         return refuse(reply, 404, {
@@ -368,6 +474,8 @@ export async function registerRecallRoutes(
           message: "A rating can only be undone for a day.",
         });
       }
+      // Taking back a miss can lift a skill again
+      await deps.afterCheck(user.id, result.card.trackId);
       return { ...result.card, dueAt: result.card.dueAt.toISOString() };
     },
   );
@@ -384,6 +492,7 @@ export async function registerRecallRoutes(
       config: perMinute(RECALL_LIMITS.timeZone, "time-zone"),
     },
     async (request, reply) => {
+      const deps = view(request);
       const { user } = request.current as CurrentSession;
       const { timeZone } = request.body;
       if (!isKnownTimeZone(timeZone)) {
@@ -393,7 +502,7 @@ export async function registerRecallRoutes(
         });
       }
       // Left alone when the learner picked a zone of their own
-      await deps.store.setDeviceTimeZone(user.id, timeZone);
+      await deps.store.setDeviceTimeZone(user.id, timeZone, deps.now());
       return reply.code(204).send();
     },
   );
@@ -409,11 +518,12 @@ export async function registerRecallRoutes(
       config: perMinute(RECALL_LIMITS.reads, "recall-reads"),
     },
     async (request) => {
+      const deps = view(request);
       const { user } = request.current as CurrentSession;
       const stored = await deps.store.settings(user.id);
       return interviewAnswer(stored, deps.now()).answer;
     },
   );
 
-  await registerSettingsRoutes(scope, deps);
+  await registerSettingsRoutes(scope, view);
 }

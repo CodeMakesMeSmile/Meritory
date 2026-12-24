@@ -39,6 +39,7 @@ import {
 } from "./mistakes.ts";
 import { mixedPool, pickMixed } from "./mixed.ts";
 import type { CurrentSession } from "./session.ts";
+import type { View } from "./view.ts";
 
 export interface PracticeDependencies {
   store: PracticeStore;
@@ -48,7 +49,12 @@ export interface PracticeDependencies {
   now: () => Date;
   /** The learner's own calendar day, as YYYY-MM-DD */
   today: (userId: string) => Promise<string>;
+  /** Raises a track's rank and awards stamps after its evidence changes */
+  afterCheck: (userId: string, trackId: string) => Promise<void>;
 }
+
+/** What reading practice needs, which Today shares */
+type PracticeReads = Omit<PracticeDependencies, "afterCheck">;
 
 /** Requests each user may make in a minute */
 export const PRACTICE_LIMITS = {
@@ -159,7 +165,7 @@ function resultOf(
 
 /** The session with what it means for transfer checks and mistakes */
 async function described(
-  deps: PracticeDependencies,
+  deps: PracticeReads,
   userId: string,
   session: StoredPracticeSession,
 ): Promise<PracticeSession> {
@@ -235,7 +241,7 @@ interface TitledCheck extends ScheduledCheck {
 }
 
 async function checksDue(
-  { store, mistakes, chapters }: PracticeDependencies,
+  { store, mistakes, chapters }: PracticeReads,
   userId: string,
   today: string,
 ): Promise<TitledCheck[]> {
@@ -269,7 +275,7 @@ async function checksDue(
 
 /** Transfer checks due on or before the learner's day, whose exercises are still in the content */
 export async function transferChecks(
-  deps: PracticeDependencies,
+  deps: PracticeReads,
   userId: string,
 ): Promise<TransferChecksResponse> {
   const due = await checksDue(deps, userId, await deps.today(userId));
@@ -310,7 +316,7 @@ export async function mixedPractice(
 
 /** The check a finish today would set */
 async function nextCheckFor(
-  deps: PracticeDependencies,
+  deps: PracticeReads,
   userId: string,
   session: Pick<StoredPracticeSession, "trackId" | "chapterId" | "exerciseId">,
 ): Promise<ScheduledCheck> {
@@ -329,7 +335,7 @@ const perMinute = (max: number, groupId: string) => ({
 
 export async function registerPracticeRoutes(
   scope: FastifyInstance,
-  deps: PracticeDependencies,
+  view: View<PracticeDependencies>,
 ) {
   await scope.register(rateLimit, {
     global: false,
@@ -356,6 +362,7 @@ export async function registerPracticeRoutes(
       config: perMinute(PRACTICE_LIMITS.starts, "practice-starts"),
     },
     async (request, reply) => {
+      const deps = view(request);
       const { user } = request.current as CurrentSession;
       const { id, trackId, chapterId, exerciseId, mode, minutes, mixed } =
         request.body;
@@ -459,6 +466,7 @@ export async function registerPracticeRoutes(
       config: perMinute(PRACTICE_LIMITS.reads, "practice-reads"),
     },
     async (request) => {
+      const deps = view(request);
       const { user } = request.current as CurrentSession;
       const { trackId, exerciseId } = request.query;
       const listed = await deps.store.list(user.id, trackId, exerciseId);
@@ -487,6 +495,7 @@ export async function registerPracticeRoutes(
       config: perMinute(PRACTICE_LIMITS.reads, "practice-reads"),
     },
     async (request, reply) => {
+      const deps = view(request);
       const { user } = request.current as CurrentSession;
       const session = await deps.store.session(user.id, request.params.id);
       if (!session) return refuse(reply, 404, NOT_FOUND);
@@ -508,6 +517,7 @@ export async function registerPracticeRoutes(
       config: perMinute(PRACTICE_LIMITS.changes, "practice-changes"),
     },
     async (request, reply) => {
+      const deps = view(request);
       const { user } = request.current as CurrentSession;
       const result = await deps.store.lock(
         user.id,
@@ -550,6 +560,7 @@ export async function registerPracticeRoutes(
       config: perMinute(PRACTICE_LIMITS.drafts, "practice-drafts"),
     },
     async (request, reply) => {
+      const deps = view(request);
       const { user } = request.current as CurrentSession;
       const result = await deps.store.saveDraft(
         user.id,
@@ -591,6 +602,7 @@ export async function registerPracticeRoutes(
       config: perMinute(PRACTICE_LIMITS.reads, "practice-reads"),
     },
     async (request) => {
+      const deps = view(request);
       const { user } = request.current as CurrentSession;
       return mixedPractice(deps, user.id);
     },
@@ -607,6 +619,7 @@ export async function registerPracticeRoutes(
       config: perMinute(PRACTICE_LIMITS.reads, "practice-reads"),
     },
     async (request) => {
+      const deps = view(request);
       const { user } = request.current as CurrentSession;
       return transferChecks(deps, user.id);
     },
@@ -626,6 +639,7 @@ export async function registerPracticeRoutes(
       config: perMinute(PRACTICE_LIMITS.times, "practice-times"),
     },
     async (request, reply) => {
+      const deps = view(request);
       const { user } = request.current as CurrentSession;
       const result = await deps.store.addTime(
         user.id,
@@ -659,6 +673,7 @@ export async function registerPracticeRoutes(
       config: perMinute(PRACTICE_LIMITS.changes, "practice-changes"),
     },
     async (request, reply) => {
+      const deps = view(request);
       const { user } = request.current as CurrentSession;
       const session = await deps.store.session(user.id, request.params.id);
       if (!session) return refuse(reply, 404, NOT_FOUND);
@@ -748,6 +763,7 @@ export async function registerPracticeRoutes(
             message: "A test run just finished. Save your Debrief again.",
           });
         case "finished":
+          await deps.afterCheck(user.id, finished.session.trackId);
           return described(deps, user.id, finished.session);
         case "not_locked":
           return refuse(reply, 409, {

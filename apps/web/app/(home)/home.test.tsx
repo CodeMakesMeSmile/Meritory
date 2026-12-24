@@ -15,6 +15,8 @@ const api = vi.hoisted(() => ({
   hours: null as unknown,
   /** Undefined builds the list from the recall counts */
   today: undefined as unknown,
+  /** False for an account that has only the sample track */
+  lessons: undefined as boolean | undefined,
 }));
 
 const BOOK = ["arrays", "pointers"];
@@ -48,7 +50,12 @@ vi.mock("next/navigation", () => ({
   unstable_rethrow: () => {},
 }));
 vi.mock("@/lib/server-api", () => ({
-  requireMe: async () => ({ id: "1", name: "Rowan", email: "a@b.test" }),
+  requireMe: async () => ({
+    id: "1",
+    name: "Rowan",
+    email: "a@b.test",
+    lessons: api.lessons,
+  }),
   getContent: async () => api.content,
   getDue: async () => {
     if (api.due === "down") throw new Error("GET /v1/recall/due failed");
@@ -147,6 +154,7 @@ const hours = (practiceSeconds: number, recallSeconds: number) => ({
 });
 
 beforeEach(() => {
+  api.lessons = undefined;
   api.content = content();
   api.interview = null;
   api.hours = hours(0, 0);
@@ -222,12 +230,67 @@ describe("Home", () => {
     expect(html).not.toContain("Next up");
   });
 
+  it("tells an account with only the sample track, and no one else", async () => {
+    const note =
+      "You have the sample track. The full lessons open when your account is approved.";
+    api.due = due();
+    expect(await home()).not.toContain(note);
+    api.lessons = true;
+    expect(await home()).not.toContain(note);
+    api.lessons = false;
+    expect(await home()).toContain(note);
+  });
+
+  it("offers recall for company cards before any chapter is started", async () => {
+    api.due = due();
+    api.today = list([
+      {
+        kind: "company",
+        jobId: "j1",
+        company: "Larkspur Payments",
+        due: 0,
+        offered: 2,
+      },
+    ]);
+    const html = await home();
+    expect(html).toContain("Larkspur Payments");
+    expect(html).toContain("2 new company cards");
+    expect(html).toContain("Start recall");
+    expect(html).toContain("Start with Array basics");
+  });
+
   it("offers the first chapter not started under the queue", async () => {
     api.due = due({ chapters: [counts("arrays", 3, 0)] });
     const html = await home();
     expect(html).toContain("Next up");
     expect(html).toContain("Read Pointer basics");
     expect(html).not.toContain("Start with");
+  });
+
+  it("offers the active job's next chapter when Today names one", async () => {
+    const book = content();
+    book.tracks[0]?.chapters.push(
+      chapter("graphs", "Graph basics", 3) as never,
+    );
+    api.content = book;
+    api.due = due({ chapters: [counts("pointers", 3, 0)] });
+    api.today = {
+      ...recallToday(api.due as RecallDueResponse),
+      next: { trackId: "dsa", chapterId: "graphs" },
+    };
+    const html = await home();
+    expect(html).toContain("Read Graph basics");
+    expect(html).not.toContain("Read Array basics");
+  });
+
+  it("starts a new learner where the active job's plan does", async () => {
+    api.due = due({ chapters: [] });
+    api.today = {
+      ...recallToday(api.due as RecallDueResponse),
+      next: { trackId: "dsa", chapterId: "arrays" },
+    };
+    const html = await home();
+    expect(html).toContain("Start with Array basics");
   });
 
   it("has no Next up once every chapter is started", async () => {
@@ -479,6 +542,16 @@ describe("Today list", () => {
     expect(html).not.toMatch(/<details class="group"[^>]* open/);
     expect(text).toContain("We add up to 10 new cards a day");
     expect(text).toContain("Start recall");
+  });
+
+  it("says any checked work counts toward this week, under the three", async () => {
+    api.due = started();
+    api.today = list([check, recall("arrays", 4), mixed, priority]);
+    const text = words(await home());
+    expect(text).toContain("Any checked work counts toward this week.");
+    expect(text.indexOf("Any checked work")).toBeLessThan(
+      text.indexOf("1 more today"),
+    );
   });
 
   it("opens each item's own page, and leaves recall to Start recall", async () => {

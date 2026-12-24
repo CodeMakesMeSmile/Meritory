@@ -22,6 +22,12 @@ export function dayAndYear(date: string): string {
 export const INTERVIEW_DESCRIPTION =
   "Optional. Add your date and recall gets more thorough in the weeks before it, so more cards are fresh on the day.";
 
+/** Who sets the date when the active job has one, or null when Settings does */
+export function interviewJobLine(state: InterviewDateResponse): string | null {
+  if (!state.job || !state.date) return null;
+  return `${dayAndYear(state.date)}, from your active job, ${state.job.title} at ${state.job.company}. The date you set here comes back if that job has no date.`;
+}
+
 /** The everyday and pre-interview targets, in whole percents */
 export interface InterviewTargets {
   recallTarget: number;

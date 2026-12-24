@@ -140,6 +140,16 @@ function startAt(wanted: number, timeZone: string): number {
   return hi;
 }
 
+/** When the recall day named for this YYYY-MM-DD date begins in the zone */
+export function dayStartOn(
+  date: string,
+  timeZone: string,
+  startHour = DAY_STARTS_AT_HOUR,
+): Date {
+  const wanted = new Date(`${date}T00:00:00Z`).getTime() + startHour * HOUR;
+  return new Date(startAt(wanted, timeZone));
+}
+
 /** When the recall day after the one starting at dayStart begins */
 export function nextRecallDayStart(
   dayStart: Date,

@@ -39,6 +39,7 @@ import {
   saveReview,
   undoReview,
 } from "@/lib/recall-api";
+import { CompanyCard } from "./company-card";
 import { MatchingCard } from "./matching-card";
 import { OrderingCard } from "./ordering-card";
 import { PickOneCard } from "./pick-one-card";
@@ -496,7 +497,19 @@ export function Sitting({ items, now }: { items: SittingCard[]; now: string }) {
         />
       </div>
       {undoBar}
-      {card.type === "prompt" ? (
+      {item.company ? (
+        <CompanyCard
+          key={item.key}
+          {...shared}
+          text={item.company}
+          now={loadedAt}
+          checked={checked}
+          shortcuts={shortcuts}
+          saving={busy}
+          onRate={rate}
+          onDontKnow={dontKnow}
+        />
+      ) : card.type === "prompt" ? (
         <PromptCard
           key={item.key}
           {...shared}

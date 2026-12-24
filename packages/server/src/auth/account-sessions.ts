@@ -48,11 +48,12 @@ export function createSessionLookup(auth: Auth) {
       query: { disableRefresh: true },
     });
     if (!found) return null;
-    const { id, name, email } = found.user;
+    const { id, name, email, emailVerified } = found.user;
     return {
       user: { id, name, email },
       sessionId: found.session.id,
       fresh: isFresh(found.session),
+      emailVerified,
     };
   };
 }

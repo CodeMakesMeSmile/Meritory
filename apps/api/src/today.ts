@@ -9,19 +9,24 @@ import {
 } from "@meritory/contracts";
 import { recallDate } from "@meritory/learning";
 import type {
+  CompanyStore,
+  JobStore,
   MistakeStore,
   PracticeStore,
   RecallStore,
 } from "@meritory/server";
 import type { FastifyInstance } from "fastify";
 import type { ChapterKey, ServedChapter } from "./content.ts";
+import { activePlan } from "./jobs.ts";
 import { openMistakes } from "./mistakes.ts";
 import { mixedPool } from "./mixed.ts";
+import { planNext } from "./plan.ts";
 import { transferChecks } from "./practice.ts";
 import { type PriorityPick, pickPriority } from "./priority.ts";
-import { recallDue } from "./recall.ts";
+import { companyDue, recallDue } from "./recall.ts";
 import type { CurrentSession } from "./session.ts";
 import type { SkillLevels } from "./skills.ts";
+import type { View } from "./view.ts";
 
 export interface TodayDependencies {
   recall: RecallStore;
@@ -34,6 +39,10 @@ export interface TodayDependencies {
   today: (userId: string) => Promise<string>;
   /** The skill map's levels, so Today and the skill map agree */
   skillLevels: SkillLevels;
+  /** Saved jobs, whose active one picks the next chapter. Unset leaves the usual order. */
+  jobs?: JobStore;
+  /** Company cards from the learner's jobs, listed after the lessons' cards */
+  company?: Pick<CompanyStore, "liveCards">;
 }
 
 /** Requests each user may make in a minute */
@@ -74,6 +83,7 @@ export function rankToday({
   chapters,
   mixed = 0,
   priority = null,
+  company = [],
 }: {
   checks: TransferChecksResponse["checks"];
   mistakes: readonly Mistake[];
@@ -83,6 +93,8 @@ export function rankToday({
   mixed?: number;
   /** The weakest skill studied but not shown, or null once worked on today */
   priority?: PriorityPick | null;
+  /** Each job's company cards due today */
+  company?: readonly TodayItem[];
 }): { items: TodayItem[]; next: ChapterKey | null } {
   const owed = [
     ...checks.map(
@@ -115,6 +127,7 @@ export function rankToday({
     items: [
       ...owed,
       ...recall,
+      ...company,
       ...(mixed > 0 ? [{ kind: "mixed" as const, patterns: mixed }] : []),
       ...(priority ? [{ kind: "priority" as const, ...priority }] : []),
     ],
@@ -128,7 +141,7 @@ const perMinute = (max: number, groupId: string) => ({
 
 export async function registerTodayRoutes(
   scope: FastifyInstance,
-  deps: TodayDependencies,
+  view: View<TodayDependencies>,
 ) {
   await scope.register(rateLimit, {
     global: false,
@@ -153,6 +166,7 @@ export async function registerTodayRoutes(
       config: perMinute(TODAY_LIMITS.reads, "today-reads"),
     },
     async (request) => {
+      const deps = view(request);
       const { user } = request.current as CurrentSession;
       const { chapters, now } = deps;
       const [today, { checks }, { mistakes }, due, finished, settings] =
@@ -176,6 +190,13 @@ export async function registerTodayRoutes(
           deps.practice.finished(user.id),
           deps.recall.settings(user.id),
         ]);
+      const company = deps.company
+        ? await companyDue(
+            { store: deps.recall, chapters, company: deps.company },
+            user.id,
+            now(),
+          )
+        : [];
       const { timeZone, learner } = settings;
       const dayOf = (time: Date) =>
         recallDate(time, timeZone, learner.dayStartsAt);
@@ -197,12 +218,30 @@ export async function registerTodayRoutes(
         chapters,
         mixed: mixedToday ? 0 : mixedPool(chapters, finished).length,
         priority: pickPriority({ chapters, levels, finished, today, dayOf }),
+        company,
       });
+      // The active job only reorders new chapters, so nothing due moves
+      const forJob = deps.jobs
+        ? await activePlan(
+            {
+              store: deps.jobs,
+              chapters,
+              skillLevels: deps.skillLevels,
+              recall: deps.recall,
+            },
+            user.id,
+          )
+        : null;
+      const started = new Set(
+        due.chapters.map(({ trackId, chapterId }) => `${trackId}/${chapterId}`),
+      );
       return {
         today,
         top: items.slice(0, TODAY_SHOWN),
         more: items.slice(TODAY_SHOWN),
-        next,
+        next:
+          (forJob && planNext(forJob.plan.learnFirst, chapters, started)) ??
+          next,
       } satisfies TodayResponse;
     },
   );

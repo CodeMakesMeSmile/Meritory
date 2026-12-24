@@ -2,12 +2,16 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildBundle } from "./build.ts";
-import { findTracks } from "./tracks.ts";
+import type { Bundle } from "./bundle.ts";
+import { findTracks, SAMPLE_TRACK } from "./tracks.ts";
 import { canonicalJson } from "./values.ts";
 import { formatProblem } from "./yaml-file.ts";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
-const output = path.join(root, "packages", "content", "dist", "bundle.json");
+const dist = path.join(root, "packages", "content", "dist");
+const output = path.join(dist, "bundle.json");
+// What an account gets when lessons are for approved accounts only
+const sampleOutput = path.join(dist, "sample.json");
 
 const { folders, error } = await findTracks(root, process.env.LESSONS_DIR);
 if (error === undefined) {
@@ -34,10 +38,20 @@ async function build(trackDirs: string[]): Promise<number> {
     console.error(`Found ${count}, so no bundle was written`);
     return 1;
   }
-  await mkdir(path.dirname(output), { recursive: true });
-  // Canonical JSON, so the same content always writes the same bytes
-  await writeFile(output, `${canonicalJson(bundle)}\n`);
-  const where = path.relative(root, output).replaceAll(path.sep, "/");
-  console.log(`Built ${where} with hash ${bundle.hash}`);
+  await mkdir(dist, { recursive: true });
+  await write(output, bundle);
+  const sampleDir = trackDirs.find(
+    (dir) => path.basename(dir) === SAMPLE_TRACK,
+  );
+  // Already checked above, so it builds without problems
+  const sample = sampleDir && (await buildBundle([sampleDir])).bundle;
+  if (sample) await write(sampleOutput, sample);
   return 0;
+}
+
+async function write(file: string, bundle: Bundle) {
+  // Canonical JSON, so the same content always writes the same bytes
+  await writeFile(file, `${canonicalJson(bundle)}\n`);
+  const where = path.relative(root, file).replaceAll(path.sep, "/");
+  console.log(`Built ${where} with hash ${bundle.hash}`);
 }

@@ -3,6 +3,7 @@ import {
   AiReplyError,
   costMicroUsd,
   type Prices,
+  type Usage,
 } from "@meritory/ai";
 import type { Job, JobResult, PgBoss } from "pg-boss";
 import type { AiLedger } from "./ai-ledger.ts";
@@ -35,6 +36,33 @@ function described(err: unknown) {
   };
 }
 
+/** Calls the provider for the job's kind, and keeps only what the app reads back */
+async function ask(
+  provider: AiProvider,
+  job: AiJob,
+): Promise<{ usage: Usage; result: unknown }> {
+  if (job.kind === "company") {
+    const reply = await provider.company(job.request);
+    return { usage: reply.usage, result: { facts: reply.facts } };
+  }
+  if (job.kind === "requirements") {
+    const reply = await provider.requirements(job.request);
+    return {
+      usage: reply.usage,
+      result: { requirements: reply.requirements },
+    };
+  }
+  const reply = await provider.feedback(job.request);
+  return {
+    usage: reply.usage,
+    result: {
+      summary: reply.summary,
+      strengths: reply.strengths,
+      gaps: reply.gaps,
+    },
+  };
+}
+
 export function createAiHandler({
   provider,
   prices,
@@ -44,7 +72,7 @@ export function createAiHandler({
   now,
 }: AiWorkerDeps) {
   async function runOne(job: Job<AiJob>): Promise<JobResult> {
-    const { kind, userId, request } = job.data;
+    const { kind, userId } = job.data;
     const attempt = job.retryCount + 1;
     const tags = { jobId: job.id, kind, attempt };
 
@@ -53,19 +81,6 @@ export function createAiHandler({
       log.info(tags, "AI job already done");
       return { id: job.id, status: "completed" };
     }
-    const spent = await ledger.spentSince(monthStart(now()));
-    if (spent >= settings.monthlyCapMicroUsd) {
-      log.warn(
-        { ...tags, spentMicroUsd: spent },
-        "AI cap reached, job not sent",
-      );
-      return {
-        id: job.id,
-        status: "deadletter",
-        output: { failure: "cap_reached" },
-      };
-    }
-
     const base = {
       jobId: job.id,
       attempt,
@@ -73,27 +88,51 @@ export function createAiHandler({
       kind,
       model: provider.model,
     };
+    // A failure with no reply costs nothing, but the app still needs to hear the job ended
+    const giveUp = (outcome: string) =>
+      ledger.record({
+        ...base,
+        outcome,
+        inputTokens: 0,
+        outputTokens: 0,
+        costMicroUsd: 0,
+        final: true,
+      });
+
+    const spent = await ledger.spentSince(monthStart(now()));
+    if (spent >= settings.monthlyCapMicroUsd) {
+      log.warn(
+        { ...tags, spentMicroUsd: spent },
+        "AI cap reached, job not sent",
+      );
+      await giveUp("cap_reached");
+      return {
+        id: job.id,
+        status: "deadletter",
+        output: { failure: "cap_reached" },
+      };
+    }
+
     try {
-      const reply = await provider.feedback(request);
-      const cost = costMicroUsd(reply.usage, prices);
+      const { usage, result } = await ask(provider, job.data);
+      const cost = costMicroUsd(usage, prices);
       await ledger.record({
         ...base,
         outcome: "done",
-        inputTokens: reply.usage.inputTokens,
-        outputTokens: reply.usage.outputTokens,
+        inputTokens: usage.inputTokens,
+        outputTokens: usage.outputTokens,
+        webSearches: usage.webSearches ?? 0,
         costMicroUsd: cost,
-        result: {
-          summary: reply.summary,
-          strengths: reply.strengths,
-          gaps: reply.gaps,
-        },
+        result,
+        final: true,
       });
-      log.info({ ...tags, ...reply.usage, costMicroUsd: cost }, "AI job done");
+      log.info({ ...tags, ...usage, costMicroUsd: cost }, "AI job done");
       return { id: job.id, status: "completed" };
     } catch (err) {
       if (!(err instanceof AiReplyError)) {
         // A bad key or request, which retrying won't fix
         log.error({ ...tags, ...described(err) }, "AI job gave up");
+        await giveUp("rejected");
         return {
           id: job.id,
           status: "deadletter",
@@ -102,16 +141,17 @@ export function createAiHandler({
       }
       const usage = err.usage ?? { inputTokens: 0, outputTokens: 0 };
       const cost = err.usage ? costMicroUsd(err.usage, prices) : 0;
+      const final = !err.retry || attempt > AI_RETRY.retryLimit;
       // A reply the provider sent may be billed, so it counts toward the cap
-      if (err.usage) {
+      if (err.usage || final) {
         await ledger.record({
           ...base,
           outcome: err.failure,
           ...usage,
           costMicroUsd: cost,
+          final,
         });
       }
-      const final = !err.retry || attempt > AI_RETRY.retryLimit;
       const details = {
         ...tags,
         failure: err.failure,

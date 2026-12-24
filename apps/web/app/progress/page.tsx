@@ -1,4 +1,10 @@
-import type { ProgressResponse } from "@meritory/contracts";
+import type {
+  MarksResponse,
+  ProgressResponse,
+  RecordResponse,
+  Stamp,
+} from "@meritory/contracts";
+import { type RankRow, rankRows, type Track } from "@meritory/recall-client";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { unstable_rethrow } from "next/navigation";
@@ -7,8 +13,16 @@ import { AppShell } from "@/components/app-shell";
 import { buttonClass } from "@/components/button";
 import { StepsLoader } from "@/components/steps-loader";
 import { type PracticeRow, practiceRows } from "@/lib/progress";
-import { getContent, getProgress, requireMe } from "@/lib/server-api";
+import {
+  getContent,
+  getMarks,
+  getProgress,
+  getRecord,
+  getStamps,
+  requireMe,
+} from "@/lib/server-api";
 import { PracticeSection, ReadinessGates, RecallSection } from "./parts";
+import { RanksCard, RecordCard, StampsCard } from "./record-parts";
 
 export const metadata: Metadata = { title: "Progress · Meritory" };
 
@@ -16,22 +30,57 @@ const PATH = "/progress";
 
 type Loaded = Pick<ProgressResponse, "recall" | "gates"> & {
   rows: PracticeRow[];
+  ranks: RankRow[];
+  tracks: Track[];
+  /** Each of these says on its own card when it didn't load */
+  record: RecordResponse | null;
+  marks: MarksResponse | null;
+  stamps: Stamp[] | null;
 };
 
-async function loadProgress(): Promise<Loaded | null> {
+/** A read the page can go without, which its card says didn't load */
+async function optional<T>(read: () => Promise<T>): Promise<T | null> {
   try {
-    const [content, { recall, tracks, gates }] = await Promise.all([
-      getContent(PATH),
-      getProgress(PATH),
-    ]);
-    return { recall, gates, rows: practiceRows(content.tracks, tracks) };
+    return await read();
   } catch (error) {
     unstable_rethrow(error);
     return null;
   }
 }
 
-function Results({ load }: { load: Promise<Loaded | null> }) {
+async function loadProgress(): Promise<Loaded | null> {
+  try {
+    const [content, progress, record, marks, stamps] = await Promise.all([
+      getContent(PATH),
+      getProgress(PATH),
+      optional(() => getRecord(PATH)),
+      optional(() => getMarks(PATH)),
+      optional(() => getStamps(PATH)),
+    ]);
+    const { recall, tracks, gates, ranks } = progress;
+    return {
+      recall,
+      gates,
+      rows: practiceRows(content.tracks, tracks),
+      ranks: rankRows(content.tracks, ranks),
+      tracks: content.tracks,
+      record,
+      marks,
+      stamps: stamps?.stamps ?? null,
+    };
+  } catch (error) {
+    unstable_rethrow(error);
+    return null;
+  }
+}
+
+function Results({
+  load,
+  timeZone,
+}: {
+  load: Promise<Loaded | null>;
+  timeZone: string;
+}) {
   const progress = use(load);
   if (!progress) {
     return (
@@ -51,8 +100,17 @@ function Results({ load }: { load: Promise<Loaded | null> }) {
       <div className="flex min-w-0 flex-col gap-10">
         <RecallSection recall={progress.recall} />
         <PracticeSection rows={progress.rows} />
+        <StampsCard
+          stamps={progress.stamps}
+          tracks={progress.tracks}
+          timeZone={timeZone}
+        />
       </div>
-      <ReadinessGates gates={progress.gates} />
+      <aside className="flex flex-col gap-4">
+        <RecordCard record={progress.record} marks={progress.marks} />
+        <ReadinessGates gates={progress.gates} />
+        <RanksCard rows={progress.ranks} />
+      </aside>
     </div>
   );
 }
@@ -71,7 +129,7 @@ export default async function ProgressPage() {
           </p>
         </header>
         <Suspense fallback={<StepsLoader label="Loading your progress" />}>
-          <Results load={load} />
+          <Results load={load} timeZone={me.timeZone} />
         </Suspense>
       </div>
     </AppShell>
