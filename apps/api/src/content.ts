@@ -35,6 +35,8 @@ export interface ServedExercise {
 /** A skill with the cards and exercises its level comes from */
 export interface ServedSkill {
   id: string;
+  /** Left out by tests that don't need it */
+  name?: string;
   cards: string[];
   exercises: string[];
 }
@@ -49,6 +51,8 @@ export interface ServedCard {
 /** A chapter's cards, which recall needs to start and check reviews */
 export interface ServedChapter {
   trackId: string;
+  /** Left out by tests that don't need it */
+  trackTitle?: string;
   chapterId: string;
   /** Chapters in the same track whose problems look alike */
   confusedWith?: string[];
@@ -109,6 +113,7 @@ export function indexContent(bundle: Pick<Bundle, "tracks">): ServedChapter[] {
   return bundle.tracks.flatMap((track) =>
     track.chapters.map((chapter) => ({
       trackId: track.id,
+      trackTitle: track.title,
       chapterId: chapter.id,
       confusedWith: chapter.confusedWith ?? [],
       cards: chapter.cards.map((card) => ({
@@ -127,8 +132,9 @@ export function indexContent(bundle: Pick<Bundle, "tracks">): ServedChapter[] {
             ]
           : [],
       ),
-      skills: chapter.skills.map(({ id }) => ({
+      skills: chapter.skills.map(({ id, name }) => ({
         id,
+        name,
         cards: chapter.cards
           .filter((card) => card.skill === id)
           .map((card) => card.id),

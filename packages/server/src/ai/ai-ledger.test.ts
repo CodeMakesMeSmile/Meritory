@@ -63,12 +63,25 @@ describe.skipIf(!url)("AI ledger against Postgres", () => {
   it("shows a job's reply only to its own account", async () => {
     const owner = await users.create();
     const other = await users.create();
-    const done = row(owner, { result: { summary: "Clear." } });
+    const done = row(owner, { result: { summary: "Clear." }, final: true });
     await ledger.record(done);
     expect(await ledger.latest(done.jobId, owner)).toEqual({
       outcome: "done",
       result: { summary: "Clear." },
+      final: true,
     });
     expect(await ledger.latest(done.jobId, other)).toBeNull();
+  });
+
+  it("drops a reply it's told to forget, and keeps its cost", async () => {
+    const owner = await users.create();
+    const done = row(owner, { result: { summary: "Private." }, final: true });
+    await ledger.record(done);
+    await ledger.forget(done.jobId);
+    expect(await ledger.latest(done.jobId, owner)).toMatchObject({
+      outcome: "done",
+      result: null,
+    });
+    expect(await ledger.finished(done.jobId)).toBe(true);
   });
 });

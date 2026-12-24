@@ -7,6 +7,8 @@ import { createDatabase } from "../db/client.ts";
 import {
   accounts,
   awayWeeks,
+  jobRequirements,
+  jobs,
   learnerSettings,
   marks,
   mistakeRecalls,
@@ -555,6 +557,7 @@ describe.skipIf(!url)("data export against Postgres", () => {
       ranks: [],
       stamps: [],
       practiceEmails: { weeklySummary: false, reminderDay: null },
+      jobs: [],
     });
 
     await db.insert(learnerSettings).values({
@@ -601,6 +604,73 @@ describe.skipIf(!url)("data export against Postgres", () => {
     expect(
       data?.practiceSessions.map(({ debrief }) => debrief?.lesson),
     ).toEqual(ATTACKS.map((attack) => attack.slice(0, 200)));
+  });
+
+  it("has each job with its posting and its match, and no one else's", async () => {
+    const anna = await people.create();
+    const other = await people.create();
+    const job = randomUUID();
+    const theirs = randomUUID();
+    const base = {
+      company: "Larkspur Payments",
+      interviewOn: null,
+      status: "confirmed",
+      requestId: randomUUID(),
+      readStartedAt: NOW,
+    };
+    await db.insert(jobs).values([
+      {
+        ...base,
+        id: job,
+        userId: anna,
+        title: "Backend Developer",
+        posting: "Design REST APIs",
+        active: true,
+        confirmedAt: NOW,
+        createdAt: NOW,
+      },
+      {
+        ...base,
+        id: theirs,
+        userId: other,
+        title: "bryn job",
+        posting: "bryn",
+      },
+    ]);
+    await db.insert(jobRequirements).values({
+      jobId: job,
+      position: 0,
+      quote: "Design REST APIs",
+      required: true,
+      trackId: "design",
+      chapterId: "apis",
+      skillId: "api-design",
+    });
+
+    const data = await store.export(anna, NOW);
+    expect(data?.jobs).toEqual([
+      {
+        title: "Backend Developer",
+        company: "Larkspur Payments",
+        interviewOn: null,
+        posting: "Design REST APIs",
+        status: "confirmed",
+        active: true,
+        createdAt: NOW.toISOString(),
+        confirmedAt: NOW.toISOString(),
+        requirements: [
+          {
+            quote: "Design REST APIs",
+            required: true,
+            trackId: "design",
+            chapterId: "apis",
+            skillId: "api-design",
+            added: false,
+          },
+        ],
+      },
+    ]);
+    expect(JSON.stringify(data)).not.toContain("bryn");
   });
 
   it("answers null for an account that's gone", async () => {

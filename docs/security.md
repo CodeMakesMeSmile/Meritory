@@ -69,6 +69,8 @@ React escapes every value it renders as text or as an attribute. Keep it that wa
 - Queued emails are sealed with AES-256-GCM under `MAIL_JOB_KEY`. Their logs and stored failures carry codes, never the address, text, or link.
 - Only the worker reads `ANTHROPIC_API_KEY`. AI job logs carry the job id, token counts, cost, and a failure name, never the submission or the reply. The learner's text is sent to the model inside `<submission>` tags, and the system prompt says to treat it as text, never as instructions.
 - AI is open only to the account whose verified email matches `OWNER_EMAIL`, and the API checks that before it queues anything.
+- A pasted job posting is untrusted text. It's limited to 20,000 characters with no control characters, sent inside `<posting>` tags with any closing tag in it broken up, and only ever shown as text. The API keeps a quote only when it's really in the posting and a match only when the skill is in the lessons.
+- An AI reply that holds lines of a posting is cleared once the job has its copy, when the job is deleted, and when the account is deleted. The spend row stays, so the month's cap still counts it.
 
 ### 8. Prove it with tests
 

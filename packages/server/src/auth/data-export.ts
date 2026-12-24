@@ -9,6 +9,8 @@ import { asc, eq, inArray } from "drizzle-orm";
 import type { Database } from "../db/client.ts";
 import {
   awayWeeks,
+  jobRequirements,
+  jobs,
   learnerSettings,
   marks,
   mistakeRecalls,
@@ -149,6 +151,25 @@ export interface ExportedStamp {
   earnedAt: Time;
 }
 
+export interface ExportedJob {
+  title: string;
+  company: string;
+  interviewOn: string | null;
+  posting: string;
+  status: string;
+  active: boolean;
+  createdAt: Time;
+  confirmedAt: Time | null;
+  requirements: {
+    quote: string;
+    required: boolean;
+    trackId: string | null;
+    chapterId: string | null;
+    skillId: string | null;
+    added: boolean;
+  }[];
+}
+
 export interface LearnerExport {
   exportedAt: Time;
   format: typeof EXPORT_FORMAT;
@@ -160,6 +181,7 @@ export interface LearnerExport {
   practiceSessions: ExportedPracticeSession[];
   mistakes: ExportedMistake[];
   recallReviews: ExportedReview[];
+  jobs: ExportedJob[];
   marks: ExportedMark[];
   practiceGoal: ExportedPracticeGoal;
   awayWeeks: ExportedAwayWeek[];
@@ -206,6 +228,12 @@ export function createDataExport(db: Database["db"]): DataExport {
             .where(eq(mistakes.userId, userId))
             .orderBy(asc(mistakes.createdAt));
           const mistakeIds = mistakeRows.map((row) => row.id);
+          const jobRows = await tx
+            .select()
+            .from(jobs)
+            .where(eq(jobs.userId, userId))
+            .orderBy(asc(jobs.createdAt));
+          const jobIds = jobRows.map((row) => row.id);
 
           const [
             scores,
@@ -219,6 +247,7 @@ export function createDataExport(db: Database["db"]): DataExport {
             ranks,
             stampRows,
             [emails],
+            requirements,
           ] = await Promise.all([
             ids.length
               ? tx
@@ -305,6 +334,13 @@ export function createDataExport(db: Database["db"]): DataExport {
               })
               .from(practiceEmails)
               .where(eq(practiceEmails.userId, userId)),
+            jobIds.length
+              ? tx
+                  .select()
+                  .from(jobRequirements)
+                  .where(inArray(jobRequirements.jobId, jobIds))
+                  .orderBy(asc(jobRequirements.position))
+              : [],
           ]);
 
           const undone = new Set(reviews.flatMap((row) => row.undoes ?? []));
@@ -443,6 +479,26 @@ export function createDataExport(db: Database["db"]): DataExport {
                   reminderDay: emails.reminderDay as Weekday | null,
                 }
               : PRACTICE_EMAILS_OFF,
+            jobs: jobRows.map((row) => ({
+              title: row.title,
+              company: row.company,
+              interviewOn: row.interviewOn,
+              posting: row.posting,
+              status: row.status,
+              active: row.active,
+              createdAt: row.createdAt.toISOString(),
+              confirmedAt: iso(row.confirmedAt),
+              requirements: requirements
+                .filter((item) => item.jobId === row.id)
+                .map((item) => ({
+                  quote: item.quote,
+                  required: item.required,
+                  trackId: item.trackId,
+                  chapterId: item.chapterId,
+                  skillId: item.skillId,
+                  added: item.added,
+                })),
+            })),
           };
         },
         { isolationLevel: "repeatable read", accessMode: "read only" },

@@ -221,6 +221,9 @@ importers:
       '@fastify/type-provider-typebox':
         specifier: ^6.3.0
         version: 6.3.0(ajv-formats@3.0.1)(typebox@1.4.7)
+      '@meritory/ai':
+        specifier: workspace:*
+        version: link:../../packages/ai
       '@meritory/content':
         specifier: workspace:*
         version: link:../../packages/content

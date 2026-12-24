@@ -1,0 +1,485 @@
+import { randomUUID } from "node:crypto";
+import type { RequirementsRequest } from "@meritory/ai";
+import { JOB_ERRORS, type JobResponse } from "@meritory/contracts";
+import { HTML_ATTACKS } from "@meritory/security-testing";
+import {
+  type AiOutcome,
+  type AiStatus,
+  createDatabase,
+  createJobStore,
+  type JobStore,
+} from "@meritory/server";
+import { testUsers } from "@meritory/server/testing";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { buildApp } from "./app.ts";
+import type { ServedContent } from "./content.ts";
+import { JOB_LIMITS, READ_TIMEOUT_MS, skillChoices } from "./jobs.ts";
+import type { CurrentSession, SessionDependencies } from "./session.ts";
+import { builtContent } from "./test-content.ts";
+
+const url = process.env.TEST_DATABASE_URL;
+const ORIGIN = "https://meritory.test";
+const NOW = new Date("2026-12-23T15:00:00Z");
+
+const POSTING = `About the role
+You'll keep two requests from charging a card twice.
+- Store money as whole cents in every table
+- Split an amount so the parts add up, a plus
+- Kotlin services on the JVM`;
+
+const CENTS = {
+  trackId: "sample",
+  chapterId: "splitting-amounts",
+  skillId: "whole-cents",
+};
+
+let app: Awaited<ReturnType<typeof buildApp>> | undefined;
+let content: ServedContent;
+
+beforeAll(async () => {
+  content = await builtContent();
+});
+
+afterEach(async () => {
+  await app?.close();
+  app = undefined;
+});
+
+// Fails the test if a refused request ever reaches the store
+const UNREACHABLE = new Proxy({} as JobStore, {
+  get: () => () => {
+    throw new Error("A refused request reached the store");
+  },
+});
+
+const signedIn = (id: string): CurrentSession => ({
+  user: { id, name: "Test learner", email: "learner@example.com" },
+  sessionId: randomUUID(),
+  fresh: true,
+});
+
+/** An AI service that answers from what the test sets, and remembers what it was asked */
+function fakeAi(status: AiStatus = "ready") {
+  const sent: RequirementsRequest[] = [];
+  const replies = new Map<string, AiOutcome>();
+  const forgotten: string[] = [];
+  const ai: NonNullable<SessionDependencies["ai"]> = {
+    status: async () => status,
+    requestRequirements: async (_user, request) => {
+      if (status !== "ready") return { status, jobId: null };
+      sent.push(request);
+      return { status, jobId: request.requestId };
+    },
+    result: async (_user, jobId) => replies.get(jobId) ?? null,
+    forget: async (jobId) => {
+      forgotten.push(jobId);
+    },
+  };
+  return { ai, sent, replies, forgotten };
+}
+
+async function start(options: {
+  jobs: JobStore;
+  ai?: SessionDependencies["ai"];
+  sessions?: Record<string, CurrentSession>;
+  now?: () => Date;
+}) {
+  const sessions = options.sessions ?? {
+    "session=good": signedIn(randomUUID()),
+  };
+  app = await buildApp({
+    pingDatabase: async () => true,
+    handleAuth: async () => new Response(null),
+    publicApiUrl: `${ORIGIN}/api`,
+    webOrigin: ORIGIN,
+    currentSession: async (headers) =>
+      sessions[headers.get("cookie") ?? ""] ?? null,
+    accountSessions: UNREACHABLE as never,
+    signInMethods: UNREACHABLE as never,
+    accountDeletion: UNREACHABLE as never,
+    dataExport: UNREACHABLE as never,
+    content,
+    recall: UNREACHABLE as never,
+    practice: UNREACHABLE as never,
+    mistakes: UNREACHABLE as never,
+    marks: UNREACHABLE as never,
+    record: UNREACHABLE as never,
+    ranks: UNREACHABLE as never,
+    stamps: UNREACHABLE as never,
+    jobs: options.jobs,
+    ai: options.ai,
+    now: options.now ?? (() => NOW),
+  });
+  return app;
+}
+
+const newJob = (over: Record<string, unknown> = {}) => ({
+  id: randomUUID(),
+  title: "Backend Developer",
+  company: "Larkspur Payments",
+  interviewOn: "2027-01-12",
+  posting: POSTING,
+  ...over,
+});
+
+const headers = (cookie = "session=good") => ({ cookie, origin: ORIGIN });
+
+describe("job routes refuse bad requests before the store", () => {
+  it("answers 401 without a session", async () => {
+    const api = await start({ jobs: UNREACHABLE });
+    const id = randomUUID();
+    for (const route of [
+      { method: "GET" as const, url: "/v1/jobs" },
+      { method: "POST" as const, url: "/v1/jobs", payload: newJob() },
+      { method: "GET" as const, url: `/v1/jobs/${id}` },
+      { method: "DELETE" as const, url: `/v1/jobs/${id}` },
+    ]) {
+      const res = await api.inject({ ...route, headers: { origin: ORIGIN } });
+      expect(res.statusCode, route.url).toBe(401);
+    }
+  });
+
+  it("refuses a posting from another site", async () => {
+    const api = await start({ jobs: UNREACHABLE });
+    const res = await api.inject({
+      method: "POST",
+      url: "/v1/jobs",
+      headers: { cookie: "session=good", origin: "https://evil.test" },
+      payload: newJob(),
+    });
+    expect(res.statusCode).toBe(403);
+  });
+
+  it("refuses a posting that's too long, holds control characters, or has extra fields", async () => {
+    const api = await start({ jobs: UNREACHABLE });
+    for (const payload of [
+      newJob({ posting: "a".repeat(20001) }),
+      newJob({ posting: "Design APIs\u0000" }),
+      newJob({ title: "" }),
+      newJob({ interviewOn: "next week" }),
+      { ...newJob(), userId: randomUUID() },
+    ]) {
+      const res = await api.inject({
+        method: "POST",
+        url: "/v1/jobs",
+        headers: headers(),
+        payload,
+      });
+      expect(res.statusCode).toBe(400);
+    }
+  });
+
+  it("refuses an id that isn't a UUID", async () => {
+    const api = await start({ jobs: UNREACHABLE });
+    const res = await api.inject({
+      method: "GET",
+      url: "/v1/jobs/1",
+      headers: headers(),
+    });
+    expect(res.statusCode).toBe(400);
+  });
+});
+
+describe("skill choices", () => {
+  it("lists every skill in the lessons with its name and track", () => {
+    expect(skillChoices(content.chapters)).toContainEqual({
+      ...CENTS,
+      name: "Store money as whole cents",
+      track: "Sample track",
+    });
+  });
+});
+
+describe.skipIf(!url)("job routes against Postgres", () => {
+  const database = createDatabase(url ?? "");
+  const store = createJobStore(database.db);
+  const users = testUsers(database.db);
+
+  afterAll(async () => {
+    await users.removeAll();
+    await database.close();
+  });
+
+  async function learner() {
+    const id = await users.create();
+    return { "session=good": signedIn(id) };
+  }
+
+  async function create(api: NonNullable<typeof app>, payload = newJob()) {
+    const res = await api.inject({
+      method: "POST",
+      url: "/v1/jobs",
+      headers: headers(),
+      payload,
+    });
+    return { res, body: res.json() as JobResponse, payload };
+  }
+
+  it("says why a posting can't be sent, and keeps nothing", async () => {
+    const cases: [AiStatus, number, string][] = [
+      ["off", 403, JOB_ERRORS.aiOff],
+      ["not_allowed", 403, JOB_ERRORS.aiNotAllowed],
+      ["cap_reached", 409, JOB_ERRORS.aiCapReached],
+    ];
+    for (const [status, code, error] of cases) {
+      const sessions = await learner();
+      const api = await start({ jobs: store, ai: fakeAi(status).ai, sessions });
+      const { res } = await create(api);
+      expect(res.statusCode).toBe(code);
+      expect(res.json().code).toBe(error);
+      const list = await api.inject({
+        method: "GET",
+        url: "/v1/jobs",
+        headers: headers(),
+      });
+      expect(list.json().jobs).toEqual([]);
+      await api.close();
+      app = undefined;
+    }
+  });
+
+  it("sends the posting with the skill list, and stores a retry once", async () => {
+    const { ai, sent } = fakeAi();
+    const api = await start({ jobs: store, ai, sessions: await learner() });
+    const { res, body, payload } = await create(api);
+    expect(res.statusCode).toBe(201);
+    expect(body).toMatchObject({ status: "reading", requirements: [] });
+    expect(sent[0]?.posting).toBe(POSTING);
+    expect(sent[0]?.skills).toContainEqual({
+      key: "sample/splitting-amounts/whole-cents",
+      name: "Store money as whole cents",
+      track: "Sample track",
+    });
+    const again = await create(api, payload);
+    expect(again.res.statusCode).toBe(200);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("keeps only real quotes and real skills from the reply", async () => {
+    const { ai, sent, replies, forgotten } = fakeAi();
+    const api = await start({ jobs: store, ai, sessions: await learner() });
+    const { body } = await create(api);
+    const requestId = sent[0]?.requestId ?? "";
+    replies.set(requestId, {
+      outcome: "done",
+      final: true,
+      result: {
+        requirements: [
+          {
+            quote: "Store money as whole cents in every table",
+            required: true,
+            skill: "sample/splitting-amounts/whole-cents",
+          },
+          // Not in the posting, so it's never shown
+          { quote: "Ten years of Rust", required: true, skill: null },
+          // A made-up skill becomes not covered
+          {
+            quote: "Kotlin services on the JVM",
+            required: true,
+            skill: "sample/kotlin/jvm",
+          },
+        ],
+      },
+    });
+    const res = await api.inject({
+      method: "GET",
+      url: `/v1/jobs/${body.id}`,
+      headers: headers(),
+    });
+    const job = res.json() as JobResponse;
+    expect(job.status).toBe("checking");
+    expect(job.requirements).toEqual([
+      {
+        quote: "Store money as whole cents in every table",
+        required: true,
+        skill: {
+          ...CENTS,
+          name: "Store money as whole cents",
+          track: "Sample track",
+        },
+        added: false,
+      },
+      {
+        quote: "Kotlin services on the JVM",
+        required: true,
+        skill: null,
+        added: false,
+      },
+    ]);
+    expect(job.choices.length).toBeGreaterThan(0);
+    // The reply's copy of the posting's lines is dropped once it's saved
+    expect(forgotten).toContain(requestId);
+  });
+
+  it("marks a failed read, and reads it again on request", async () => {
+    const { ai, sent, replies } = fakeAi();
+    const api = await start({ jobs: store, ai, sessions: await learner() });
+    const { body } = await create(api);
+    replies.set(sent[0]?.requestId ?? "", {
+      outcome: "timed_out",
+      final: true,
+      result: null,
+    });
+    const listed = await api.inject({
+      method: "GET",
+      url: "/v1/jobs",
+      headers: headers(),
+    });
+    expect(listed.json().jobs[0]).toMatchObject({ status: "read_failed" });
+
+    const retry = await api.inject({
+      method: "POST",
+      url: `/v1/jobs/${body.id}/read`,
+      headers: headers(),
+    });
+    expect(retry.statusCode).toBe(200);
+    expect(retry.json().status).toBe("reading");
+    expect(sent).toHaveLength(2);
+    expect(sent[1]?.requestId).not.toBe(sent[0]?.requestId);
+  });
+
+  it("gives up on a read that never answers", async () => {
+    let at = NOW;
+    const { ai } = fakeAi();
+    const api = await start({
+      jobs: store,
+      ai,
+      sessions: await learner(),
+      now: () => at,
+    });
+    const { body } = await create(api);
+    at = new Date(NOW.getTime() + READ_TIMEOUT_MS + 1000);
+    const res = await api.inject({
+      method: "GET",
+      url: `/v1/jobs/${body.id}`,
+      headers: headers(),
+    });
+    expect(res.json().status).toBe("read_failed");
+  });
+
+  it("saves the learner's match, marks their own lines, and refuses unknown skills", async () => {
+    const { ai, sent, replies } = fakeAi();
+    const api = await start({ jobs: store, ai, sessions: await learner() });
+    const { body } = await create(api);
+    replies.set(sent[0]?.requestId ?? "", {
+      outcome: "done",
+      final: true,
+      result: { requirements: [] },
+    });
+    // Nothing is planned until the match is checked
+    const early = await api.inject({
+      method: "POST",
+      url: `/v1/jobs/${body.id}/active`,
+      headers: headers(),
+    });
+    expect(early.statusCode).toBe(409);
+
+    const unknown = await api.inject({
+      method: "PUT",
+      url: `/v1/jobs/${body.id}/requirements`,
+      headers: headers(),
+      payload: {
+        requirements: [
+          {
+            quote: "Kotlin",
+            required: true,
+            skill: { ...CENTS, skillId: "made-up" },
+          },
+        ],
+      },
+    });
+    expect(unknown.statusCode).toBe(422);
+    expect(unknown.json().code).toBe(JOB_ERRORS.unknownSkill);
+
+    const saved = await api.inject({
+      method: "PUT",
+      url: `/v1/jobs/${body.id}/requirements`,
+      headers: headers(),
+      payload: {
+        requirements: [
+          { quote: "Store money as whole cents", required: true, skill: CENTS },
+          { quote: "Talks to customers", required: false, skill: null },
+        ],
+      },
+    });
+    expect(saved.statusCode).toBe(200);
+    const job = saved.json() as JobResponse;
+    expect(job).toMatchObject({
+      status: "confirmed",
+      active: true,
+      total: 2,
+      covered: 1,
+    });
+    expect(job.requirements.map((item) => item.added)).toEqual([false, true]);
+  });
+
+  it("answers 404 for another learner's job, everywhere", async () => {
+    const { ai } = fakeAi();
+    const owner = await start({ jobs: store, ai, sessions: await learner() });
+    const { body } = await create(owner);
+    await owner.close();
+    const api = await start({ jobs: store, ai, sessions: await learner() });
+    const id = body.id;
+    for (const route of [
+      { method: "GET" as const, url: `/v1/jobs/${id}` },
+      { method: "POST" as const, url: `/v1/jobs/${id}/read` },
+      { method: "POST" as const, url: `/v1/jobs/${id}/active` },
+      {
+        method: "PUT" as const,
+        url: `/v1/jobs/${id}/requirements`,
+        payload: { requirements: [] },
+      },
+      { method: "DELETE" as const, url: `/v1/jobs/${id}` },
+    ]) {
+      const res = await api.inject({ ...route, headers: headers() });
+      expect(res.statusCode, `${route.method} ${route.url}`).toBe(404);
+    }
+    // Reusing the id from another account doesn't reach their job
+    const taken = await create(api, newJob({ id }));
+    expect(taken.res.statusCode).toBe(422);
+  });
+
+  it("deletes a job and its queued text", async () => {
+    const { ai, sent, forgotten } = fakeAi();
+    const api = await start({ jobs: store, ai, sessions: await learner() });
+    const { body } = await create(api);
+    const res = await api.inject({
+      method: "DELETE",
+      url: `/v1/jobs/${body.id}`,
+      headers: headers(),
+    });
+    expect(res.statusCode).toBe(204);
+    expect(forgotten).toContain(sent[0]?.requestId);
+    const after = await api.inject({
+      method: "GET",
+      url: `/v1/jobs/${body.id}`,
+      headers: headers(),
+    });
+    expect(after.statusCode).toBe(404);
+  });
+
+  it("keeps HTML in a posting as plain text", async () => {
+    const { ai, sent } = fakeAi();
+    const api = await start({ jobs: store, ai, sessions: await learner() });
+    for (const attack of HTML_ATTACKS) {
+      const { res } = await create(
+        api,
+        newJob({ title: attack, posting: attack }),
+      );
+      expect(res.statusCode).toBe(201);
+      expect(res.json().title).toBe(attack.trim());
+      expect(res.headers["content-type"]).toContain("application/json");
+    }
+    expect(sent.length).toBe(HTML_ATTACKS.length);
+  });
+
+  it("limits how many postings one learner can send in a minute", async () => {
+    const { ai } = fakeAi();
+    const api = await start({ jobs: store, ai, sessions: await learner() });
+    const codes: number[] = [];
+    for (let i = 0; i <= JOB_LIMITS.postings; i++) {
+      codes.push((await create(api)).res.statusCode);
+    }
+    expect(codes.at(-1)).toBe(429);
+  });
+});

@@ -39,6 +39,7 @@ function fakeLedger(spent = 0, done = false) {
       rows.push(row);
     },
     latest: async () => null,
+    forget: async () => {},
   };
   return { ledger, rows };
 }
@@ -58,6 +59,10 @@ function failing(err: unknown) {
     name: "anthropic",
     model: "claude-haiku-5-5",
     feedback: async () => {
+      calls++;
+      throw err;
+    },
+    requirements: async () => {
       calls++;
       throw err;
     },
@@ -125,7 +130,14 @@ describe("AI worker", () => {
       output: { failure: "cap_reached" },
     });
     expect(calls()).toBe(0);
-    expect(rows).toHaveLength(0);
+    // A free row that says the job ended, so the page stops waiting
+    expect(rows).toEqual([
+      expect.objectContaining({
+        outcome: "cap_reached",
+        costMicroUsd: 0,
+        final: true,
+      }),
+    ]);
     expect(lines[0]?.message).toBe("AI cap reached, job not sent");
   });
 
@@ -140,7 +152,11 @@ describe("AI worker", () => {
       status: "deadletter",
       output: { failure: "refused" },
     });
-    expect(rows[0]).toMatchObject({ outcome: "refused", costMicroUsd: 105 });
+    expect(rows[0]).toMatchObject({
+      outcome: "refused",
+      costMicroUsd: 105,
+      final: true,
+    });
   });
 
   it("retries a timeout and records nothing, since nothing was billed", async () => {
@@ -154,8 +170,65 @@ describe("AI worker", () => {
     expect(rows).toHaveLength(0);
   });
 
+  it("records a free final row when the last try times out", async () => {
+    const { ledger, rows } = fakeLedger();
+    const { provider } = failing(new AiReplyError("timed_out", null, true));
+    await handler(provider, ledger, fakeLog().log)([job(3)]);
+    expect(rows).toEqual([
+      expect.objectContaining({
+        attempt: 4,
+        outcome: "timed_out",
+        costMicroUsd: 0,
+        final: true,
+      }),
+    ]);
+  });
+
+  it("reads a posting and keeps the requirements as the reply", async () => {
+    const { ledger, rows } = fakeLedger();
+    const requestId = randomUUID();
+    const one = {
+      id: requestId,
+      retryCount: 0,
+      data: {
+        kind: "requirements",
+        userId: randomUUID(),
+        request: {
+          requestId,
+          posting: "- API design for public services",
+          skills: [
+            {
+              key: "design/apis/api-design",
+              name: "API design",
+              track: "Design",
+            },
+          ],
+        },
+      },
+    } as Job<AiJob>;
+    const [result] = await handler(
+      createMockProvider(),
+      ledger,
+      fakeLog().log,
+    )([one]);
+    expect(result?.status).toBe("completed");
+    expect(rows[0]).toMatchObject({
+      kind: "requirements",
+      final: true,
+      result: {
+        requirements: [
+          {
+            quote: "API design for public services",
+            required: true,
+            skill: "design/apis/api-design",
+          },
+        ],
+      },
+    });
+  });
+
   it("gives up at once on an error retrying can't fix", async () => {
-    const { ledger } = fakeLedger();
+    const { ledger, rows } = fakeLedger();
     const bad = Object.assign(new Error(`401 ${SECRET_ANSWER}`), {
       name: "AuthenticationError",
       status: 401,
@@ -171,6 +244,7 @@ describe("AI worker", () => {
       error: "AuthenticationError",
       status: 401,
     });
+    expect(rows[0]).toMatchObject({ outcome: "rejected", final: true });
   });
 
   it("never puts the submission in a log line", async () => {

@@ -1,6 +1,6 @@
 import { and, eq, like, or } from "drizzle-orm";
 import type { Database } from "../db/client.ts";
-import { rateLimits, users, verifications } from "../db/schema.ts";
+import { aiCalls, rateLimits, users, verifications } from "../db/schema.ts";
 import { accountDeleted } from "../mail/emails.ts";
 import type { Mailer } from "../mail/mailer.ts";
 import { CONFIRM_KEY_PREFIX } from "./account-sessions.ts";
@@ -71,7 +71,12 @@ export function createAccountDeletion({
         await tx
           .delete(rateLimits)
           .where(eq(rateLimits.key, `${CONFIRM_KEY_PREFIX}${userId}`));
-        // Sessions, sign-in methods, and unlink records go with the user
+        // The spend stays for the month's cap, but replies can hold the learner's text
+        await tx
+          .update(aiCalls)
+          .set({ result: null })
+          .where(eq(aiCalls.userId, userId));
+        // Sessions, sign-in methods, jobs, and unlink records go with the user
         await tx.delete(users).where(eq(users.id, userId));
       });
 

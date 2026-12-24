@@ -37,12 +37,19 @@ const SESSIONS: Record<string, CurrentSession> = {
 
 // Answers like the real service, from the owner setting alone
 const settings = readAiSettings({ OWNER_EMAIL: "rowan@meritory.test" });
-const fakeAi: Pick<AiService, "status"> = {
+type Ai = Pick<
+  AiService,
+  "status" | "requestRequirements" | "result" | "forget"
+>;
+const fakeAi: Ai = {
   status: async (user) =>
     user.email === settings.ownerEmail ? "ready" : "not_allowed",
+  requestRequirements: UNREACHABLE as never,
+  result: UNREACHABLE as never,
+  forget: UNREACHABLE as never,
 };
 
-async function start(ai?: Pick<AiService, "status">) {
+async function start(ai?: Ai) {
   app = await buildApp({
     pingDatabase: async () => true,
     handleAuth: async () => new Response(null),

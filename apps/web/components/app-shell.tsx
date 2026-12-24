@@ -19,6 +19,7 @@ type Page =
   | "mistakes"
   | "skill-map"
   | "progress"
+  | "jobs"
   | "settings";
 
 function NavItem({
@@ -81,7 +82,8 @@ export function AppShell({
   children,
 }: {
   page: Page;
-  user: { id: string; name: string; timeZone: string };
+  /** Owner marks the account that runs the AI, the only one with Jobs for now */
+  user: { id: string; name: string; timeZone: string; owner?: boolean };
   children: ReactNode;
 }) {
   return (
@@ -110,6 +112,11 @@ export function AppShell({
           <NavItem href="/progress" current={page === "progress"}>
             Progress
           </NavItem>
+          {user.owner && (
+            <NavItem href="/jobs" current={page === "jobs"}>
+              Jobs
+            </NavItem>
+          )}
         </div>
         <div className="order-2 ml-auto flex min-w-0 items-center gap-1 md:contents">
           <NavItem href="/settings" current={page === "settings"}>

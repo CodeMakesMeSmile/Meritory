@@ -2,6 +2,8 @@ import "server-only";
 import type {
   ContentResponse,
   InterviewDateResponse,
+  JobResponse,
+  JobsResponse,
   MarksResponse,
   MeResponse,
   MistakesResponse,
@@ -99,6 +101,26 @@ export function getToday(path: string): Promise<TodayResponse> {
 
 export function getMixedPractice(path: string): Promise<MixedPracticeResponse> {
   return serverGet<MixedPracticeResponse>("/v1/practice/mixed", path);
+}
+
+export function getJobs(path: string): Promise<JobsResponse> {
+  return serverGet<JobsResponse>("/v1/jobs", path);
+}
+
+/** One job, or null when it isn't this learner's */
+export async function getJobById(
+  id: string,
+  path: string,
+): Promise<JobResponse | null> {
+  const cookie = (await headers()).get("cookie") ?? "";
+  const res = await fetch(`${API_ORIGIN}/v1/jobs/${encodeURIComponent(id)}`, {
+    headers: { cookie },
+    cache: "no-store",
+  });
+  if (res.status === 401) redirect(`/sign-in?next=${encodeURIComponent(path)}`);
+  if (res.status === 404 || res.status === 400) return null;
+  if (!res.ok) throw new Error(`GET /v1/jobs/:id failed with ${res.status}`);
+  return (await res.json()) as JobResponse;
 }
 
 export function getMistakes(path: string): Promise<MistakesResponse> {

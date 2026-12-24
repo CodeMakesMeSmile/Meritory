@@ -168,6 +168,34 @@ const ExportedStamp = Type.Object(
   { additionalProperties: false },
 );
 
+const ExportedJob = Type.Object(
+  {
+    title: Type.String(),
+    company: Type.String(),
+    interviewOn: Nullable(Day),
+    posting: Type.String(),
+    status: Type.String(),
+    active: Type.Boolean(),
+    createdAt: Time,
+    confirmedAt: Nullable(Time),
+    requirements: Type.Array(
+      Type.Object(
+        {
+          quote: Type.String(),
+          required: Type.Boolean(),
+          trackId: Nullable(Type.String()),
+          chapterId: Nullable(Type.String()),
+          skillId: Nullable(Type.String()),
+          /** Written by the learner rather than found in the posting */
+          added: Type.Boolean(),
+        },
+        { additionalProperties: false },
+      ),
+    ),
+  },
+  { additionalProperties: false },
+);
+
 /** A copy of everything the learner made, in one file */
 export const DataExportResponse = Type.Object(
   {
@@ -188,6 +216,7 @@ export const DataExportResponse = Type.Object(
     practiceSessions: Type.Array(ExportedPracticeSession),
     mistakes: Type.Array(ExportedMistake),
     recallReviews: Type.Array(ExportedReview),
+    jobs: Type.Array(ExportedJob),
     marks: Type.Array(ExportedMark),
     practiceGoal: ExportedPracticeGoal,
     awayWeeks: Type.Array(ExportedAwayWeek),
