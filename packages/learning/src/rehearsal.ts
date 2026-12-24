@@ -1,4 +1,4 @@
-import { interviewStatus } from "./interview.ts";
+import { interviewStatus, isCalendarDate } from "./interview.ts";
 import { type RehearsalMinutes, SUGGESTED_SETTINGS } from "./settings.ts";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -49,6 +49,8 @@ export function rehearsalDue({
 }): boolean {
   return (
     !finishedThisWeek &&
+    // A date that isn't one suggests nothing, so Today still loads
+    (interviewDate === null || isCalendarDate(interviewDate)) &&
     interviewStatus(interviewDate, today, interviewWeeks) === "on"
   );
 }
@@ -62,6 +64,8 @@ export interface RehearsalExercise {
 export interface FinishedSession extends RehearsalExercise {
   mode: "practice" | "rehearsal";
   finishedAt: Date;
+  /** Null when the rubric changed during the session */
+  passed: boolean | null;
 }
 
 const chapterKey = (at: RehearsalExercise) => `${at.trackId}/${at.chapterId}`;
@@ -69,28 +73,36 @@ const exerciseKey = (at: RehearsalExercise) => `${at.trackId}/${at.exerciseId}`;
 
 /**
  * The exercise to rehearse, out of the ones in chapters with a finished
- * session: one never rehearsed, then the one rehearsed longest ago
+ * practice session: one never rehearsed, then the one rehearsed longest ago.
+ * Between two of those, one not passed yet comes first, since it's still new.
  */
 export function pickRehearsal<T extends RehearsalExercise>(
   /** Exercises that have a rehearsal, in content order */
   exercises: readonly T[],
   finished: readonly FinishedSession[],
 ): T | null {
-  const practised = new Set(finished.map(chapterKey));
+  const practised = new Set<string>();
+  const solved = new Set<string>();
   const rehearsedAt = new Map<string, number>();
   for (const session of finished) {
-    if (session.mode !== "rehearsal") continue;
+    if (session.passed) solved.add(exerciseKey(session));
+    if (session.mode !== "rehearsal") {
+      // A rehearsal alone doesn't make its chapter practised
+      practised.add(chapterKey(session));
+      continue;
+    }
     const key = exerciseKey(session);
     const at = session.finishedAt.getTime();
     rehearsedAt.set(key, Math.max(at, rehearsedAt.get(key) ?? at));
   }
-  // Never rehearsed first, and content order breaks a tie, since the sort is stable
+  // Never rehearsed first, and content order breaks the last tie, since the sort is stable
   const [pick] = exercises
     .filter((exercise) => practised.has(chapterKey(exercise)))
     .sort(
       (a, b) =>
         (rehearsedAt.get(exerciseKey(a)) ?? -1) -
-        (rehearsedAt.get(exerciseKey(b)) ?? -1),
+          (rehearsedAt.get(exerciseKey(b)) ?? -1) ||
+        Number(solved.has(exerciseKey(a))) - Number(solved.has(exerciseKey(b))),
     );
   return pick ?? null;
 }

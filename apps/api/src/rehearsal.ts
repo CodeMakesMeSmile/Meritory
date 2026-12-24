@@ -10,7 +10,7 @@ import type { ExerciseKey, ServedChapter } from "./content.ts";
 
 type Finished = Pick<
   FinishedPractice,
-  "trackId" | "chapterId" | "exerciseId" | "mode" | "finishedAt"
+  "trackId" | "chapterId" | "exerciseId" | "mode" | "finishedAt" | "passed"
 >;
 
 export interface RehearsalPick extends ExerciseKey {
@@ -22,8 +22,8 @@ export interface RehearsalPick extends ExerciseKey {
 
 /**
  * The week's timed rehearsal while the interview weeks are on: a design
- * exercise with a clock, from a chapter with a finished session. It's one a
- * week, so nothing comes back once a rehearsal finished since Monday.
+ * exercise with a clock, from a chapter with a finished practice session.
+ * It's one a week, so nothing comes back once a rehearsal finished since Monday.
  */
 export function suggestRehearsal({
   chapters,
@@ -42,7 +42,7 @@ export function suggestRehearsal({
   today: string;
   /** Monday at the start of the learner's day */
   weekStart: Date;
-  /** Exercises a due check is waiting on, which a rehearsal would spoil */
+  /** Exercises an open check is waiting on, due or not, which a rehearsal would spoil */
   owed?: readonly ExerciseKey[];
 }): RehearsalPick | null {
   const finishedThisWeek = finished.some(
@@ -61,8 +61,9 @@ export function suggestRehearsal({
   }
   const timed = chapters.flatMap(({ trackId, chapterId, exercises = [] }) =>
     exercises.flatMap((exercise) => {
+      // A decision record has a brief, and isn't rehearsed against the clock
       const minutes =
-        exercise.kind === "design"
+        exercise.kind === "design" && !exercise.brief
           ? rehearsalLength(exercise.rubric.id, settings.rehearsalMinutes)
           : null;
       const kept = owed.some(

@@ -661,6 +661,7 @@ describe.skipIf(!url)("the Today route against Postgres", () => {
     await finish(0, "practice");
     await finish(1, "practice");
     const { items, rehearsal } = await listed(0);
+    // The other exercise is new, but its check is set for 3 days on, so it's kept for that
     expect(rehearsal).toEqual({
       kind: "rehearsal",
       ...CHAPTER,

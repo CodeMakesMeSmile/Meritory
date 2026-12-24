@@ -244,7 +244,11 @@ interface TitledCheck extends ScheduledCheck {
 }
 
 async function checksDue(
-  { store, mistakes, chapters }: PracticeReads,
+  {
+    store,
+    mistakes,
+    chapters,
+  }: Pick<PracticeReads, "store" | "mistakes" | "chapters">,
   userId: string,
   today: string,
 ): Promise<TitledCheck[]> {
@@ -274,6 +278,22 @@ async function checksDue(
       forTitle: missedTitle(chapters, { ...check, exerciseId: forExerciseId }),
     }));
   return [...others, ...checks].sort((a, b) => a.dueOn.localeCompare(b.dueOn));
+}
+
+// Later than any day a check can be set for
+const ANY_DAY = "9999-12-31";
+
+/** The exercise each open check waits on, whether or not its day has come */
+export async function checkedExercises(
+  deps: Pick<PracticeReads, "store" | "mistakes" | "chapters">,
+  userId: string,
+): Promise<ExerciseKey[]> {
+  const open = await checksDue(deps, userId, ANY_DAY);
+  return open.map(({ trackId, chapterId, exerciseId }) => ({
+    trackId,
+    chapterId,
+    exerciseId,
+  }));
 }
 
 /** Transfer checks due on or before the learner's day, whose exercises are still in the content */

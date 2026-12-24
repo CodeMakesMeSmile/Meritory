@@ -21,7 +21,7 @@ import { activePlan } from "./jobs.ts";
 import { openMistakes } from "./mistakes.ts";
 import { mixedPool } from "./mixed.ts";
 import { planNext } from "./plan.ts";
-import { transferChecks } from "./practice.ts";
+import { checkedExercises, transferChecks } from "./practice.ts";
 import { type PriorityPick, pickPriority } from "./priority.ts";
 import { companyDue, recallDue } from "./recall.ts";
 import { type RehearsalPick, suggestRehearsal } from "./rehearsal.ts";
@@ -205,6 +205,13 @@ export async function registerTodayRoutes(
           )
         : [];
       const { timeZone, learner, interviewDate } = settings;
+      // Read only with a date set, since nothing else needs checks that aren't due yet
+      const owed = interviewDate
+        ? await checkedExercises(
+            { store: deps.practice, mistakes: deps.mistakes, chapters },
+            user.id,
+          )
+        : [];
       const dayOf = (time: Date) =>
         recallDate(time, timeZone, learner.dayStartsAt);
       const tracks = [...new Set(chapters.map(({ trackId }) => trackId))];
@@ -230,7 +237,7 @@ export async function registerTodayRoutes(
           settings: learner,
           today,
           weekStart: weekStart(now(), timeZone, learner.dayStartsAt),
-          owed: checks,
+          owed,
         }),
         mixed: mixedToday ? 0 : mixedPool(chapters, finished).length,
         priority: pickPriority({ chapters, levels, finished, today, dayOf }),

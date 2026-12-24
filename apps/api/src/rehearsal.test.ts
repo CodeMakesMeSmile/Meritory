@@ -65,12 +65,14 @@ const session = (
   mode: "practice" | "rehearsal",
   finishedAt: string,
   trackId = "design",
+  passed: boolean | null = false,
 ) => ({
   trackId,
   chapterId,
   exerciseId,
   mode,
   finishedAt: new Date(finishedAt),
+  passed,
 });
 
 const PRACTISED = [
@@ -99,7 +101,46 @@ describe("suggestRehearsal", () => {
     });
   });
 
-  it("leaves out an exercise a due check is waiting on", () => {
+  it("leaves out a decision record, which has no rehearsal", () => {
+    const chapters = CHAPTERS.map((chapter) => ({
+      ...chapter,
+      exercises: chapter.exercises?.map((e) =>
+        e.id === "feed-cache"
+          ? { ...e, brief: { patterns: [], facts: [], known: [] } }
+          : e,
+      ),
+    }));
+    expect(suggest({ chapters })?.exerciseId).toBe("cache-classes");
+  });
+
+  it("prefers an exercise the learner hasn't passed yet", () => {
+    const finished = [
+      session(
+        "caching",
+        "feed-cache",
+        "practice",
+        "2026-12-16T15:00:00Z",
+        "design",
+        true,
+      ),
+    ];
+    expect(suggest({ finished })?.exerciseId).toBe("cache-classes");
+  });
+
+  it("doesn't open a chapter from a rehearsal alone", () => {
+    const finished = [
+      session("caching", "feed-cache", "rehearsal", "2026-12-01T15:00:00Z"),
+    ];
+    expect(suggest({ finished })).toBeNull();
+  });
+
+  it("suggests nothing for an interview date that isn't one", () => {
+    for (const interviewDate of ["infinity", "garbage", "2026-02-30"]) {
+      expect(suggest({ interviewDate })).toBeNull();
+    }
+  });
+
+  it("leaves out an exercise an open check is waiting on", () => {
     const check = {
       trackId: "design",
       chapterId: "caching",
@@ -234,6 +275,7 @@ describe("suggestRehearsal", () => {
 
   it("moves to the one rehearsed longest ago once every one is rehearsed", () => {
     const finished = [
+      ...PRACTISED,
       session("caching", "feed-cache", "rehearsal", "2026-12-02T15:00:00Z"),
       session("caching", "cache-classes", "rehearsal", "2026-11-25T15:00:00Z"),
     ];

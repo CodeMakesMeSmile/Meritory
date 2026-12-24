@@ -64,6 +64,12 @@ describe("rehearsalDue", () => {
     expect(due("2026-11-04", { interviewWeeks: 8 })).toBe(false);
   });
 
+  it("is never due for a date that isn't one, and doesn't throw", () => {
+    for (const interviewDate of ["infinity", "garbage", "2026-02-30", ""]) {
+      expect(due("2026-12-17", { interviewDate })).toBe(false);
+    }
+  });
+
   it("is never due without an interview date", () => {
     expect(due("2026-12-17", { interviewDate: null })).toBe(false);
   });
@@ -91,10 +97,12 @@ describe("pickRehearsal", () => {
     exerciseId: string,
     mode: FinishedSession["mode"],
     day: string,
+    passed: boolean | null = false,
   ): FinishedSession => ({
     ...exercise(chapterId, exerciseId),
     mode,
     finishedAt: new Date(`${day}T15:00:00Z`),
+    passed,
   });
   const id = (finished: FinishedSession[], exercises = EXERCISES) =>
     pickRehearsal(exercises, finished)?.exerciseId ?? null;
@@ -107,6 +115,48 @@ describe("pickRehearsal", () => {
     expect(
       id([session("caching", "feed-cache", "practice", "2026-12-01")], []),
     ).toBeNull();
+  });
+
+  it("doesn't count a chapter as practised from a rehearsal alone", () => {
+    expect(
+      id([session("caching", "feed-cache", "rehearsal", "2026-12-01")]),
+    ).toBeNull();
+    // Practice in another chapter doesn't open this one
+    expect(
+      id([
+        session("caching", "feed-cache", "rehearsal", "2026-12-01"),
+        session("queues", "order-queue", "practice", "2026-12-02"),
+      ]),
+    ).toBe("order-queue");
+  });
+
+  it("takes one not passed yet before one that was, among the never rehearsed", () => {
+    const passed = session(
+      "caching",
+      "feed-cache",
+      "practice",
+      "2026-12-01",
+      true,
+    );
+    expect(id([passed])).toBe("image-cache");
+    // A session whose rubric changed has no result, so it isn't a pass
+    expect(
+      id([session("caching", "feed-cache", "practice", "2026-12-01", null)]),
+    ).toBe("feed-cache");
+    // With every one passed, content order decides
+    expect(
+      id([
+        passed,
+        session("caching", "image-cache", "practice", "2026-12-02", true),
+      ]),
+    ).toBe("feed-cache");
+    // Never rehearsed still comes before not passed
+    expect(
+      id([
+        passed,
+        session("caching", "image-cache", "rehearsal", "2026-12-03"),
+      ]),
+    ).toBe("feed-cache");
   });
 
   it("picks only from chapters with a finished session", () => {
@@ -151,6 +201,8 @@ describe("pickRehearsal", () => {
 
   it("takes the one rehearsed longest ago once all are rehearsed", () => {
     const all = [
+      session("caching", "feed-cache", "practice", "2026-11-20"),
+      session("queues", "order-queue", "practice", "2026-11-20"),
       session("caching", "feed-cache", "rehearsal", "2026-12-03"),
       session("caching", "image-cache", "rehearsal", "2026-12-01"),
       session("queues", "order-queue", "rehearsal", "2026-12-02"),
@@ -167,6 +219,8 @@ describe("pickRehearsal", () => {
 
   it("breaks a tie by content order, whatever order sessions come in", () => {
     const tied = [
+      session("queues", "order-queue", "practice", "2026-11-20"),
+      session("caching", "image-cache", "practice", "2026-11-20"),
       session("queues", "order-queue", "rehearsal", "2026-12-03"),
       session("caching", "image-cache", "rehearsal", "2026-12-03"),
       session("caching", "feed-cache", "rehearsal", "2026-12-03"),
