@@ -313,4 +313,6 @@ export const PRACTICE_ERRORS = {
   noRun: "practice_no_run",
   causeDoesntFit: "practice_cause_doesnt_fit",
   lineNeeded: "practice_line_needed",
+  paused: "practice_paused",
+  recordIncomplete: "practice_record_incomplete",
 } as const;
