@@ -7,6 +7,9 @@ import {
   type AiStatus,
   createDatabase,
   createJobStore,
+  createMistakeStore,
+  createPracticeStore,
+  createRecallStore,
   type JobStore,
 } from "@meritory/server";
 import { testUsers } from "@meritory/server/testing";
@@ -83,6 +86,8 @@ async function start(options: {
   ai?: SessionDependencies["ai"];
   sessions?: Record<string, CurrentSession>;
   now?: () => Date;
+  /** Real stores for the plan and Today, which read levels and started chapters */
+  stores?: Pick<SessionDependencies, "recall" | "practice" | "mistakes">;
 }) {
   const sessions = options.sessions ?? {
     "session=good": signedIn(randomUUID()),
@@ -106,6 +111,7 @@ async function start(options: {
     record: UNREACHABLE as never,
     ranks: UNREACHABLE as never,
     stamps: UNREACHABLE as never,
+    ...options.stores,
     jobs: options.jobs,
     ai: options.ai,
     now: options.now ?? (() => NOW),
@@ -194,6 +200,15 @@ describe.skipIf(!url)("job routes against Postgres", () => {
   const database = createDatabase(url ?? "");
   const store = createJobStore(database.db);
   const users = testUsers(database.db);
+  const stores = {
+    recall: createRecallStore(database.db),
+    practice: createPracticeStore(database.db, {
+      maxRuns: 100,
+      deadlineGraceMs: 30_000,
+      listed: 20,
+    }),
+    mistakes: createMistakeStore(database.db),
+  };
 
   afterAll(async () => {
     await users.removeAll();
@@ -413,6 +428,226 @@ describe.skipIf(!url)("job routes against Postgres", () => {
     expect(job.requirements.map((item) => item.added)).toEqual([false, true]);
   });
 
+  /** A job whose match the learner has saved */
+  async function confirmed(
+    api: NonNullable<typeof app>,
+    fake: ReturnType<typeof fakeAi>,
+  ) {
+    const { body } = await create(api);
+    fake.replies.set(fake.sent.at(-1)?.requestId ?? "", {
+      outcome: "done",
+      final: true,
+      result: { requirements: [] },
+    });
+    const res = await api.inject({
+      method: "PUT",
+      url: `/v1/jobs/${body.id}/requirements`,
+      headers: headers(),
+      payload: {
+        requirements: [
+          {
+            quote: "Split an amount",
+            required: false,
+            skill: { ...CENTS, skillId: "fair-split" },
+          },
+          { quote: "Store money as whole cents", required: true, skill: CENTS },
+          { quote: "Talks to customers", required: true, skill: null },
+        ],
+      },
+    });
+    expect(res.statusCode).toBe(200);
+    return body.id;
+  }
+
+  it("plans a confirmed job: required skills first, then what no lesson covers", async () => {
+    const fake = fakeAi();
+    const { ai, sent, replies } = fake;
+    const api = await start({
+      jobs: store,
+      ai,
+      sessions: await learner(),
+      stores,
+    });
+    const reading = await create(api);
+    replies.set(sent[0]?.requestId ?? "", {
+      outcome: "done",
+      final: true,
+      result: { requirements: [] },
+    });
+    const early = await api.inject({
+      method: "GET",
+      url: `/v1/jobs/${reading.body.id}/plan`,
+      headers: headers(),
+    });
+    // Nothing is planned until the match is checked
+    expect(early.statusCode).toBe(409);
+    await api.inject({
+      method: "DELETE",
+      url: `/v1/jobs/${reading.body.id}`,
+      headers: headers(),
+    });
+
+    const id = await confirmed(api, fake);
+    const res = await api.inject({
+      method: "GET",
+      url: `/v1/jobs/${id}/plan`,
+      headers: headers(),
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({
+      job: { id, active: true, total: 3, covered: 2 },
+      daysLeft: 20,
+      learnFirst: [
+        { skillId: "whole-cents", required: true, asked: 1, level: "unseen" },
+        { skillId: "fair-split", required: false, asked: 1, level: "unseen" },
+      ],
+      notCovered: [{ quote: "Talks to customers", required: true }],
+      next: { trackId: "sample", chapterId: "splitting-amounts" },
+    });
+  });
+
+  it("changes a job's interview date, which recall then uses", async () => {
+    const fake = fakeAi();
+    const { ai } = fake;
+    const sessions = await learner();
+    const api = await start({ jobs: store, ai, sessions, stores });
+    const id = await confirmed(api, fake);
+    const userId = sessions["session=good"]?.user.id ?? "";
+    const bad = await api.inject({
+      method: "PUT",
+      url: `/v1/jobs/${id}/interview`,
+      headers: headers(),
+      payload: { interviewOn: "soon" },
+    });
+    expect(bad.statusCode).toBe(400);
+    const res = await api.inject({
+      method: "PUT",
+      url: `/v1/jobs/${id}/interview`,
+      headers: headers(),
+      payload: { interviewOn: "2027-02-01" },
+    });
+    expect(res.statusCode).toBe(204);
+    expect((await stores.recall.settings(userId)).interviewDate).toBe(
+      "2027-02-01",
+    );
+    const plan = await api.inject({
+      method: "GET",
+      url: `/v1/jobs/${id}/plan`,
+      headers: headers(),
+    });
+    expect(plan.json().daysLeft).toBe(40);
+
+    // A passed date still plans, counting back
+    await api.inject({
+      method: "PUT",
+      url: `/v1/jobs/${id}/interview`,
+      headers: headers(),
+      payload: { interviewOn: "2026-12-20" },
+    });
+    const passed = await api.inject({
+      method: "GET",
+      url: `/v1/jobs/${id}/plan`,
+      headers: headers(),
+    });
+    expect(passed.json().daysLeft).toBe(-3);
+
+    await api.inject({
+      method: "PUT",
+      url: `/v1/jobs/${id}/interview`,
+      headers: headers(),
+      payload: { interviewOn: null },
+    });
+    const none = await api.inject({
+      method: "GET",
+      url: `/v1/jobs/${id}/plan`,
+      headers: headers(),
+    });
+    expect(none.json().daysLeft).toBeNull();
+  });
+
+  it("switches the plan and the date to the job made active", async () => {
+    const fake = fakeAi();
+    const sessions = await learner();
+    const userId = sessions["session=good"]?.user.id ?? "";
+    const api = await start({ jobs: store, ai: fake.ai, sessions, stores });
+    const first = await confirmed(api, fake);
+    const second = await confirmed(api, fake);
+    await api.inject({
+      method: "PUT",
+      url: `/v1/jobs/${second}/interview`,
+      headers: headers(),
+      payload: { interviewOn: "2027-03-01" },
+    });
+    const plan = async (id: string) =>
+      (
+        await api.inject({
+          method: "GET",
+          url: `/v1/jobs/${id}/plan`,
+          headers: headers(),
+        })
+      ).json();
+    // The first confirmed job stays active until another is chosen
+    expect((await plan(first)).next).not.toBeNull();
+    expect((await plan(second)).next).toBeNull();
+    expect((await stores.recall.settings(userId)).interviewDate).toBe(
+      "2027-01-12",
+    );
+
+    const res = await api.inject({
+      method: "POST",
+      url: `/v1/jobs/${second}/active`,
+      headers: headers(),
+    });
+    expect(res.statusCode).toBe(204);
+    expect((await plan(first)).next).toBeNull();
+    expect((await plan(second)).next).not.toBeNull();
+    expect((await stores.recall.settings(userId)).interviewDate).toBe(
+      "2027-03-01",
+    );
+  });
+
+  it("points Today at the active job's next chapter and moves nothing due", async () => {
+    const fake = fakeAi();
+    const { ai } = fake;
+    const api = await start({
+      jobs: store,
+      ai,
+      sessions: await learner(),
+      stores,
+    });
+    const before = await api.inject({
+      method: "GET",
+      url: "/v1/today",
+      headers: headers(),
+    });
+    const id = await confirmed(api, fake);
+    const after = await api.inject({
+      method: "GET",
+      url: "/v1/today",
+      headers: headers(),
+    });
+    expect(after.statusCode).toBe(200);
+    expect(after.json().next).toEqual({
+      trackId: "sample",
+      chapterId: "splitting-amounts",
+    });
+    expect(after.json().top).toEqual(before.json().top);
+    expect(after.json().more).toEqual(before.json().more);
+
+    // Deleting the active job puts the usual order back
+    await api.inject({
+      method: "DELETE",
+      url: `/v1/jobs/${id}`,
+      headers: headers(),
+    });
+    const gone = await api.inject({
+      method: "GET",
+      url: "/v1/today",
+      headers: headers(),
+    });
+    expect(gone.json()).toEqual(before.json());
+  });
+
   it("answers 404 for another learner's job, everywhere", async () => {
     const { ai } = fakeAi();
     const owner = await start({ jobs: store, ai, sessions: await learner() });
@@ -428,6 +663,12 @@ describe.skipIf(!url)("job routes against Postgres", () => {
         method: "PUT" as const,
         url: `/v1/jobs/${id}/requirements`,
         payload: { requirements: [] },
+      },
+      { method: "GET" as const, url: `/v1/jobs/${id}/plan` },
+      {
+        method: "PUT" as const,
+        url: `/v1/jobs/${id}/interview`,
+        payload: { interviewOn: null },
       },
       { method: "DELETE" as const, url: `/v1/jobs/${id}` },
     ]) {

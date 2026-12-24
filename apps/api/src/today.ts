@@ -9,14 +9,17 @@ import {
 } from "@meritory/contracts";
 import { recallDate } from "@meritory/learning";
 import type {
+  JobStore,
   MistakeStore,
   PracticeStore,
   RecallStore,
 } from "@meritory/server";
 import type { FastifyInstance } from "fastify";
 import type { ChapterKey, ServedChapter } from "./content.ts";
+import { activePlan } from "./jobs.ts";
 import { openMistakes } from "./mistakes.ts";
 import { mixedPool } from "./mixed.ts";
+import { planNext } from "./plan.ts";
 import { transferChecks } from "./practice.ts";
 import { type PriorityPick, pickPriority } from "./priority.ts";
 import { recallDue } from "./recall.ts";
@@ -34,6 +37,8 @@ export interface TodayDependencies {
   today: (userId: string) => Promise<string>;
   /** The skill map's levels, so Today and the skill map agree */
   skillLevels: SkillLevels;
+  /** Saved jobs, whose active one picks the next chapter. Unset leaves the usual order. */
+  jobs?: JobStore;
 }
 
 /** Requests each user may make in a minute */
@@ -198,11 +203,28 @@ export async function registerTodayRoutes(
         mixed: mixedToday ? 0 : mixedPool(chapters, finished).length,
         priority: pickPriority({ chapters, levels, finished, today, dayOf }),
       });
+      // The active job only reorders new chapters, so nothing due moves
+      const forJob = deps.jobs
+        ? await activePlan(
+            {
+              store: deps.jobs,
+              chapters,
+              skillLevels: deps.skillLevels,
+              recall: deps.recall,
+            },
+            user.id,
+          )
+        : null;
+      const started = new Set(
+        due.chapters.map(({ trackId, chapterId }) => `${trackId}/${chapterId}`),
+      );
       return {
         today,
         top: items.slice(0, TODAY_SHOWN),
         more: items.slice(TODAY_SHOWN),
-        next,
+        next:
+          (forJob && planNext(forJob.plan.learnFirst, chapters, started)) ??
+          next,
       } satisfies TodayResponse;
     },
   );

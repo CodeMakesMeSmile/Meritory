@@ -47,6 +47,7 @@ export {
   INTERVIEW_DESCRIPTION,
   type InterviewTargets,
   interviewIsAhead,
+  interviewJobLine,
   interviewStatusLine,
 } from "./interview.ts";
 export {

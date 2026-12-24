@@ -1,4 +1,8 @@
-import { JOB_ERRORS, type JobSummary } from "@meritory/contracts";
+import {
+  JOB_ERRORS,
+  type JobSummary,
+  type PlanSkill,
+} from "@meritory/contracts";
 import type { JobOutcome } from "./jobs-api";
 
 /** An interview day the way the Jobs table shows it, such as Tuesday, January 12 */
@@ -68,4 +72,32 @@ export function jobProblem(
     default:
       return "The posting couldn't be read just now. Your text is still here, so try again in a minute.";
   }
+}
+
+/** The plan's subtitle: the job, and how long until its interview */
+export function planIntro(job: JobSummary, daysLeft: number | null): string {
+  const role = `${job.title} at ${job.company}.`;
+  if (job.interviewOn === null || daysLeft === null) {
+    return `${role} No interview date yet.`;
+  }
+  const day = interviewDay(job.interviewOn);
+  if (daysLeft < 0) return `${role} The interview on ${day} has passed.`;
+  if (daysLeft === 0) return `${role} Interview today.`;
+  const left = daysLeft === 1 ? "tomorrow" : `in ${daysLeft} days`;
+  return `${role} Interview on ${day}, ${left}.`;
+}
+
+const TIMES = ["once", "twice"];
+const LEVEL_WORDS: Record<PlanSkill["level"], string> = {
+  unseen: "Unseen.",
+  learning: "Learning.",
+  independent: "Already Independent, so it stays in your reviews.",
+  retained: "Already Retained, so it stays in your reviews.",
+};
+
+/** Why a skill sits where it does in the plan */
+export function askedLine(skill: PlanSkill): string {
+  const times = TIMES[skill.asked - 1] ?? `${skill.asked} times`;
+  const optional = skill.required ? "" : " Nice to have.";
+  return `Asked for ${times}.${optional} ${LEVEL_WORDS[skill.level]}`;
 }

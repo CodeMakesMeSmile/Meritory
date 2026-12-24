@@ -8,6 +8,7 @@ import type {
   MeResponse,
   MistakesResponse,
   MixedPracticeResponse,
+  PlanResponse,
   ProgressResponse,
   RecallDueResponse,
   RecallSessionResponse,
@@ -121,6 +122,24 @@ export async function getJobById(
   if (res.status === 404 || res.status === 400) return null;
   if (!res.ok) throw new Error(`GET /v1/jobs/:id failed with ${res.status}`);
   return (await res.json()) as JobResponse;
+}
+
+/** A job's plan, null when it isn't the learner's, or "unchecked" before its match is saved */
+export async function getJobPlan(
+  id: string,
+  path: string,
+): Promise<PlanResponse | null | "unchecked"> {
+  const cookie = (await headers()).get("cookie") ?? "";
+  const res = await fetch(
+    `${API_ORIGIN}/v1/jobs/${encodeURIComponent(id)}/plan`,
+    { headers: { cookie }, cache: "no-store" },
+  );
+  if (res.status === 401) redirect(`/sign-in?next=${encodeURIComponent(path)}`);
+  if (res.status === 404 || res.status === 400) return null;
+  if (res.status === 409) return "unchecked";
+  if (!res.ok)
+    throw new Error(`GET /v1/jobs/:id/plan failed with ${res.status}`);
+  return (await res.json()) as PlanResponse;
 }
 
 export function getMistakes(path: string): Promise<MistakesResponse> {

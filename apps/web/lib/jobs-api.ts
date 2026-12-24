@@ -64,3 +64,6 @@ export const makeActive = (id: string) =>
 
 export const deleteJob = (id: string) =>
   send<null>(one(id), { method: "DELETE" });
+
+export const setInterviewDate = (id: string, interviewOn: string | null) =>
+  send<null>(`${one(id)}/interview`, { method: "PUT", body: { interviewOn } });

@@ -11,12 +11,15 @@ import {
   CreateJobBody,
   type ErrorResponse,
   JOB_ERRORS,
+  JobInterviewBody,
   JobParams,
   type JobRequirement,
   JobResponse,
   type JobSkillChoice,
   type JobSummary,
   JobsResponse,
+  PlanResponse,
+  type SkillProgress,
 } from "@meritory/contracts";
 import type {
   AiService,
@@ -24,12 +27,15 @@ import type {
   JobCounts,
   JobSkill,
   JobStore,
+  RecallStore,
   StoredJob,
   StoredRequirement,
 } from "@meritory/server";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import type { ServedChapter } from "./content.ts";
+import { daysBetween, planNext, planSkills } from "./plan.ts";
 import type { CurrentSession } from "./session.ts";
+import type { SkillLevels } from "./skills.ts";
 
 export interface JobDependencies {
   store: JobStore;
@@ -37,6 +43,52 @@ export interface JobDependencies {
   /** Unset when the server has no AI queue, which reads as off */
   ai?: Pick<AiService, "status" | "requestRequirements" | "result" | "forget">;
   now: () => Date;
+  /** The learner's own calendar day, as YYYY-MM-DD */
+  today: (userId: string) => Promise<string>;
+  /** The skill map's levels, so the plan and the skill map agree */
+  skillLevels: SkillLevels;
+  /** Which chapters the learner has started */
+  recall: Pick<RecallStore, "cards">;
+}
+
+/** The chapters the learner has started, as track/chapter */
+export async function startedChapters(
+  recall: Pick<RecallStore, "cards">,
+  userId: string,
+): Promise<Set<string>> {
+  const cards = await recall.cards(userId);
+  return new Set(
+    cards.map(({ trackId, chapterId }) => `${trackId}/${chapterId}`),
+  );
+}
+
+/** The active job's plan, or null with no active job */
+export async function activePlan(
+  deps: Pick<JobDependencies, "store" | "chapters" | "skillLevels" | "recall">,
+  userId: string,
+): Promise<{ job: StoredJob; plan: ReturnType<typeof planSkills> } | null> {
+  const job = await deps.store.active(userId);
+  if (!job) return null;
+  return { job, plan: await planFor(deps, userId, job) };
+}
+
+async function planFor(
+  deps: Pick<JobDependencies, "store" | "chapters" | "skillLevels">,
+  userId: string,
+  job: StoredJob,
+) {
+  const match = await deps.store.requirements(job.id);
+  const tracks = [
+    ...new Set(match.flatMap(({ skill }) => (skill ? [skill.trackId] : []))),
+  ];
+  const levels = new Map<string, SkillProgress["level"]>();
+  for (const trackId of tracks) {
+    const { skills } = await deps.skillLevels(userId, trackId);
+    for (const skill of skills) {
+      levels.set(`${trackId}/${skill.chapterId}/${skill.skillId}`, skill.level);
+    }
+  }
+  return planSkills({ match, choices: skillChoices(deps.chapters), levels });
 }
 
 /** Requests each user may make in a minute. Reading a posting costs money, so it's the lowest. */
@@ -133,7 +185,7 @@ export async function registerJobRoutes(
   scope: FastifyInstance,
   deps: JobDependencies,
 ) {
-  const { store, chapters, ai, now } = deps;
+  const { store, chapters, ai, now, today, recall } = deps;
   const choices = skillChoices(chapters);
   const byKey = new Map(choices.map((choice) => [keyOf(choice), choice]));
   const offered: SkillChoice[] = choices.map((choice) => ({
@@ -469,6 +521,81 @@ export async function registerJobRoutes(
           message: "Check the match before making this job active.",
         });
       }
+      return reply.code(204).send();
+    },
+  );
+
+  scope.get<{ Params: JobParams }>(
+    "/jobs/:id/plan",
+    {
+      schema: {
+        summary:
+          "A confirmed job's plan: the skills to learn first, what no lesson covers, and the chapter to start next",
+        tags: ["jobs"],
+        params: JobParams,
+        response: { 200: PlanResponse },
+      },
+      config: perMinute(JOB_LIMITS.reads, "job-reads"),
+    },
+    async (request, reply) => {
+      const { user } = request.current as CurrentSession;
+      const job = await store.get(user.id, request.params.id);
+      if (!job) return refuse(reply, 404, NOT_FOUND);
+      if (job.status !== "confirmed") {
+        return refuse(reply, 409, {
+          code: JOB_ERRORS.notConfirmed,
+          message: "Check the match before seeing the plan.",
+        });
+      }
+      const [plan, day, started, stored] = await Promise.all([
+        planFor(deps, user.id, job),
+        today(user.id),
+        recall.cards(user.id),
+        store.requirements(job.id),
+      ]);
+      const startedKeys = new Set(
+        started.map(({ trackId, chapterId }) => `${trackId}/${chapterId}`),
+      );
+      return {
+        job: summary(job, {
+          total: stored.length,
+          covered: stored.filter((item) => item.skill !== null).length,
+        }),
+        daysLeft: job.interviewOn ? daysBetween(day, job.interviewOn) : null,
+        learnFirst: plan.learnFirst,
+        notCovered: plan.notCovered.map(({ quote, required }) => ({
+          quote,
+          required,
+        })),
+        next: job.active
+          ? planNext(plan.learnFirst, chapters, startedKeys)
+          : null,
+      } satisfies PlanResponse;
+    },
+  );
+
+  scope.put<{ Params: JobParams; Body: JobInterviewBody }>(
+    "/jobs/:id/interview",
+    {
+      bodyLimit: 1024,
+      schema: {
+        summary:
+          "Set or clear a job's interview date. The active job's date is the one recall uses.",
+        tags: ["jobs"],
+        params: JobParams,
+        body: JobInterviewBody,
+        response: { 204: { type: "null" } },
+      },
+      config: perMinute(JOB_LIMITS.writes, "job-writes"),
+    },
+    async (request, reply) => {
+      const { user } = request.current as CurrentSession;
+      const saved = await store.setInterviewDate(
+        user.id,
+        request.params.id,
+        request.body.interviewOn,
+      );
+      if (!saved) return refuse(reply, 404, NOT_FOUND);
       return reply.code(204).send();
     },
   );

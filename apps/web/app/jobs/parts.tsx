@@ -40,7 +40,7 @@ function Name({ job }: { job: JobSummary }) {
   const title =
     job.status === "confirmed" ? (
       <Link
-        href={`/jobs/${encodeURIComponent(job.id)}`}
+        href={`/jobs/${encodeURIComponent(job.id)}/plan`}
         className="focus-ring hover:underline"
       >
         {job.title}

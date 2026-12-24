@@ -87,7 +87,7 @@ export const TodayResponse = Type.Object(
     today: CheckDate,
     top: Type.Array(TodayItem, { maxItems: TODAY_SHOWN }),
     more: Type.Array(TodayItem),
-    /** The first chapter in content order that isn't started, kept off the list */
+    /** The active job's next chapter, or else the first in content order that isn't started, kept off the list */
     next: Type.Union([
       Type.Object(
         { trackId: Type.String(), chapterId: Type.String() },
