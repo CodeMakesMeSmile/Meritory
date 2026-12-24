@@ -2,9 +2,11 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import {
   BuiltBundle,
+  briefStanding,
   type ChecklistPoint,
   canonicalJson,
   learnerTracks,
+  todayUtc,
 } from "@meritory/content";
 import { markdownText } from "@meritory/content/markdown";
 import { ContentResponse } from "@meritory/contracts";
@@ -43,6 +45,22 @@ export interface ServedExercise {
     criteria: { id: string; name: string; scoredBy: string }[];
     pass: { total: number; lowest: number };
   };
+  /** Set when the answer is a decision record against a brief */
+  brief?: ServedBrief;
+}
+
+/** What checking a decision record and pausing its brief needs */
+export interface ServedBrief {
+  patterns: { id: string }[];
+  /** The ids of the facts the brief leans on */
+  facts: string[];
+  /** Those facts as the track has them, which may be fewer */
+  known: { id: string; checkedOn: string }[];
+}
+
+/** Whether a brief is off for now, because one of its facts is due for a recheck */
+export function briefPaused(brief: ServedBrief, now: Date): boolean {
+  return briefStanding(brief, brief.known, todayUtc(now)).paused;
 }
 
 /** A skill with the cards and exercises its level comes from */
@@ -180,6 +198,18 @@ export function indexContent(
             sibling: exercise.sibling,
             version: exercise.version,
             requires: exercise.requires ?? [],
+            ...(exercise.brief
+              ? {
+                  brief: {
+                    patterns: exercise.brief.patterns.map(({ id }) => ({ id })),
+                    facts: exercise.brief.facts,
+                    known: (track.facts ?? []).map(({ id, checkedOn }) => ({
+                      id,
+                      checkedOn,
+                    })),
+                  },
+                }
+              : {}),
             rubric: {
               id: rubric.id,
               version: rubric.version,
