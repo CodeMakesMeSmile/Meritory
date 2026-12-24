@@ -163,6 +163,27 @@ describe("AI worker", () => {
     });
   });
 
+  it.each(["cut_off", "unreadable"] as const)(
+    "records what a %s reply cost, since the provider billed it",
+    async (failure) => {
+      const { ledger, rows } = fakeLedger();
+      const usage = { inputTokens: 1000, outputTokens: 4000 };
+      const { provider } = failing(new AiReplyError(failure, usage, false));
+      const [result] = await handler(provider, ledger, fakeLog().log)([job()]);
+      expect(result).toMatchObject({
+        status: "deadletter",
+        output: { failure },
+      });
+      expect(rows[0]).toMatchObject({
+        outcome: failure,
+        inputTokens: 1000,
+        outputTokens: 4000,
+        costMicroUsd: 2100,
+        final: true,
+      });
+    },
+  );
+
   it("retries a timeout and records nothing, since nothing was billed", async () => {
     const { ledger, rows } = fakeLedger();
     const { provider } = failing(new AiReplyError("timed_out", null, true));
