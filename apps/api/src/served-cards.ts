@@ -5,7 +5,11 @@ import type {
   RecallStore,
   StoredRecallCard,
 } from "@meritory/server";
-import type { ServedChapter } from "./content.ts";
+import {
+  factsPaused,
+  type ServedChapter,
+  type ServedFacts,
+} from "./content.ts";
 import { learnerDay } from "./learner-day.ts";
 
 export const chapterKey = (trackId: string, chapterId: string) =>
@@ -13,7 +17,7 @@ export const chapterKey = (trackId: string, chapterId: string) =>
 
 type BundleIndex = {
   order: Map<string, number>;
-  cards: Map<string, { version: number; place: number }>;
+  cards: Map<string, { version: number; place: number; facts?: ServedFacts }>;
 };
 const indexes = new WeakMap<ServedChapter[], BundleIndex>();
 
@@ -22,12 +26,16 @@ function bundleIndex(chapters: ServedChapter[]): BundleIndex {
   const kept = indexes.get(chapters);
   if (kept) return kept;
   const order = new Map<string, number>();
-  const cards = new Map<string, { version: number; place: number }>();
+  const cards: BundleIndex["cards"] = new Map();
   chapters.forEach((chapter, index) => {
     const key = chapterKey(chapter.trackId, chapter.chapterId);
     order.set(key, index);
     chapter.cards.forEach((card, place) => {
-      cards.set(`${key}/${card.id}`, { version: card.version, place });
+      cards.set(`${key}/${card.id}`, {
+        version: card.version,
+        place,
+        facts: card.facts,
+      });
     });
   });
   const built = { order, cards };
@@ -38,12 +46,15 @@ function bundleIndex(chapters: ServedChapter[]): BundleIndex {
 /**
  * Cards still in the bundle, with their current version. Chapters come in
  * the order they were started, so a card a chapter gains later comes up
- * beside its chapter, in the chapter's own order.
+ * beside its chapter, in the chapter's own order. A card that leans on a
+ * fact due for a recheck waits, with its schedule kept, until the fact is
+ * checked again.
  */
 function liveCards(
   stored: StoredRecallCard[],
   chapters: ServedChapter[],
   company: Map<string, LiveCompanyCard>,
+  now: Date,
 ) {
   const { order, cards } = bundleIndex(chapters);
   const startedAt = new Map<string, number>();
@@ -62,6 +73,9 @@ function liveCards(
         : cards.get(`${key}/${row.cardId}`);
       const chapterOrder = extra ? chapters.length : order.get(key);
       if (card === undefined || chapterOrder === undefined) return [];
+      if ("facts" in card && card.facts && factsPaused(card.facts, now)) {
+        return [];
+      }
       return [
         {
           ...row,
@@ -97,7 +111,7 @@ export async function servedCards(
   const company = companyCards
     ? await companyCards.liveCards(userId, today)
     : new Map<string, LiveCompanyCard>();
-  const cards = liveCards(await store.cards(userId), chapters, company);
+  const cards = liveCards(await store.cards(userId), chapters, company, now);
   const queue = buildRecallQueue(
     cards.map((stored) => ({
       dueAt: stored.card.dueAt,

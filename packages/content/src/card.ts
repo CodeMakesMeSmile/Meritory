@@ -42,6 +42,8 @@ const common = {
   reworded: Markdown(2000),
   misconception: Type.Optional(Markdown(1000)),
   lesson: Lesson,
+  /** Facts in the card's track. Recall leaves the card out while one is due for a recheck. */
+  facts: Type.Optional(Type.Array(Id, { minItems: 1, maxItems: 12 })),
 };
 
 export const PromptCard = Type.Object(
