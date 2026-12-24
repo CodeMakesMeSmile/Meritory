@@ -1,5 +1,6 @@
 import { space } from "@meritory/design-tokens";
 import {
+  NOTHING_ANSWERED,
   type PromptCard as PromptCardContent,
   promptOf,
   RATING_LABELS,
@@ -8,7 +9,7 @@ import {
   type SittingCard,
   shortWait,
 } from "@meritory/recall-client";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Pressable, StyleSheet, TextInput, View } from "react-native";
 import { useTheme } from "../../lib/theme";
 import { AppText, inputFont } from "../app-text";
@@ -25,6 +26,11 @@ import {
   Prompt,
   recallStyles,
 } from "./parts";
+import {
+  RecordingControls,
+  RecordingPlayer,
+  useVoiceAnswer,
+} from "./recording";
 
 /** The points a good answer covers */
 function KeyPoints({ points }: { points: readonly string[] }) {
@@ -69,7 +75,22 @@ export function PromptCard({
   const theme = useTheme();
   const [answer, setAnswer] = useState("");
   const [revealed, setRevealed] = useState(false);
+  const voice = useVoiceAnswer();
+  const { stop: stopRecording, discard: dropRecording } = voice;
   const typed = answer.trim();
+  const recorded = voice.state.status === "recorded" ? voice.state : null;
+
+  // The key points end a recording that's still going, and keep it
+  const reveal = () => {
+    stopRecording();
+    setRevealed(true);
+  };
+
+  const done = checked !== null;
+  // Nothing plays back once the card is rated or given up on
+  useEffect(() => {
+    if (done) dropRecording();
+  }, [done, dropRecording]);
 
   if (checked?.dontKnow) {
     return (
@@ -110,13 +131,19 @@ export function PromptCard({
         <Prompt text={promptOf(item)} answered={revealed} />
         {revealed ? (
           <>
-            <View style={[styles.typed, { backgroundColor: theme.bgSunken }]}>
-              <Label text="Your answer" color="textSecondary" />
-              <AppText variant="small">
-                {typed ||
-                  "Nothing typed. Compare the key points with what you thought."}
-              </AppText>
-            </View>
+            {recorded && (
+              <RecordingPlayer
+                uri={recorded.uri}
+                seconds={recorded.seconds}
+                onDelete={dropRecording}
+              />
+            )}
+            {(typed || !recorded) && (
+              <View style={[styles.typed, { backgroundColor: theme.bgSunken }]}>
+                <Label text="Your answer" color="textSecondary" />
+                <AppText variant="small">{typed || NOTHING_ANSWERED}</AppText>
+              </View>
+            )}
             <KeyPoints points={card.points} />
             {card.misconception && <MixUp text={card.misconception} />}
           </>
@@ -142,6 +169,13 @@ export function PromptCard({
                   fontFamily: inputFont,
                 },
               ]}
+            />
+            <RecordingControls
+              state={voice.state}
+              seconds={voice.seconds}
+              onRecord={voice.start}
+              onStop={stopRecording}
+              onDelete={dropRecording}
             />
           </View>
         )}
@@ -183,7 +217,7 @@ export function PromptCard({
         </View>
       ) : (
         <CardActions onDontKnow={onDontKnow}>
-          <Button label="Show key points" onPress={() => setRevealed(true)} />
+          <Button label="Show key points" onPress={reveal} />
         </CardActions>
       )}
       {after}
