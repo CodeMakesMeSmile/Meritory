@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
+  owner: false,
   settings: null as unknown,
   theme: undefined as string | undefined,
 }));
@@ -23,6 +24,7 @@ vi.mock("@/lib/server-api", () => ({
     name: "Rowan",
     email: "a@b.test",
     timeZone: "America/Toronto",
+    owner: api.owner,
   }),
   getContent: async () => ({
     hash: "h",
@@ -68,6 +70,7 @@ const page = async () =>
 beforeEach(() => {
   api.settings = response();
   api.theme = undefined;
+  api.owner = false;
 });
 
 describe("Settings", () => {
@@ -191,6 +194,14 @@ describe("Settings", () => {
     api.theme = "dark";
     const html = await page();
     expect(html).toMatch(/<input[^>]*checked=""[^>]*value="dark"/);
+  });
+
+  it("links the owner, and only the owner, to Approved accounts", async () => {
+    expect(await page()).not.toContain("/settings/approved");
+    api.owner = true;
+    const html = await page();
+    expect(html).toContain('href="/settings/approved"');
+    expect(html).toContain("Approved accounts");
   });
 
   it("escapes a stored time zone as text", async () => {

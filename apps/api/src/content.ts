@@ -6,6 +6,7 @@ import { ContentResponse } from "@meritory/contracts";
 import type { FastifyInstance } from "fastify";
 import Type from "typebox";
 import Value from "typebox/value";
+import type { View } from "./view.ts";
 
 /** A coding exercise's signature and cases, which the code runner checks against */
 export interface ServedCoding {
@@ -242,13 +243,14 @@ export function ifNoneMatchHits(
 /** Only for the signed-in scope, since the curriculum isn't public */
 export function registerContentRoutes(
   scope: FastifyInstance,
-  content: ServedContent,
+  view: View<ServedContent>,
 ) {
   scope.get(
     "/content",
     {
       schema: {
-        summary: "Every track's chapters, cards, exercises, and rubrics",
+        summary:
+          "Every track's chapters, cards, exercises, and rubrics. Where lessons are for approved accounts, the others get the sample track.",
         tags: ["content"],
         response: {
           200: ContentResponse,
@@ -257,6 +259,7 @@ export function registerContentRoutes(
       },
     },
     async (request, reply) => {
+      const content = view(request);
       reply
         .header("etag", `"${content.hash}"`)
         .header("cache-control", "private, no-cache");

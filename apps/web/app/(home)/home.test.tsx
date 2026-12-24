@@ -15,6 +15,8 @@ const api = vi.hoisted(() => ({
   hours: null as unknown,
   /** Undefined builds the list from the recall counts */
   today: undefined as unknown,
+  /** False for an account that has only the sample track */
+  lessons: undefined as boolean | undefined,
 }));
 
 const BOOK = ["arrays", "pointers"];
@@ -48,7 +50,12 @@ vi.mock("next/navigation", () => ({
   unstable_rethrow: () => {},
 }));
 vi.mock("@/lib/server-api", () => ({
-  requireMe: async () => ({ id: "1", name: "Rowan", email: "a@b.test" }),
+  requireMe: async () => ({
+    id: "1",
+    name: "Rowan",
+    email: "a@b.test",
+    lessons: api.lessons,
+  }),
   getContent: async () => api.content,
   getDue: async () => {
     if (api.due === "down") throw new Error("GET /v1/recall/due failed");
@@ -147,6 +154,7 @@ const hours = (practiceSeconds: number, recallSeconds: number) => ({
 });
 
 beforeEach(() => {
+  api.lessons = undefined;
   api.content = content();
   api.interview = null;
   api.hours = hours(0, 0);
@@ -220,6 +228,17 @@ describe("Home", () => {
     expect(html).toContain("up to 10 new a day");
     expect(html).not.toContain("Start recall");
     expect(html).not.toContain("Next up");
+  });
+
+  it("tells an account with only the sample track, and no one else", async () => {
+    const note =
+      "You have the sample track. The full lessons open when your account is approved.";
+    api.due = due();
+    expect(await home()).not.toContain(note);
+    api.lessons = true;
+    expect(await home()).not.toContain(note);
+    api.lessons = false;
+    expect(await home()).toContain(note);
   });
 
   it("offers recall for company cards before any chapter is started", async () => {

@@ -12,6 +12,7 @@ import {
   nothingLeftLine,
   plural,
   queueNote,
+  SAMPLE_NOTE,
   todayMeta,
   todayReason,
   todayTitle,
@@ -186,16 +187,20 @@ export default function Home() {
   const [load, setLoad] = useState<Load>({ state: "loading" });
   // Only the owner can save jobs, so most people never see the link
   const [hasPlan, setHasPlan] = useState(false);
+  const [sampleOnly, setSampleOnly] = useState(false);
 
   useEffect(() => clear, [clear]);
 
   const refresh = useCallback(async () => {
-    const [content, due, today, jobs] = await Promise.all([
+    const [content, due, today, jobs, me] = await Promise.all([
       fetchContent(),
       recallApi.loadDue(),
       recallApi.loadToday(),
       recallApi.loadJobs(),
+      recallApi.loadMe(),
     ]);
+    // Extra, so Home still works when it doesn't load
+    setSampleOnly(me.ok && me.data.lessons === false);
     // Home still works when the jobs list doesn't load
     setHasPlan(jobs.ok && jobs.data.jobs.some((job) => job.active));
     if (!content.ok || !due.ok || !today.ok) {
@@ -236,6 +241,11 @@ export default function Home() {
         <AppText variant="small" color="textSecondary">
           {today()}
         </AppText>
+        {sampleOnly && (
+          <AppText variant="small" color="textSecondary">
+            {SAMPLE_NOTE}
+          </AppText>
+        )}
       </Heading>
       {linked && <Alert tone="success" text={linked} />}
 

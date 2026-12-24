@@ -1015,3 +1015,21 @@ export const jobRequirements = pgTable(
     ),
   ],
 );
+
+// An email address the owner lets have the lessons, kept apart from accounts so it can be approved before it signs up
+export const approvedEmails = pgTable(
+  "approved_emails",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    // Trimmed and lowercased, so one address is approved once
+    email: text("email").notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    uniqueIndex("approved_emails_email_idx").on(table.email),
+    check(
+      "approved_emails_normal",
+      sql`${table.email} = lower(btrim(${table.email})) and ${table.email} <> ''`,
+    ),
+  ],
+);

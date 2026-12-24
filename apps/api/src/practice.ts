@@ -39,6 +39,7 @@ import {
 } from "./mistakes.ts";
 import { mixedPool, pickMixed } from "./mixed.ts";
 import type { CurrentSession } from "./session.ts";
+import type { View } from "./view.ts";
 
 export interface PracticeDependencies {
   store: PracticeStore;
@@ -334,7 +335,7 @@ const perMinute = (max: number, groupId: string) => ({
 
 export async function registerPracticeRoutes(
   scope: FastifyInstance,
-  deps: PracticeDependencies,
+  view: View<PracticeDependencies>,
 ) {
   await scope.register(rateLimit, {
     global: false,
@@ -361,6 +362,7 @@ export async function registerPracticeRoutes(
       config: perMinute(PRACTICE_LIMITS.starts, "practice-starts"),
     },
     async (request, reply) => {
+      const deps = view(request);
       const { user } = request.current as CurrentSession;
       const { id, trackId, chapterId, exerciseId, mode, minutes, mixed } =
         request.body;
@@ -464,6 +466,7 @@ export async function registerPracticeRoutes(
       config: perMinute(PRACTICE_LIMITS.reads, "practice-reads"),
     },
     async (request) => {
+      const deps = view(request);
       const { user } = request.current as CurrentSession;
       const { trackId, exerciseId } = request.query;
       const listed = await deps.store.list(user.id, trackId, exerciseId);
@@ -492,6 +495,7 @@ export async function registerPracticeRoutes(
       config: perMinute(PRACTICE_LIMITS.reads, "practice-reads"),
     },
     async (request, reply) => {
+      const deps = view(request);
       const { user } = request.current as CurrentSession;
       const session = await deps.store.session(user.id, request.params.id);
       if (!session) return refuse(reply, 404, NOT_FOUND);
@@ -513,6 +517,7 @@ export async function registerPracticeRoutes(
       config: perMinute(PRACTICE_LIMITS.changes, "practice-changes"),
     },
     async (request, reply) => {
+      const deps = view(request);
       const { user } = request.current as CurrentSession;
       const result = await deps.store.lock(
         user.id,
@@ -555,6 +560,7 @@ export async function registerPracticeRoutes(
       config: perMinute(PRACTICE_LIMITS.drafts, "practice-drafts"),
     },
     async (request, reply) => {
+      const deps = view(request);
       const { user } = request.current as CurrentSession;
       const result = await deps.store.saveDraft(
         user.id,
@@ -596,6 +602,7 @@ export async function registerPracticeRoutes(
       config: perMinute(PRACTICE_LIMITS.reads, "practice-reads"),
     },
     async (request) => {
+      const deps = view(request);
       const { user } = request.current as CurrentSession;
       return mixedPractice(deps, user.id);
     },
@@ -612,6 +619,7 @@ export async function registerPracticeRoutes(
       config: perMinute(PRACTICE_LIMITS.reads, "practice-reads"),
     },
     async (request) => {
+      const deps = view(request);
       const { user } = request.current as CurrentSession;
       return transferChecks(deps, user.id);
     },
@@ -631,6 +639,7 @@ export async function registerPracticeRoutes(
       config: perMinute(PRACTICE_LIMITS.times, "practice-times"),
     },
     async (request, reply) => {
+      const deps = view(request);
       const { user } = request.current as CurrentSession;
       const result = await deps.store.addTime(
         user.id,
@@ -664,6 +673,7 @@ export async function registerPracticeRoutes(
       config: perMinute(PRACTICE_LIMITS.changes, "practice-changes"),
     },
     async (request, reply) => {
+      const deps = view(request);
       const { user } = request.current as CurrentSession;
       const session = await deps.store.session(user.id, request.params.id);
       if (!session) return refuse(reply, 404, NOT_FOUND);

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { eq, like, or } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
+import { createApprovalStore } from "../approvals/approval-store.ts";
 import { createDatabase } from "../db/client.ts";
 import {
   accounts,
@@ -225,6 +226,18 @@ describe.skipIf(!url)("deleting an account against Postgres", () => {
       result: null,
     });
     await db.delete(aiCalls).where(eq(aiCalls.jobId, requestId));
+  });
+
+  it("takes the account's address off the approved list, and leaves the others", async () => {
+    const approvals = createApprovalStore(db);
+    const leaving = await newAccount();
+    const staying = `delete-${randomUUID()}@meritory.test`;
+    await approvals.add(leaving.email.toUpperCase());
+    const kept = await approvals.add(staying);
+    await deletion.delete(leaving.id);
+    expect(await approvals.has(leaving.email)).toBe(false);
+    expect(await approvals.has(staying)).toBe(true);
+    if (kept !== "full") await approvals.remove(kept.id);
   });
 
   it("emails a confirmation that names no way back in", async () => {

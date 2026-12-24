@@ -2,6 +2,7 @@ import type {
   InterviewDateResponse,
   JobsResponse,
   LearnerSettingsValues,
+  MeResponse,
   MistakeRecallBody,
   MistakeRecallResponse,
   MistakesResponse,
@@ -144,6 +145,11 @@ export function createRecallApi(options: RecallApiOptions = {}) {
       return call<RecallSessionResponse>(
         options.company ? "/recall/session?company=true" : "/recall/session",
       );
+    },
+
+    /** The account, with whether it gets the lessons */
+    loadMe() {
+      return call<MeResponse>("/me");
     },
 
     loadJobs() {

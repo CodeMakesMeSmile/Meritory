@@ -1,3 +1,11 @@
+export {
+  APPROVAL_ERRORS,
+  ApprovalParams,
+  ApprovalsResponse,
+  ApproveBody,
+  type ApprovedAccount,
+  MAX_EMAIL,
+} from "./approvals.ts";
 export { ContentResponse } from "./content.ts";
 export { ErrorResponse } from "./errors.ts";
 export { DataExportResponse } from "./export.ts";

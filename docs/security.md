@@ -49,6 +49,7 @@ React escapes every value it renders as text or as an attribute. Keep it that wa
 - Every protected route checks the session on the server. The proxy's cookie check only decides where to send people.
 - Check that the signed-in person owns the record they're reading or changing, not only that they're signed in.
 - A request someone else's record would answer gets the same 404 as one that doesn't exist.
+- Where lessons are for approved accounts, each request is served from one bundle chosen from the signed-in account, so a lesson can't be reached by its address or id. A route that reads content takes it from the request's bundle, never from the server's own copy. See [decision 0010](architecture/decisions/0010-lessons-for-approved-accounts.md).
 - Writes the app may retry carry an id the app made, such as a recall review's UUID. The server stores it once, answers a retry the same way, and refuses the id with a different body.
 - Recall routes have a per-user rate limit from `@fastify/rate-limit`. It counts in memory, which only works while one API server runs.
 - Session cookies stay HttpOnly, SameSite=Lax, and Secure on https.

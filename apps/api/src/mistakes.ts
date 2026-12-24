@@ -26,6 +26,7 @@ import {
   type ServedExercise,
 } from "./content.ts";
 import type { CurrentSession } from "./session.ts";
+import type { View } from "./view.ts";
 
 export interface MistakeDependencies {
   store: MistakeStore;
@@ -269,9 +270,8 @@ const perMinute = (max: number, groupId: string) => ({
 
 export async function registerMistakeRoutes(
   scope: FastifyInstance,
-  deps: MistakeDependencies,
+  view: View<MistakeDependencies>,
 ) {
-  const { store, chapters, now, today } = deps;
   await scope.register(rateLimit, {
     global: false,
     // After the session check, so each user has their own count
@@ -294,6 +294,7 @@ export async function registerMistakeRoutes(
       config: perMinute(MISTAKE_LIMITS.reads, "mistake-reads"),
     },
     async (request) => {
+      const deps = view(request);
       const { user } = request.current as CurrentSession;
       return openMistakes(deps, user.id);
     },
@@ -314,6 +315,8 @@ export async function registerMistakeRoutes(
       config: perMinute(MISTAKE_LIMITS.recalls, "mistake-recalls"),
     },
     async (request, reply) => {
+      const deps = view(request);
+      const { store, chapters, now, today } = deps;
       const { user } = request.current as CurrentSession;
       const { id, step, rating } = request.body;
       const recalled = rating === "got-it";

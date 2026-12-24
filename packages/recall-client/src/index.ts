@@ -195,6 +195,7 @@ export {
   isDue,
   moreToday,
   nothingLeftLine,
+  SAMPLE_NOTE,
   todayMeta,
   todayReason,
   todayTitle,

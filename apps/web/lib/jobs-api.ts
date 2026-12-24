@@ -21,7 +21,7 @@ async function send<T>(
   return call<T>(`${base}${path}`, init);
 }
 
-async function call<T>(
+export async function call<T>(
   url: string,
   init: { method: "GET" | "POST" | "PUT" | "DELETE"; body?: unknown },
 ): Promise<JobOutcome<T>> {
