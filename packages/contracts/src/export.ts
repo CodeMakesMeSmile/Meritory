@@ -234,8 +234,34 @@ export const DataExportResponse = Type.Object(
     exportedAt: Time,
     format: Type.Literal(1),
     account: Type.Object(
-      { name: Type.String(), email: Type.String() },
+      { name: Type.String(), email: Type.String(), createdAt: Time },
       { additionalProperties: false },
+    ),
+    signInMethods: Type.Array(
+      Type.Object(
+        {
+          method: Type.Union([
+            Type.Literal("password"),
+            Type.Literal("github"),
+            Type.Literal("google"),
+          ]),
+          addedAt: Time,
+        },
+        { additionalProperties: false },
+      ),
+    ),
+    // Each signed-in device, without the token that would let anyone use it
+    signIns: Type.Array(
+      Type.Object(
+        {
+          startedAt: Time,
+          lastUsedAt: Time,
+          endsAt: Time,
+          ipAddress: Nullable(Type.String()),
+          userAgent: Nullable(Type.String()),
+        },
+        { additionalProperties: false },
+      ),
     ),
     settings: Type.Object(
       {
