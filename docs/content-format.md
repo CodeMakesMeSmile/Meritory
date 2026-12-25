@@ -236,6 +236,7 @@ Every card has these fields.
 | `reworded` | The same question in other words, for the retry after a miss. It can't match `prompt`, ignoring case and spacing. |
 | `misconception` | Optional. Markdown, up to 1,000 characters |
 | `lesson` | What a learner sees after a miss: a `title` of up to 120 characters and an `explanation`, plus optional `happened`, `fix`, and `source`. Each Markdown field holds up to 3,000 characters. |
+| `facts` | Optional. 1 to 12 ids of facts in the card's track, each listed once. Recall leaves the card out from the day one of them is due for a recheck, and brings it back, with its schedule kept, once that fact is checked again. See [Stack decisions facts](#stack-decisions-facts). |
 
 A `source` has an `https://` `url` with no `@` before its path, and a `title` of up to 200 characters.
 

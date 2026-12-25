@@ -150,6 +150,24 @@ export async function loadTrackChapters(
       checkChapterCards(cardsFile, chapter, cards, problems);
       warnings.push(...longAnswerWarnings(cardsFile, cards));
       for (const { card, index } of cards.cards) {
+        const listed = new Set<string>();
+        (card.facts ?? []).forEach((fact, at) => {
+          const line = cards.lineAt(`/${index}/facts/${at}`);
+          if (listed.has(fact)) {
+            problems.push({
+              file: cardsFile,
+              line,
+              message: `fact ${fact} is listed twice`,
+            });
+          } else if (!ids.facts?.has(fact)) {
+            problems.push({
+              file: cardsFile,
+              line,
+              message: `fact ${fact} is not in this track's facts`,
+            });
+          }
+          listed.add(fact);
+        });
         const owner = cardChapter.get(card.id);
         if (owner !== undefined) {
           problems.push({

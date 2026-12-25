@@ -1181,4 +1181,43 @@ describe("decision briefs", () => {
       "a coding exercise has no brief",
     );
   });
+
+  it("lets a card lean on the track's facts, and checks each one", async () => {
+    await writeFacts();
+    const card = (facts: string[]) =>
+      stringify([
+        {
+          id: "by-index",
+          skill: "indexing",
+          asks: "why",
+          type: "prompt",
+          prompt: "Why is reading by index fast?",
+          reworded: "What makes reading by index quick?",
+          points: ["The address comes from the index."],
+          lesson: {
+            title: "Reading by index",
+            explanation: "The address is the start plus the index.",
+          },
+          facts,
+        },
+      ]);
+    const cardsFile = path.join(chapterDir, "cards.yaml");
+    await writePair();
+    await lockAll();
+
+    await write(cardsFile, card(["readme-limit"]));
+    const loaded = await loadTrackChapters(track);
+    expect(loaded.problems).toEqual([]);
+    expect(loaded.chapters[0]?.cards[0]?.facts).toEqual(["readme-limit"]);
+
+    await write(cardsFile, card(["readme-limit", "made-up", "readme-limit"]));
+    const lines = (await problemLines(chapterDir)).join("\n");
+    expect(lines).toContain(
+      "cards.yaml:14 fact made-up is not in this track's facts",
+    );
+    expect(lines).toContain("cards.yaml:15 fact readme-limit is listed twice");
+
+    await write(cardsFile, card([]));
+    expect((await problemLines(chapterDir)).join("\n")).toContain("cards.yaml");
+  });
 });
