@@ -2,7 +2,15 @@ import { randomUUID } from "node:crypto";
 import { eq, inArray, like } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
 import { createDatabase } from "../db/client.ts";
-import { rateLimits, sessions, verifications } from "../db/schema.ts";
+import {
+  accounts,
+  jobs,
+  rateLimits,
+  recallCards,
+  sessions,
+  users as userRows,
+  verifications,
+} from "../db/schema.ts";
 import { testUsers } from "../testing.ts";
 import {
   NOTICE_GAP_SECONDS,
@@ -10,8 +18,10 @@ import {
   SIGN_IN_FAILURE_LIMIT,
   SIGN_IN_FAILURE_PREFIX,
 } from "./account-limits.ts";
+import { CONFIRM_KEY_PREFIX } from "./account-sessions.ts";
 import { APP_CODE_PREFIX } from "./app-codes.ts";
-import { purgeExpired } from "./purge.ts";
+import { purgeExpired, UNCONFIRMED_ACCOUNT_DAYS } from "./purge.ts";
+import { RESET_PREFIX } from "./reset-links.ts";
 
 const url = process.env.TEST_DATABASE_URL;
 
@@ -117,5 +127,157 @@ describe.skipIf(!url)("purge against Postgres", () => {
         .sort();
     expect(await left(me)).toEqual(["ends-now", "live"]);
     expect(await left(other)).toEqual(["other-live"]);
+  });
+  it("removes an account that never confirmed its email, once it's a week old", async () => {
+    const DAY = 24 * 3600;
+    const week = UNCONFIRMED_ACCOUNT_DAYS * DAY;
+    /** An account made that long ago, unconfirmed unless said */
+    const account = async (age: number, emailVerified = false) => {
+      const id = await users.create();
+      await db
+        .update(userRows)
+        .set({ createdAt: new Date(ago(age)), emailVerified })
+        .where(eq(userRows.id, id));
+      return id;
+    };
+    const way = (userId: string, providerId: string) => ({
+      userId,
+      providerId,
+      accountId: `${run}-${userId}`,
+    });
+
+    const old = await account(week + DAY);
+    const withPassword = await account(week + DAY);
+    // Not yet past the week, to the second
+    const atTheWeek = await account(week);
+    const fresh = await account(DAY);
+    const confirmed = await account(week * 10, true);
+    const fromGitHub = await account(week + DAY);
+    const fromGoogle = await account(week + DAY);
+    const signedIn = await account(week + DAY);
+    const studied = await account(week + DAY);
+    const withJob = await account(week + DAY);
+    await db.insert(jobs).values({
+      id: randomUUID(),
+      userId: withJob,
+      title: "Backend Developer",
+      company: "Larkspur Payments",
+      posting: "Design REST APIs",
+      status: "confirmed",
+      requestId: randomUUID(),
+      readStartedAt: now,
+    });
+    await db
+      .insert(accounts)
+      .values([
+        way(withPassword, "credential"),
+        way(fromGitHub, "github"),
+        way(fromGoogle, "google"),
+        way(fromGoogle, "credential"),
+      ]);
+    await db.insert(sessions).values({
+      userId: signedIn,
+      token: `${run}-unconfirmed-live`,
+      expiresAt: new Date(ago(-3600)),
+    });
+    await db.insert(recallCards).values({
+      userId: studied,
+      trackId: "sample",
+      chapterId: "c",
+      cardId: "card",
+      position: 0,
+      cardVersion: 1,
+      stability: 1,
+      stabilityFast: 1,
+      difficulty: 5,
+      state: 0,
+      scheduleStatus: "new",
+      reps: 0,
+      lapses: 0,
+      scheduledDays: 0,
+      learningStep: 0,
+      dueAt: now,
+      schedulerVersion: "test",
+    });
+    const links = {
+      confirm: `email-link:${old}`,
+      reset: `${RESET_PREFIX}${run}-old`,
+      keptConfirm: `email-link:${fresh}`,
+      keptReset: `${RESET_PREFIX}${run}-fresh`,
+    };
+    await db.insert(verifications).values([
+      { identifier: links.confirm, value: "x", expiresAt: new Date(ago(1)) },
+      { identifier: links.reset, value: old, expiresAt: new Date(ago(1)) },
+      { identifier: links.keptConfirm, value: "x", expiresAt: now },
+      { identifier: links.keptReset, value: fresh, expiresAt: now },
+    ]);
+    const counts = [old, fresh].map((id) => `${CONFIRM_KEY_PREFIX}${id}`);
+    await db
+      .insert(rateLimits)
+      .values(counts.map((key) => ({ key, count: 1, lastRequest: ago(5) })));
+
+    const removed = await purgeExpired(db, now);
+    expect(removed.accounts).toBeGreaterThanOrEqual(2);
+
+    const everyone = [
+      old,
+      withPassword,
+      atTheWeek,
+      fresh,
+      confirmed,
+      fromGitHub,
+      fromGoogle,
+      signedIn,
+      studied,
+      withJob,
+    ];
+    const left = await db
+      .select({ id: userRows.id })
+      .from(userRows)
+      .where(inArray(userRows.id, everyone));
+    expect(left.map((row) => row.id).sort()).toEqual(
+      [
+        atTheWeek,
+        fresh,
+        confirmed,
+        fromGitHub,
+        fromGoogle,
+        signedIn,
+        studied,
+        withJob,
+      ].sort(),
+    );
+    // Its password went with it
+    expect(
+      await db
+        .select({ id: accounts.id })
+        .from(accounts)
+        .where(eq(accounts.userId, withPassword)),
+    ).toEqual([]);
+    // So did the links and counts that named it, and nobody else's
+    const keptLinks = await db
+      .select({ identifier: verifications.identifier })
+      .from(verifications)
+      .where(inArray(verifications.identifier, Object.values(links)));
+    expect(keptLinks.map((row) => row.identifier).sort()).toEqual(
+      [links.keptConfirm, links.keptReset].sort(),
+    );
+    const keptCounts = await db
+      .select({ key: rateLimits.key })
+      .from(rateLimits)
+      .where(inArray(rateLimits.key, counts));
+    expect(keptCounts.map((row) => row.key)).toEqual([
+      `${CONFIRM_KEY_PREFIX}${fresh}`,
+    ]);
+    await db.delete(rateLimits).where(inArray(rateLimits.key, counts));
+
+    // A second pass finds nothing more of ours to remove
+    await purgeExpired(db, now);
+    expect(
+      await db
+        .select({ id: userRows.id })
+        .from(userRows)
+        .where(inArray(userRows.id, everyone)),
+    ).toHaveLength(8);
   });
 });
