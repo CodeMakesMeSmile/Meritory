@@ -46,7 +46,10 @@ function fakeGitHub(user: GitHubUser) {
       }
       if (target === "https://api.github.com/user") {
         const { emails: _, ...profile } = user;
-        return Response.json({ ...profile, avatar_url: "" });
+        return Response.json({
+          ...profile,
+          avatar_url: "https://example.com/picture.png",
+        });
       }
       throw new Error(`unexpected fetch ${target}`);
     }),
@@ -456,7 +459,11 @@ describe.skipIf(!url)("GitHub and Google sign-in against Postgres", () => {
     expect(location).toBe("/account");
     expect(sessionCookie(res)).toBeDefined();
     const user = await userByEmail(gh.emails[0]?.email ?? "");
-    expect(user).toMatchObject({ name: "Rowan Lee", emailVerified: true });
+    expect(user).toMatchObject({
+      name: "Rowan Lee",
+      emailVerified: true,
+      image: null,
+    });
     const [account] = await accountsOf(user?.id ?? "");
     expect(account).toMatchObject({
       providerId: "github",
@@ -468,6 +475,27 @@ describe.skipIf(!url)("GitHub and Google sign-in against Postgres", () => {
       refreshTokenExpiresAt: null,
     });
     expect(sent.filter(([mail]) => mail.to === user?.email)).toEqual([]);
+  });
+
+  it("keeps no picture address, whichever provider or route sends one", async () => {
+    // Every new account passes through this hook, including Google's own mapping
+    const made = await auth.options.databaseHooks?.user?.create?.before?.({
+      name: "Rowan Lee",
+      email: "social-hook@meritory.test",
+      image: "https://example.com/google.png",
+    } as never);
+    expect(made).toMatchObject({ data: { name: "Rowan Lee", image: null } });
+
+    const gh = ghUser();
+    fakeGitHub(gh);
+    await roundTrip({ code: "c" });
+    const email = gh.emails[0]?.email ?? "";
+    const user = await userByEmail(email);
+    const { internalAdapter } = await auth.$context;
+    await internalAdapter.updateUser(user?.id ?? "", {
+      image: "https://example.com/later.png",
+    });
+    expect((await userByEmail(email))?.image).toBeNull();
   });
 
   it("has no password until one is set from the emailed link", async () => {
