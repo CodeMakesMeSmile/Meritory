@@ -77,6 +77,25 @@ describe("week squares", () => {
     });
   });
 
+  it("draws no waiting square for a today the server already counts", () => {
+    const counted = record({
+      thisWeek: {
+        start: "2026-12-21",
+        practiceDays: 2,
+        goal: 3,
+        away: false,
+        todayCounts: true,
+      },
+    });
+    expect(weekWithPending(counted.thisWeek, true)).toEqual({
+      filled: 2,
+      pending: 0,
+      total: 3,
+    });
+    // An API from before the field says nothing, so the square still shows
+    expect(weekWithPending(record().thisWeek, true)?.pending).toBe(1);
+  });
+
   it("grows past the goal for a waiting square, so it never hides", () => {
     const met = record({
       thisWeek: { start: "2026-12-21", practiceDays: 3, goal: 3, away: false },

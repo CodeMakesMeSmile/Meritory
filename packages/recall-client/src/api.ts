@@ -94,9 +94,14 @@ export interface ReviewToSave {
 /** The review code from RECALL_ERRORS, kept here so pages don't load the API schemas */
 export const REVIEW_ERRORS = { undone: "review_undone" } as const;
 
-/** What the review route answers when a rating can never be saved: its card is gone, its id was used, or its body is wrong */
+/**
+ * What the review route answers when a rating can never be saved: its card is
+ * gone, its chapter was never started, its id was used, or its body is wrong.
+ * Never the plain "not_found", which an address that doesn't exist answers too.
+ */
 export const REVIEW_NEVER_SAVES: readonly string[] = [
-  "not_found",
+  "recall_card_gone",
+  "recall_not_started",
   "review_id_reused",
   "validation_failed",
 ];

@@ -13,7 +13,8 @@ const WEEK_DAYS = 7;
 
 /**
  * This week's squares, with today's waiting square after the saved ones. A
- * week has 7 days, so a full one leaves no room for a waiting square.
+ * week has 7 days, so a full one leaves no room for a waiting square, and
+ * neither does a today the server already counts.
  */
 export function weekWithPending(
   week: RecordResponse["thisWeek"],
@@ -21,7 +22,7 @@ export function weekWithPending(
 ): { filled: number; pending: number; total: number } | null {
   if (week.away) return null;
   const filled = Math.min(week.practiceDays, WEEK_DAYS);
-  const waiting = pending && filled < WEEK_DAYS ? 1 : 0;
+  const waiting = pending && !week.todayCounts && filled < WEEK_DAYS ? 1 : 0;
   return {
     filled,
     pending: waiting,

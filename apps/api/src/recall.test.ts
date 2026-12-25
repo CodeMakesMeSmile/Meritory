@@ -3,6 +3,7 @@ import {
   DEADLINE_GRACE_MS,
   LISTED_SESSIONS,
   MAX_RUNS,
+  RECALL_ERRORS,
 } from "@meritory/contracts";
 import { SUGGESTED_SETTINGS } from "@meritory/learning";
 import { SQL_ATTACKS } from "@meritory/security-testing";
@@ -291,6 +292,8 @@ describe("recall routes refuse bad requests before the database", () => {
         payload,
       });
       expect(res.statusCode).toBe(404);
+      // Not the code an address that doesn't exist answers with
+      expect(res.json().code).toBe(RECALL_ERRORS.cardGone);
     }
   });
 });

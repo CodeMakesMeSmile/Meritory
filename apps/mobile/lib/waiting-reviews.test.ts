@@ -227,9 +227,10 @@ describe("waiting reviews", () => {
     ],
     ["a 4xx with no code at all", turnedDown()],
     ["a 409 the review route doesn't use", turnedDown("conflict")],
+    ["a 404 from an address that doesn't exist", turnedDown("not_found")],
     [
       "a 5xx, even one that borrows the API's code",
-      { ...offline, code: "not_found" },
+      { ...offline, code: "recall_card_gone" },
     ],
     ["a dropped connection", offline],
   ])("keeps a review after %s, and stops the pass", async (_name, answer) => {
@@ -247,7 +248,8 @@ describe("waiting reviews", () => {
   });
 
   it.each([
-    ["a 404 with the API's code for a card that's gone", "not_found"],
+    ["a 404 with the API's code for a card that's gone", "recall_card_gone"],
+    ["a 404 for a chapter that was never started", "recall_not_started"],
     ["a 422 for a review id that was used", "review_id_reused"],
     ["a 400 for a body the API can't accept", "validation_failed"],
   ])("drops a review after %s, and counts it", async (_name, code) => {
@@ -274,7 +276,7 @@ describe("waiting reviews", () => {
     await waiting.hold(ME, review("r2", TODAY, { cardId: "c2" }));
     await waiting.hold(ME, review("r3", TODAY, { cardId: "c3" }));
     const result = await waiting.send(ME, async (sent) =>
-      sent.id === "r3" ? offline : turnedDown("not_found"),
+      sent.id === "r3" ? offline : turnedDown("recall_card_gone"),
     );
     expect(result).toEqual({ state: "waiting", dropped: 2 });
     expect((await waiting.list(ME)).map((r) => r.id)).toEqual(["r3"]);
@@ -441,7 +443,7 @@ describe("a rating saved from the sitting", () => {
 
   it("comes off the phone when the API will never take it, without a dropped line", async () => {
     const waiting = createWaitingReviews(memory());
-    const refusal = turnedDown("not_found");
+    const refusal = turnedDown("recall_card_gone");
     expect(
       await waiting.save(ME, review("r1", TODAY), async () => refusal),
     ).toEqual({ result: refusal, kept: false });

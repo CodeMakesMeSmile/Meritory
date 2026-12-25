@@ -106,12 +106,18 @@ describe("recall api", () => {
     },
   );
 
-  it("names a reused review id the way the API contract does", () => {
-    expect(REVIEW_NEVER_SAVES).toContain(RECALL_ERRORS.idReused);
+  it("names each refusal the way the API contract does", () => {
+    expect(REVIEW_NEVER_SAVES).toEqual([
+      RECALL_ERRORS.cardGone,
+      RECALL_ERRORS.notStarted,
+      RECALL_ERRORS.idReused,
+      "validation_failed",
+    ]);
   });
 
   it.each([
-    [404, "not_found"],
+    [404, RECALL_ERRORS.cardGone],
+    [404, RECALL_ERRORS.notStarted],
     [422, RECALL_ERRORS.idReused],
     [400, "validation_failed"],
   ])("says a %i with %s can never be saved", async (status, code) => {
@@ -123,6 +129,8 @@ describe("recall api", () => {
     [403, { code: "forbidden", message: "x" }],
     [400, { code: "bad_request", message: "x" }],
     [404, "<html>Not found</html>"],
+    // What an address that doesn't exist answers, such as a route that moved
+    [404, { code: "not_found", message: "x" }],
     [409, { code: "conflict", message: "x" }],
     [429, { code: "rate_limited", message: "x" }],
     [500, { code: "not_found", message: "x" }],
