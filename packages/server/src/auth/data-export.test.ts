@@ -308,17 +308,40 @@ describe.skipIf(!url)("data export against Postgres", () => {
     const other = await people.create();
     const mine = await fill(anna, "anna");
     const theirs = await fill(other, "bryn");
-    await db.insert(sessions).values({
-      userId: anna,
-      token: "session-token-anna",
-      expiresAt: at("2027-01-01T00:00:00Z"),
-    });
-    await db.insert(accounts).values({
-      userId: anna,
-      accountId: anna,
-      providerId: "credential",
-      password: "scrypt-hash-anna",
-    });
+    await db.insert(sessions).values([
+      {
+        userId: anna,
+        token: "session-token-anna",
+        createdAt: at("2026-12-20T09:00:00Z"),
+        updatedAt: at("2026-12-22T09:00:00Z"),
+        expiresAt: at("2027-01-01T00:00:00Z"),
+        ipAddress: "203.0.113.7",
+        userAgent: "Anna's browser",
+      },
+      {
+        userId: other,
+        token: "session-token-bryn",
+        expiresAt: at("2027-01-01T00:00:00Z"),
+        ipAddress: "198.51.100.9",
+        userAgent: "Bryn's browser",
+      },
+    ]);
+    await db.insert(accounts).values([
+      {
+        userId: anna,
+        accountId: anna,
+        providerId: "credential",
+        password: "scrypt-hash-anna",
+        createdAt: at("2026-09-01T12:00:00Z"),
+      },
+      {
+        userId: anna,
+        accountId: "github-account-number",
+        providerId: "github",
+        createdAt: at("2026-10-01T12:00:00Z"),
+      },
+      { userId: other, accountId: "bryn-google-number", providerId: "google" },
+    ]);
 
     const data = await store.export(anna, NOW);
     const text = JSON.stringify(data);
@@ -328,7 +351,30 @@ describe.skipIf(!url)("data export against Postgres", () => {
     expect(data?.account).toEqual({
       name: "Test",
       email: `test-${anna}@meritory.test`,
+      createdAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
     });
+    // Sign-in methods and devices are the learner's own, with nothing that signs anyone in
+    expect(data?.signInMethods).toEqual([
+      { method: "password", addedAt: "2026-09-01T12:00:00.000Z" },
+      { method: "github", addedAt: "2026-10-01T12:00:00.000Z" },
+    ]);
+    expect(data?.signIns).toEqual([
+      {
+        startedAt: "2026-12-20T09:00:00.000Z",
+        lastUsedAt: "2026-12-22T09:00:00.000Z",
+        endsAt: "2027-01-01T00:00:00.000Z",
+        ipAddress: "203.0.113.7",
+        userAgent: "Anna's browser",
+      },
+    ]);
+    for (const secret of [
+      "github-account-number",
+      "198.51.100.9",
+      "Bryn's browser",
+      "bryn-google-number",
+    ]) {
+      expect(text, secret).not.toContain(secret);
+    }
     expect(text).not.toContain("bryn");
     expect(text).not.toContain(other);
     for (const id of [...mine.ids, ...theirs.ids]) {

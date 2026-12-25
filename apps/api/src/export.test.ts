@@ -53,7 +53,23 @@ function exportOf(userId: string): LearnerExport {
   return {
     exportedAt: NOW.toISOString(),
     format: 1,
-    account: { name: `name-${userId}`, email: `${userId}@meritory.test` },
+    account: {
+      name: `name-${userId}`,
+      email: `${userId}@meritory.test`,
+      createdAt: "2026-09-01T12:00:00.000Z",
+    },
+    signInMethods: [
+      { method: "password", addedAt: "2026-09-01T12:00:00.000Z" },
+    ],
+    signIns: [
+      {
+        startedAt: "2026-12-20T09:00:00.000Z",
+        lastUsedAt: "2026-12-23T09:00:00.000Z",
+        endsAt: "2026-12-30T09:00:00.000Z",
+        ipAddress: "203.0.113.7",
+        userAgent: "A test browser",
+      },
+    ],
     settings: {
       ...SUGGESTED_SETTINGS,
       timeZone: "America/Toronto",
@@ -196,6 +212,14 @@ describe("data export", () => {
           ...data,
           userId,
           account: { ...data.account, password: "scrypt-hash" },
+          signInMethods: data.signInMethods.map((method) => ({
+            ...method,
+            accountId: "provider-account-number",
+          })),
+          signIns: data.signIns.map((signIn) => ({
+            ...signIn,
+            token: "session-token",
+          })),
           recallReviews: data.recallReviews.map((review) => ({
             ...review,
             id: "review-id",
@@ -217,6 +241,9 @@ describe("data export", () => {
     const res = await download("anna");
     expect(res?.statusCode).toBe(200);
     expect(res?.body).not.toContain("scrypt-hash");
+    expect(res?.body).not.toContain("provider-account-number");
+    expect(res?.body).not.toContain("session-token");
+    expect(res?.json().signIns).toEqual(exportOf("anna").signIns);
     expect(res?.body).not.toContain("review-id");
     expect(res?.body).not.toContain("revlog");
     expect(res?.body).not.toContain('"userId"');
