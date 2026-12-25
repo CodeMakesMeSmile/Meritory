@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
   mixed: null as unknown,
+  content: null as unknown,
 }));
 
 vi.mock("next/navigation", () => ({
@@ -15,7 +16,7 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/lib/server-api", () => ({
   requireMe: async () => ({ id: "1", name: "Rowan", email: "a@b.test" }),
-  getContent: async () => content(),
+  getContent: async () => api.content ?? content(),
   getSettings: async () => null,
   getMixedPractice: async () => {
     if (api.mixed === "down") throw new Error("GET failed");
@@ -101,6 +102,7 @@ const render = async () => renderToStaticMarkup(await MixedPracticePage());
 
 beforeEach(() => {
   api.mixed = PICK;
+  api.content = null;
 });
 
 describe("mixed practice page", () => {
@@ -140,5 +142,52 @@ describe("mixed practice page", () => {
     expect(html).toContain('role="alert"');
     expect(text(html)).toContain("Mixed practice didn't load");
     expect(html).toContain('href="/practice/mixed"');
+  });
+
+  it("calls a scenario a decision record and shows its brief", async () => {
+    const all = structuredClone(content()) as unknown as {
+      tracks: {
+        facts?: unknown[];
+        chapters: { exercises: Record<string, unknown>[] }[];
+      }[];
+    };
+    const track = all.tracks[0];
+    const exercise = track?.chapters[0]?.exercises[0];
+    if (!track || !exercise) throw new Error("no exercise");
+    track.facts = [
+      {
+        id: "coin-sizes",
+        category: "money",
+        claim: "A till holds 5 sizes of coin.",
+        sources: [{ url: "https://example.com/coins", title: "Coin sizes" }],
+        checkedOn: new Date().toISOString().slice(0, 10),
+      },
+    ];
+    exercise.brief = {
+      team: "1 shopkeeper who codes at night",
+      load: "200 sales a day",
+      latency: "Change shows before the drawer opens",
+      budget: "Nothing a month",
+      data: "Sale totals, with no names",
+      patterns: [
+        { id: "count-a-sale", text: "Count the change for one sale" },
+        { id: "end-of-day", text: "Total the drawer at closing" },
+      ],
+      facts: ["coin-sizes"],
+    };
+    api.content = all;
+
+    const words = text(await render());
+    expect(words).toContain(
+      "Decision record, easy. The chapter stays hidden until you finish, so pick the pattern from the problem.",
+    );
+    for (const part of [
+      "1 shopkeeper who codes at night",
+      "Your options against the brief",
+      "Count the change for one sale",
+    ]) {
+      expect(words, part).toContain(part);
+    }
+    expect(words).not.toContain("Lookup tables");
   });
 });
