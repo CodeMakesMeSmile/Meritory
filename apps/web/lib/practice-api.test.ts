@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  clockAhead,
   finishPractice,
   getPractice,
   listPractice,
@@ -8,6 +7,7 @@ import {
   savePracticeTime,
   startPractice,
 } from "./practice-api";
+import { forgetServerClock, serverNow } from "./server-clock";
 
 const ID = "6eb9b581-dd5d-4009-9975-04eccd55e61a";
 
@@ -96,43 +96,44 @@ describe("practice api", () => {
   });
 });
 
-describe("clockAhead", () => {
-  const SENT = "Tue, 15 Dec 2026 15:00:00 GMT";
-  const at = (iso: string) => Date.parse(iso);
-
-  it("is how far the device's clock is ahead of the reply's Date", () => {
-    expect(clockAhead(SENT, at("2026-12-15T15:31:00Z"))).toBe(31 * 60_000);
-    expect(clockAhead(SENT, at("2026-12-15T14:57:00Z"))).toBe(-3 * 60_000);
-    expect(clockAhead(SENT, at("2026-12-15T15:00:00.400Z"))).toBe(400);
+describe("the server's clock", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+    forgetServerClock();
   });
 
-  it("says nothing for a reply with no Date it can read", () => {
-    expect(clockAhead(null, 0)).toBeUndefined();
-    expect(clockAhead("", 0)).toBeUndefined();
-    expect(clockAhead("not a date", 0)).toBeUndefined();
+  it("is taken from each reply, whatever the reply says", async () => {
+    // The device's clock is 5 minutes fast
+    vi.useFakeTimers({ now: Date.parse("2026-12-15T15:05:00Z") });
+    for (const status of [200, 404, 401]) {
+      forgetServerClock();
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(
+          async () =>
+            new Response(JSON.stringify({ id: ID }), {
+              status,
+              headers: { date: "Tue, 15 Dec 2026 15:00:00 GMT" },
+            }),
+        ),
+      );
+      await getPractice(ID);
+      expect(serverNow(), String(status)).toBe(
+        Date.parse("2026-12-15T15:00:00Z"),
+      );
+    }
   });
 
-  it("comes with a reply, so a page can count down by the server's clock", async () => {
-    vi.useFakeTimers({ now: at("2026-12-15T15:31:00Z") });
+  it("stays the device's own when a request never arrives", async () => {
+    vi.useFakeTimers({ now: Date.parse("2026-12-15T15:05:00Z") });
     vi.stubGlobal(
       "fetch",
-      vi.fn(
-        async () =>
-          new Response(JSON.stringify({ id: ID }), {
-            status: 200,
-            headers: { date: SENT },
-          }),
-      ),
+      vi.fn(async () => {
+        throw new TypeError("offline");
+      }),
     );
-    try {
-      expect(await getPractice(ID)).toEqual({
-        ok: true,
-        value: { id: ID },
-        clockAhead: 31 * 60_000,
-      });
-    } finally {
-      vi.useRealTimers();
-      vi.unstubAllGlobals();
-    }
+    await getPractice(ID);
+    expect(serverNow()).toBe(Date.parse("2026-12-15T15:05:00Z"));
   });
 });

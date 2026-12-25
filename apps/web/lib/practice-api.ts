@@ -10,27 +10,11 @@ import type {
   SubmitRehearsalResponse,
 } from "@meritory/contracts";
 
-export type PracticeOutcome<T> =
-  | {
-      ok: true;
-      value: T;
-      /** How far this device's clock is ahead of the server's, when the reply said */
-      clockAhead?: number;
-    }
-  | { ok: false; reason: "signed_out" | "offline" | "failed"; code?: string };
+import { hearServerClock } from "./server-clock";
 
-/**
- * Milliseconds this device's clock is ahead of the server's, from a reply's
- * Date header. That header is in whole seconds and the reply took time to
- * arrive, so the server's clock reads a little later than this makes it.
- */
-export function clockAhead(
-  date: string | null,
-  deviceNow: number,
-): number | undefined {
-  const sent = date ? Date.parse(date) : Number.NaN;
-  return Number.isNaN(sent) ? undefined : deviceNow - sent;
-}
+export type PracticeOutcome<T> =
+  | { ok: true; value: T }
+  | { ok: false; reason: "signed_out" | "offline" | "failed"; code?: string };
 
 async function send<T>(
   path: string,
@@ -52,7 +36,8 @@ async function send<T>(
   } catch {
     return { ok: false, reason: "offline" };
   }
-  const ahead = clockAhead(res.headers.get("date"), Date.now());
+  // Every reply says what the server's clock reads, which a rehearsal counts down by
+  hearServerClock(res.headers.get("date"));
   if (res.status === 401) return { ok: false, reason: "signed_out" };
   if (res.status === 204) return { ok: true, value: null as T };
   let data: unknown = null;
@@ -69,7 +54,7 @@ async function send<T>(
       code: typeof code === "string" ? code : undefined,
     };
   }
-  return { ok: true, value: data as T, clockAhead: ahead };
+  return { ok: true, value: data as T };
 }
 
 /** Starts a session, or gets back the open one for this exercise and mode */

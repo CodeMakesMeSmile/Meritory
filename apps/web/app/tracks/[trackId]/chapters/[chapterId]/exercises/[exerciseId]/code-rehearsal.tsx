@@ -66,6 +66,7 @@ import {
   timedOut,
   timeMark,
 } from "@/lib/rehearsal";
+import { serverNow } from "@/lib/server-clock";
 import { CodeBox, offeredLanguages } from "./code-box";
 import { Debrief } from "./debrief";
 import { loadPast, PastRehearsals, pastRuns, savingProblem } from "./rehearsal";
@@ -144,12 +145,6 @@ export function CodeRehearsal({
   const [run, setRun] = useState<CodeRun | null>(null);
   const [past, setPast] = useState<PastRun[]>([]);
   const [now, setNow] = useState(0);
-  // How far this device's clock is ahead of the server's, which sets the deadline
-  const ahead = useRef(0);
-  const clock = () => Date.now() - ahead.current;
-  const heard = (reply: { clockAhead?: number }) => {
-    if (reply.clockAhead !== undefined) ahead.current = reply.clockAhead;
-  };
   const [language, setLanguage] = useState<CodeLanguage>(
     offered.includes(preferred) ? preferred : (offered[0] ?? "typescript"),
   );
@@ -218,11 +213,10 @@ export function CodeRehearsal({
 
   useEffect(() => {
     let live = true;
-    setNow(clock());
+    setNow(serverNow());
     void listPractice(trackId, exerciseId).then((listed) => {
       if (!live || !listed.ok) return;
-      heard(listed);
-      setNow(clock());
+      setNow(serverNow());
       const open = listed.value.open.find((s) => s.mode === "rehearsal");
       const next = open ? resume(open) : null;
       const debrief = readOpenDebrief(trackId, exerciseId, "rehearsal");
@@ -273,7 +267,7 @@ export function CodeRehearsal({
   const ticking = stage === "approach" || stage === "running";
   useEffect(() => {
     if (!ticking) return;
-    const timer = window.setInterval(() => setNow(clock()), 500);
+    const timer = window.setInterval(() => setNow(serverNow()), 500);
     return () => window.clearInterval(timer);
   }, [ticking]);
 
@@ -345,7 +339,7 @@ export function CodeRehearsal({
       }
       setProblem(submitProblem(outcome));
       // With time left the editor opens again, and the clock's end asks once more
-      if (clock() < current.endsAt) asked.current = null;
+      if (serverNow() < current.endsAt) asked.current = null;
       else setHeld("unsent");
       return;
     }
@@ -406,7 +400,7 @@ export function CodeRehearsal({
 
   /** The server's clock ran out first, so this page's follows it */
   function endClock(id: string) {
-    const at = clock();
+    const at = serverNow();
     setNow(at);
     setRun((now) => (now?.sessionId === id ? clockEnded(now, at) : now));
   }
@@ -444,12 +438,11 @@ export function CodeRehearsal({
     setUnkept(false);
     setHeld(null);
     setSubmittedAt(null);
-    heard(started);
-    setNow(clock());
+    setNow(serverNow());
     const next = resume(started.value);
     if (!next) return;
     // An open rehearsal from another visit keeps its own clock
-    lastLeft.current = secondsLeft(next, clock());
+    lastLeft.current = secondsLeft(next, serverNow());
     setAnnouncement(
       `Rehearsal started. ${minutesText(Math.ceil(lastLeft.current / 60))} left.`,
     );
@@ -469,7 +462,6 @@ export function CodeRehearsal({
     const saved = await saveApproach(run.sessionId, sentApproach(draft));
     setBusy(false);
     if (saved.ok) {
-      heard(saved);
       resume(saved.value);
       setOpened(true);
       return;
@@ -641,7 +633,7 @@ export function CodeRehearsal({
         onCode={edit}
         onFull={() => setFull(true)}
         onSubmit={() => {
-          if (stage === "running") setSubmittedAt(clock());
+          if (stage === "running") setSubmittedAt(serverNow());
           void submit();
         }}
         onDebrief={() => {
