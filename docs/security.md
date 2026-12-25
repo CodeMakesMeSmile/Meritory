@@ -70,6 +70,7 @@ React escapes every value it renders as text or as an attribute. Keep it that wa
 - Secrets come from the environment and never appear in code, logs, error messages, or tests.
 - Only values meant to be public get the `NEXT_PUBLIC_` prefix.
 - Logs never include passwords, tokens, or full email links. The API request log writes the path alone, with no query string, and masks the token in a reset path. Both loggers pass errors through `loggedError`, which leaves out the values bound to a failed query. Better Auth logs through the API's logger, never straight to the console.
+- Staging keeps its logs for no more than 30 days, set in `infra/staging/journald.conf`.
 - Queued emails are sealed with AES-256-GCM under `MAIL_JOB_KEY`. Their logs and stored failures carry codes, never the address, text, or link.
 - Only the worker reads `ANTHROPIC_API_KEY`. AI job logs carry the job id, token counts, cost, and a failure name, never the submission or the reply. The learner's text is sent to the model inside `<submission>` tags, and the system prompt says to treat it as text, never as instructions. Any of a prompt's own block tags inside text from outside is rewritten with `&lt;` and `&gt;` first, so the text can't end its block or open another, with tests from `PROMPT_ATTACKS`.
 - An AI reply is read after its stop reason is checked, so a reply that was cut off or isn't valid JSON is still recorded with its tokens and cost, and the month's cap counts it.

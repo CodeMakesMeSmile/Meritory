@@ -8,6 +8,7 @@ import { testUsers } from "../testing.ts";
 import { createJobStore, type StoredRequirement } from "./job-store.ts";
 import {
   createSkillRequestStore,
+  dropUnlinkedRequests,
   requestKey,
   requestName,
 } from "./skill-request-store.ts";
@@ -144,6 +145,22 @@ describe.skipIf(!url)("skill request store against Postgres", () => {
     expect((await mine(tag))[0]?.people).toBe(1);
     await db.delete(usersTable).where(eq(usersTable.id, third));
     expect(await mine(tag)).toEqual([]);
+  });
+
+  it("keeps a request that's made while unlinked names are being removed", async () => {
+    const line = `Erlang supervisors ${randomUUID().slice(0, 8)}`;
+    const [first, second] = [await users.create(), await users.create()];
+    const gone = await confirmedJob(first, [line]);
+    const job = await confirmedJob(second, [line]);
+    await store.request(first, gone, line);
+    await jobs.remove(first, gone);
+    // The name has no links now, so a clean-up and a new request both want it
+    const [asked] = await Promise.all([
+      store.request(second, job, line),
+      db.transaction((tx) => dropUnlinkedRequests(tx)),
+    ]);
+    expect(asked).toBe("requested");
+    expect(await store.forJob(job)).toMatchObject([{ quote: line }]);
   });
 
   it("merges two names, and hands an added skill to the lines that asked", async () => {
