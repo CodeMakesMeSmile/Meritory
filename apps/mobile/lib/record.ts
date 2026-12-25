@@ -9,17 +9,23 @@ import {
 
 const days = (count: number) => `${count} ${count === 1 ? "day" : "days"}`;
 
-/** This week's squares, with today's waiting square after the saved ones */
+const WEEK_DAYS = 7;
+
+/**
+ * This week's squares, with today's waiting square after the saved ones. A
+ * week has 7 days, so a full one leaves no room for a waiting square.
+ */
 export function weekWithPending(
   week: RecordResponse["thisWeek"],
   pending: boolean,
 ): { filled: number; pending: number; total: number } | null {
   if (week.away) return null;
-  const waiting = pending ? 1 : 0;
+  const filled = Math.min(week.practiceDays, WEEK_DAYS);
+  const waiting = pending && filled < WEEK_DAYS ? 1 : 0;
   return {
-    filled: week.practiceDays,
+    filled,
     pending: waiting,
-    total: Math.max(week.goal, week.practiceDays + waiting),
+    total: Math.min(WEEK_DAYS, Math.max(week.goal, filled + waiting)),
   };
 }
 

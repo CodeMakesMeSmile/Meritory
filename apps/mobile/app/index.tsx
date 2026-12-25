@@ -38,8 +38,8 @@ import { todayRecordLine, weekWithPending } from "../lib/record";
 import { useSession } from "../lib/session";
 import { useTheme } from "../lib/theme";
 import { onPhone, WEB_ONLY } from "../lib/today";
-import { heldReviews, waitingReviews } from "../lib/waiting-files";
-import { signOutAsk, waitingLine } from "../lib/waiting-reviews";
+import { heldReviews, sendHeld, waitingReviews } from "../lib/waiting-files";
+import { droppedLine, signOutAsk, waitingLine } from "../lib/waiting-reviews";
 
 type Load =
   | { state: "loading" }
@@ -232,7 +232,8 @@ function Chapters({
 export default function Home() {
   const router = useRouter();
   const theme = useTheme();
-  const { signOut } = useSession();
+  const { user, signOut, endSession } = useSession();
+  const userId = user?.id ?? null;
   const { linked, clear } = useProviderSignIn();
   const [load, setLoad] = useState<Load>({ state: "loading" });
   // Only the owner can save jobs, so most people never see the link
@@ -241,23 +242,32 @@ export default function Home() {
 
   /** Reviews still on the phone when Sign out was pressed */
   const [unsent, setUnsent] = useState(0);
+  const [leaving, setLeaving] = useState(false);
+  /** Held answers that stopped waiting unsaved, said until the next clean send */
+  const [dropped, setDropped] = useState<string | null>(null);
 
   useEffect(() => clear, [clear]);
 
   /** Sends what's held first, and asks before a sign-out would remove the rest */
   async function leave() {
-    await waitingReviews.send(recallApi.saveReview);
-    const held = (await waitingReviews.list()).length;
+    if (userId === null || leaving) return;
+    setLeaving(true);
+    await sendHeld(userId);
+    // Counts one whose own request is still out too, since signing out drops it
+    const held = (await waitingReviews.list(userId, true)).length;
+    setLeaving(false);
     if (held > 0) setUnsent(held);
     else signOut();
   }
 
   const refresh = useCallback(async () => {
+    if (userId === null) return;
     // Held reviews go first, so the record counts every one that can be saved
-    if ((await waitingReviews.send(recallApi.saveReview)) === "signed_out") {
-      signOut();
+    if ((await sendHeld(userId)).state === "signed_out") {
+      endSession();
       return;
     }
+    setDropped(droppedLine(waitingReviews.takeDropped()));
     const [content, due, today, jobs, me, record] = await Promise.all([
       fetchContent(),
       recallApi.loadDue(),
@@ -275,16 +285,16 @@ export default function Home() {
         (!content.ok && content.reason === "signed_out") ||
         (!due.ok && due.reason === "signed_out") ||
         (!today.ok && today.reason === "signed_out");
-      if (signedOut) signOut();
+      if (signedOut) endSession();
       else {
         setLoad({
           state: "failed",
-          waiting: (await waitingReviews.list()).length,
+          waiting: (await waitingReviews.list(userId)).length,
         });
       }
       return;
     }
-    const { waiting, pending } = await heldReviews(due.data.dayEndsAt);
+    const { waiting, pending } = await heldReviews(userId, due.data);
     setLoad({
       state: "ready",
       content: content.content,
@@ -294,7 +304,7 @@ export default function Home() {
       pending,
       waiting,
     });
-  }, [signOut]);
+  }, [userId, endSession]);
 
   // Runs again on the way back from a sitting, so the counts are current
   useFocusEffect(
@@ -324,6 +334,15 @@ export default function Home() {
         )}
       </Heading>
       {linked && <Alert tone="success" text={linked} />}
+      {dropped && (
+        <AppText
+          variant="small"
+          color="textSecondary"
+          accessibilityLiveRegion="polite"
+        >
+          {dropped}
+        </AppText>
+      )}
       {ready && (ready.record || ready.waiting > 0) && (
         <ThisWeek
           record={ready.record}
@@ -435,8 +454,9 @@ export default function Home() {
         </View>
       )}
       <Button
-        label="Sign out"
+        label={leaving ? "Signing out" : "Sign out"}
         variant="secondary"
+        busy={leaving}
         onPress={() => void leave()}
       />
       {unsent > 0 && (

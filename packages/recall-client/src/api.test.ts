@@ -2,7 +2,9 @@ import { MISTAKE_ERRORS, RECALL_ERRORS } from "@meritory/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createRecallApi,
+  neverSaves,
   REVIEW_ERRORS,
+  REVIEW_NEVER_SAVES,
   type RecallSessionCard,
 } from "./api.ts";
 import { UNDO_ERRORS } from "./sitting.ts";
@@ -103,6 +105,60 @@ describe("recall api", () => {
       expect(result).not.toHaveProperty("refused");
     },
   );
+
+  it("names a reused review id the way the API contract does", () => {
+    expect(REVIEW_NEVER_SAVES).toContain(RECALL_ERRORS.idReused);
+  });
+
+  it.each([
+    [404, "not_found"],
+    [422, RECALL_ERRORS.idReused],
+    [400, "validation_failed"],
+  ])("says a %i with %s can never be saved", async (status, code) => {
+    vi.stubGlobal("fetch", reply(status, { code, message: "x" }));
+    expect(neverSaves(await saveReview(rating(4000)))).toBe(true);
+  });
+
+  it.each([
+    [403, { code: "forbidden", message: "x" }],
+    [400, { code: "bad_request", message: "x" }],
+    [404, "<html>Not found</html>"],
+    [409, { code: "conflict", message: "x" }],
+    [429, { code: "rate_limited", message: "x" }],
+    [500, { code: "not_found", message: "x" }],
+    [503, undefined],
+  ])(
+    "says a %i that isn't the API's own refusal may still save",
+    async (status, body) => {
+      vi.stubGlobal("fetch", reply(status, body));
+      expect(neverSaves(await saveReview(rating(4000)))).toBe(false);
+    },
+  );
+
+  it("says a saved rating and a dropped connection aren't refusals", async () => {
+    vi.stubGlobal("fetch", reply(200, { dueAt: "2026-11-20T15:00:00.000Z" }));
+    expect(neverSaves(await saveReview(rating(4000)))).toBe(false);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new TypeError("offline");
+      }),
+    );
+    expect(neverSaves(await saveReview(rating(4000)))).toBe(false);
+  });
+
+  it("passes a signal on, and sends none unless one is given", async () => {
+    const fetch = reply(200, { dueAt: "2026-11-20T15:00:00.000Z" });
+    vi.stubGlobal("fetch", fetch);
+    const stop = new AbortController();
+    await saveReview(rating(4000), { signal: stop.signal });
+    await saveReview(rating(4000));
+    const inits = (fetch.mock.calls as unknown as [string, RequestInit][]).map(
+      ([, init]) => init,
+    );
+    expect(inits[0]?.signal).toBe(stop.signal);
+    expect(inits[1]).not.toHaveProperty("signal");
+  });
 
   it("leaves a dropped connection open to another try", async () => {
     vi.stubGlobal(

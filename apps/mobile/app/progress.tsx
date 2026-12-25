@@ -36,9 +36,9 @@ import { TextLink } from "../components/text-link";
 import { fetchContent, recallApi, recordApi } from "../lib/api";
 import { useSession } from "../lib/session";
 import { useTheme } from "../lib/theme";
-import { deviceTimeZone } from "../lib/time-zone";
-import { heldReviews, waitingReviews } from "../lib/waiting-files";
-import { waitingLine } from "../lib/waiting-reviews";
+import { deviceTimeZone, shownTimeZone } from "../lib/time-zone";
+import { heldReviews, sendHeld, waitingReviews } from "../lib/waiting-files";
+import { droppedLine, waitingLine } from "../lib/waiting-reviews";
 
 type Load =
   | { state: "loading" }
@@ -52,6 +52,8 @@ type Load =
       record: RecordResponse | null;
       marks: MarksResponse | null;
       stamps: Stamp[] | null;
+      /** The account's zone, or null when it didn't load */
+      timeZone: string | null;
       pending: boolean;
       waiting: number;
     } & Pick<ProgressResponse, "recall" | "gates">);
@@ -179,35 +181,43 @@ function Gates({ gates }: { gates: ProgressResponse["gates"] }) {
 
 export default function Progress() {
   const router = useRouter();
-  const { signOut } = useSession();
+  const { user, endSession } = useSession();
+  const userId = user?.id ?? null;
   const [load, setLoad] = useState<Load>({ state: "loading" });
+  /** Held answers that stopped waiting unsaved, said until the next clean send */
+  const [dropped, setDropped] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
+    if (userId === null) return;
     // Sent before the reads, so the record has every review that could be saved
-    if ((await waitingReviews.send(recallApi.saveReview)) === "signed_out") {
-      signOut();
+    if ((await sendHeld(userId)).state === "signed_out") {
+      endSession();
       return;
     }
-    const [content, progress, record, marks, stamps, held] = await Promise.all([
-      fetchContent(),
-      recallApi.loadProgress(),
-      recordApi.readRecord(),
-      recordApi.readMarks(),
-      recordApi.readStamps(),
-      waitingReviews.list(),
-    ]);
+    setDropped(droppedLine(waitingReviews.takeDropped()));
+    const [content, progress, record, marks, stamps, me, held] =
+      await Promise.all([
+        fetchContent(),
+        recallApi.loadProgress(),
+        recordApi.readRecord(),
+        recordApi.readMarks(),
+        recordApi.readStamps(),
+        recallApi.loadMe(),
+        waitingReviews.list(userId),
+      ]);
     if (!content.ok || !progress.ok) {
       const signedOut =
         (!content.ok && content.reason === "signed_out") ||
         (!progress.ok && progress.reason === "signed_out");
-      if (signedOut) signOut();
+      if (signedOut) endSession();
       else setLoad({ state: "failed", waiting: held.length });
       return;
     }
     // Only a held review needs to know where today ends
     const due = held.length > 0 ? await recallApi.loadDue() : null;
     const { waiting, pending } = await heldReviews(
-      due?.ok ? due.data.dayEndsAt : null,
+      userId,
+      due?.ok ? due.data : null,
     );
     const { recall, tracks, gates, ranks } = progress.data;
     setLoad({
@@ -220,10 +230,11 @@ export default function Progress() {
       record: record.ok ? record.data : null,
       marks: marks.ok ? marks.data : null,
       stamps: stamps.ok ? stamps.data.stamps : null,
+      timeZone: me.ok ? me.data.timeZone : null,
       pending,
       waiting,
     });
-  }, [signOut]);
+  }, [userId, endSession]);
 
   useFocusEffect(
     useCallback(() => {
@@ -241,6 +252,15 @@ export default function Progress() {
           Recall and practice from the last 30 days
         </AppText>
       </Heading>
+      {dropped && (
+        <AppText
+          variant="small"
+          color="textSecondary"
+          accessibilityLiveRegion="polite"
+        >
+          {dropped}
+        </AppText>
+      )}
 
       {load.state === "loading" && (
         <AppText
@@ -289,7 +309,7 @@ export default function Progress() {
           <StampsSection
             stamps={load.stamps}
             tracks={load.tracks}
-            timeZone={deviceTimeZone() ?? "UTC"}
+            timeZone={shownTimeZone(load.timeZone, deviceTimeZone())}
           />
         </>
       )}

@@ -145,6 +145,7 @@ export async function recallDue(
     reviewsLeftToday: day.limits.reviewsLeft ?? null,
     dueTomorrow,
     overdue,
+    dayStartedAt: day.start.toISOString(),
     dayEndsAt: tomorrow.toISOString(),
     chapters: [...counts]
       .filter(([key]) => started.has(key))

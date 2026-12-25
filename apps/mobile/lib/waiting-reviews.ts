@@ -1,21 +1,92 @@
-import type { RecallApi, ReviewToSave } from "@meritory/recall-client";
+import {
+  neverSaves,
+  RATING_LABELS,
+  type RecallApi,
+  type RecallResult,
+  type ReviewToSave,
+} from "@meritory/recall-client";
 
 /** Where the phone keeps reviews that didn't reach the API yet */
 export interface WaitingStore {
+  /** Null when there's no file, and a throw when it's there but can't be read */
   read(): Promise<string | null>;
+  /** Swaps the whole file, so a write cut short leaves the last good one */
   write(text: string): Promise<void>;
+  /** Moves a file that can't be used out of the way, so nothing writes over it */
+  setAside(): Promise<void>;
+  /** Removes the file, and any that was set aside */
+  remove(): Promise<void>;
+}
+
+/** The few file steps the store is built from, which the phone and the tests each supply */
+export interface WaitingDisk {
+  exists(name: string): boolean;
+  text(name: string): Promise<string>;
+  write(name: string, text: string): Promise<void>;
+  /** Takes the place of any file already at `to` */
+  move(from: string, to: string): Promise<void>;
+  delete(name: string): void;
+}
+
+export const WAITING_FILES = {
+  kept: "waiting-reviews.json",
+  next: "waiting-reviews.next.json",
+  aside: "waiting-reviews.damaged.json",
+} as const;
+
+/** Writes go to a second file that is then moved over the first, so the first is never half written */
+export function createWaitingStore(disk: WaitingDisk): WaitingStore {
+  const { kept, next, aside } = WAITING_FILES;
+  return {
+    async read() {
+      if (disk.exists(kept)) return disk.text(kept);
+      if (!disk.exists(next)) return null;
+      // A swap that stopped after the old file went and before the new one arrived
+      await disk.move(next, kept);
+      return disk.text(kept);
+    },
+    async write(text) {
+      await disk.write(next, text);
+      await disk.move(next, kept);
+    },
+    async setAside() {
+      // A leftover swap file would be read as the list once this one has gone
+      if (disk.exists(next)) disk.delete(next);
+      if (disk.exists(kept)) await disk.move(kept, aside);
+    },
+    async remove() {
+      for (const name of [kept, next, aside]) {
+        if (disk.exists(name)) disk.delete(name);
+      }
+    },
+  };
 }
 
 type Kept = Omit<ReviewToSave, "answeredAt"> & { answeredAt: string };
 
+const VERSION = 1;
+
 interface Saved {
+  /** The file's layout, so a build that can't read it sets it aside */
+  version: typeof VERSION;
+  /** The account these answers belong to, so no other account sends them */
+  userId: string;
   reviews: Kept[];
   /** The latest answer this phone saved that earned a mark */
   markedAt: string | null;
 }
 
-const EMPTY: Saved = { reviews: [], markedAt: null };
+const empty = (userId: string): Saved => ({
+  version: VERSION,
+  userId,
+  reviews: [],
+  markedAt: null,
+});
+
 const DAY_MS = 86_400_000;
+
+/** How long one held review may take to send before the pass gives up on it */
+export const SEND_TIMEOUT_MS = 10_000;
 
 /** The API gives a mark when the card was due by the time it was answered */
 export const earnsMark = (review: ReviewToSave) =>
@@ -26,17 +97,53 @@ const sameCard = (a: ReviewToSave, b: ReviewToSave) =>
   a.card.chapterId === b.card.chapterId &&
   a.card.cardId === b.card.cardId;
 
-function parse(text: string | null): Saved {
-  if (!text) return EMPTY;
+const isTime = (value: unknown): value is string =>
+  typeof value === "string" && !Number.isNaN(new Date(value).getTime());
+
+/** Checks everything a send and today's square read from a held review */
+function isKept(value: unknown): value is Kept {
+  if (typeof value !== "object" || value === null) return false;
+  const kept = value as Record<string, unknown>;
+  if (typeof kept.card !== "object" || kept.card === null) return false;
+  const card = kept.card as Record<string, unknown>;
+  return (
+    typeof kept.id === "string" &&
+    kept.id !== "" &&
+    typeof kept.rating === "string" &&
+    Object.hasOwn(RATING_LABELS, kept.rating) &&
+    isTime(kept.answeredAt) &&
+    typeof kept.durationMs === "number" &&
+    Number.isFinite(kept.durationMs) &&
+    typeof card.trackId === "string" &&
+    typeof card.chapterId === "string" &&
+    typeof card.cardId === "string" &&
+    typeof card.version === "number" &&
+    isTime(card.dueAt)
+  );
+}
+
+/** The file's list and how many entries couldn't be used, or null when the file itself can't be */
+function parse(text: string): { saved: Saved; bad: number } | null {
+  let value: unknown;
   try {
-    const value = JSON.parse(text) as Partial<Saved> | null;
-    return {
-      reviews: Array.isArray(value?.reviews) ? value.reviews : [],
-      markedAt: typeof value?.markedAt === "string" ? value.markedAt : null,
-    };
+    value = JSON.parse(text);
   } catch {
-    return EMPTY;
+    return null;
   }
+  if (typeof value !== "object" || value === null) return null;
+  const file = value as Record<string, unknown>;
+  if (file.version !== VERSION || typeof file.userId !== "string") return null;
+  if (!Array.isArray(file.reviews)) return null;
+  const reviews = file.reviews.filter(isKept);
+  return {
+    saved: {
+      version: VERSION,
+      userId: file.userId,
+      reviews,
+      markedAt: isTime(file.markedAt) ? file.markedAt : null,
+    },
+    bad: file.reviews.length - reviews.length,
+  };
 }
 
 const revive = (kept: Kept): ReviewToSave => ({
@@ -47,31 +154,177 @@ const revive = (kept: Kept): ReviewToSave => ({
 const later = (a: string | null, b: Date) =>
   a && new Date(a).getTime() >= b.getTime() ? a : b.toISOString();
 
-export type SendResult = "sent" | "waiting" | "signed_out";
+export interface SendResult {
+  state: "sent" | "waiting" | "signed_out";
+  /** Reviews this pass stopped holding because the API will never take them */
+  dropped: number;
+}
+
+/** Held reviews that stopped waiting without being saved */
+export interface Dropped {
+  /** The API answered that it will never take them */
+  refused: number;
+  /** Entries in the file that couldn't be read */
+  unreadable: number;
+  /** The whole file couldn't be read, so how many it held isn't known */
+  damaged: boolean;
+}
+
+const nothingDropped = (): Dropped => ({
+  refused: 0,
+  unreadable: 0,
+  damaged: false,
+});
+
+type Save = RecallApi["saveReview"];
+type SaveResult = Awaited<ReturnType<Save>>;
+
+const FAILED: RecallResult<never> = { ok: false, reason: "failed" };
+
+/** One send that gives up after the limit, whatever the request itself does */
+async function timed(save: Save, review: ReviewToSave): Promise<SaveResult> {
+  const stop = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<SaveResult>((resolve) => {
+    timer = setTimeout(() => {
+      stop.abort();
+      resolve(FAILED);
+    }, SEND_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([save(review, { signal: stop.signal }), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Waits for work only so long, so a slow send can't hold up a screen */
+export function within<T>(work: Promise<T>, ms: number, late: T): Promise<T> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(late), ms);
+    const settle = (value: T) => {
+      clearTimeout(timer);
+      resolve(value);
+    };
+    work.then(settle, () => settle(late));
+  });
+}
+
+type Loaded =
+  | { state: "failed" }
+  /** Another account's file, which this one never reads or sends */
+  | { state: "other" }
+  | { state: "ours"; saved: Saved; bad: number };
 
 /**
  * Reviews that didn't save are kept and sent again later. Each keeps the id it
  * was made with, so the API stores it once however often it's sent.
  */
 export function createWaitingReviews(store: WaitingStore) {
-  // Changes take turns, so two saves can't both write over the same old list
+  // Reads and changes take turns, so two saves can't both write over the same old list
   let turn: Promise<unknown> = Promise.resolve();
-  let sending: Promise<SendResult> | null = null;
+  // Goes up when the session ends, so work that began before can't write after
+  let generation = 0;
+  let sending: { at: number; pass: Promise<SendResult> } | null = null;
+  let dropped = nothingDropped();
+  // Reviews whose own request is out right now, which aren't waiting yet
+  const live = new Set<string>();
 
-  const read = async () => parse(await store.read().catch(() => null));
-
-  function change(edit: (saved: Saved) => Saved): Promise<void> {
-    const next = turn.then(async () => {
-      await store.write(JSON.stringify(edit(await read())));
-    });
-    turn = next.catch(() => {});
-    return next.catch(() => {});
+  function inTurn<T>(work: () => Promise<T>, failed: T): Promise<T> {
+    const next = turn.then(work).catch(() => failed);
+    turn = next;
+    return next;
   }
 
-  function settle(review: ReviewToSave, saved: boolean) {
-    return change(({ reviews, markedAt }) => ({
+  const put = (saved: Saved) => store.write(JSON.stringify(saved));
+
+  async function load(userId: string): Promise<Loaded> {
+    let text: string | null;
+    try {
+      text = await store.read();
+    } catch {
+      // Unknown, so nothing is written over what may still be there
+      return { state: "failed" };
+    }
+    if (text === null) return { state: "ours", saved: empty(userId), bad: 0 };
+    const parsed = parse(text);
+    if (!parsed) {
+      try {
+        await store.setAside();
+      } catch {
+        return { state: "failed" };
+      }
+      dropped.damaged = true;
+      return { state: "ours", saved: empty(userId), bad: 0 };
+    }
+    if (parsed.saved.userId !== userId) return { state: "other" };
+    return { state: "ours", ...parsed };
+  }
+
+  /** What's held for this account, with entries that can't be used taken out of the file */
+  function view(userId: string, removeOther = false): Promise<Saved> {
+    return inTurn(async () => {
+      const loaded = await load(userId);
+      if (loaded.state === "other" && removeOther) await store.remove();
+      if (loaded.state !== "ours") return empty(userId);
+      if (loaded.bad > 0) {
+        await put(loaded.saved);
+        dropped.unreadable += loaded.bad;
+      }
+      return loaded.saved;
+    }, empty(userId));
+  }
+
+  /** True once the change is in the file */
+  function change(
+    userId: string,
+    at: number,
+    edit: (saved: Saved) => Saved,
+    /** A hold starts this account's list in place of another account's file */
+    startOver = false,
+  ): Promise<boolean> {
+    return inTurn(async () => {
+      // The session ended since this began, so it's no longer this phone's to keep
+      if (at !== generation) return false;
+      const loaded = await load(userId);
+      if (loaded.state === "failed") return false;
+      if (loaded.state === "other" && !startOver) return false;
+      const ours = loaded.state === "ours";
+      await put(edit(ours ? loaded.saved : empty(userId)));
+      if (ours) dropped.unreadable += loaded.bad;
+      return true;
+    }, false);
+  }
+
+  function hold(
+    userId: string,
+    review: ReviewToSave,
+    at = generation,
+  ): Promise<boolean> {
+    return change(
+      userId,
+      at,
+      (saved) => ({
+        ...saved,
+        reviews: [
+          ...saved.reviews.filter((kept) => kept.id !== review.id),
+          { ...review, answeredAt: review.answeredAt.toISOString() },
+        ],
+      }),
+      true,
+    );
+  }
+
+  function settle(
+    userId: string,
+    review: ReviewToSave,
+    saved: boolean,
+    at = generation,
+  ): Promise<boolean> {
+    return change(userId, at, (file) => ({
+      ...file,
       // A newer answer to the same card wins, so the older one isn't sent after it
-      reviews: reviews.filter(
+      reviews: file.reviews.filter(
         (kept) =>
           kept.id !== review.id &&
           !(
@@ -82,67 +335,151 @@ export function createWaitingReviews(store: WaitingStore) {
       ),
       markedAt:
         saved && earnsMark(review)
-          ? later(markedAt, review.answeredAt)
-          : markedAt,
+          ? later(file.markedAt, review.answeredAt)
+          : file.markedAt,
     }));
   }
 
-  async function sendAll(save: RecallApi["saveReview"]): Promise<SendResult> {
-    const { reviews } = await read();
+  async function sendAll(
+    userId: string,
+    save: Save,
+    at: number,
+  ): Promise<SendResult> {
+    let refused = 0;
+    const end = (state: SendResult["state"]): SendResult => ({
+      state,
+      dropped: refused,
+    });
+    const { reviews } = await view(userId, true);
     const oldest = reviews
       .map(revive)
       .sort((a, b) => a.answeredAt.getTime() - b.answeredAt.getTime());
     for (const review of oldest) {
-      const result = await save(review);
+      if (at !== generation) return end("waiting");
+      // Its own request is still out, so a second one would be wasted
+      if (live.has(review.id)) continue;
+      let result: SaveResult;
+      try {
+        result = await timed(save, review);
+      } catch {
+        return end("waiting");
+      }
+      if (at !== generation) return end("waiting");
       if (result.ok) {
         // Null means it was undone, so it never counted
-        await settle(review, result.data !== null);
+        await settle(userId, review, result.data !== null, at);
       } else if (result.reason === "signed_out") {
-        return "signed_out";
-      } else if (result.refused) {
-        await settle(review, false);
+        return end("signed_out");
+      } else if (neverSaves(result)) {
+        if (await settle(userId, review, false, at)) {
+          refused += 1;
+          dropped.refused += 1;
+        }
       } else {
-        return "waiting";
+        // Any other answer may pass on a later try, so this one and the rest stay
+        return end("waiting");
       }
     }
-    return "sent";
+    return end("sent");
   }
 
   return {
-    async list(): Promise<ReviewToSave[]> {
-      return (await read()).reviews.map(revive);
+    /** Reviews waiting for this account, leaving out any whose own request is still out unless asked */
+    async list(userId: string, withLive = false): Promise<ReviewToSave[]> {
+      const { reviews } = await view(userId);
+      return reviews
+        .filter((kept) => withLive || !live.has(kept.id))
+        .map(revive);
     },
 
-    async markedAt(): Promise<Date | null> {
-      const { markedAt } = await read();
+    async markedAt(userId: string): Promise<Date | null> {
+      const { markedAt } = await view(userId);
       return markedAt ? new Date(markedAt) : null;
     },
 
-    /** A save that may pass on a later try */
-    hold(review: ReviewToSave) {
-      return change(({ reviews, markedAt }) => ({
-        reviews: [
-          ...reviews.filter((kept) => kept.id !== review.id),
-          { ...review, answeredAt: review.answeredAt.toISOString() },
-        ],
-        markedAt,
-      }));
-    },
+    /** Read at the start of work that may finish after the session ends */
+    generation: () => generation,
+
+    /** A save that may pass on a later try, and false when the phone couldn't keep it */
+    hold,
 
     /** It reached the API, or won't ever, so it stops waiting */
     settle,
 
-    /** Sends what's waiting, oldest first, and stops at the first that can't go */
-    send(save: RecallApi["saveReview"]): Promise<SendResult> {
-      sending ??= sendAll(save).finally(() => {
-        sending = null;
-      });
-      return sending;
+    /**
+     * Keeps a review on the phone before its request leaves, and takes it off
+     * once the API has answered for good. Kept says it's still on the phone.
+     */
+    async save(
+      userId: string,
+      review: ReviewToSave,
+      send: Save,
+    ): Promise<{ result: SaveResult; kept: boolean }> {
+      const at = generation;
+      live.add(review.id);
+      try {
+        const held = await hold(userId, review, at);
+        let result: SaveResult;
+        try {
+          result = await send(review);
+        } catch {
+          result = FAILED;
+        }
+        if (result.ok) {
+          await settle(userId, review, result.data !== null, at);
+          return { result, kept: false };
+        }
+        // Left in the file, so the end of the session counts it
+        if (result.reason === "signed_out") return { result, kept: false };
+        if (neverSaves(result)) {
+          await settle(userId, review, false, at);
+          return { result, kept: false };
+        }
+        return { result, kept: held && at === generation };
+      } finally {
+        live.delete(review.id);
+      }
     },
 
-    /** After sign-out, so the next account doesn't send this one's answers */
-    clear() {
-      return change(() => EMPTY);
+    /** Sends what's waiting, oldest first, and stops at the first that can't go */
+    send(userId: string, save: Save): Promise<SendResult> {
+      if (sending?.at === generation) return sending.pass;
+      const at = generation;
+      const pass = sendAll(userId, save, at)
+        // A screen waits on this, so nothing thrown may leave it hanging
+        .catch((): SendResult => ({ state: "waiting", dropped: 0 }))
+        .finally(() => {
+          if (sending?.pass === pass) sending = null;
+        });
+      sending = { at, pass };
+      return pass;
+    },
+
+    /** What stopped waiting unsaved since this was last asked, for a screen to say once */
+    takeDropped(): Dropped {
+      const taken = dropped;
+      dropped = nothingDropped();
+      return taken;
+    },
+
+    /**
+     * After the session ends, so no account sends or reads another's answers.
+     * Answers with how many reviews it removed.
+     */
+    clear(): Promise<number> {
+      generation += 1;
+      dropped = nothingDropped();
+      return inTurn(async () => {
+        let held = 0;
+        try {
+          const text = await store.read();
+          held = text === null ? 0 : (parse(text)?.saved.reviews.length ?? 0);
+        } catch {
+          // Still removed below, without a count
+        }
+        await store.remove();
+        return held;
+      }, 0);
     },
   };
 }
@@ -158,10 +495,12 @@ export function pendingToday(
   waiting: ReviewToSave[],
   markedAt: Date | null,
   dayEndsAt: Date,
+  /** Without it the day is taken as 24 hours, which is off when the clocks change */
+  dayStartedAt: Date | null = null,
 ): boolean {
   const end = dayEndsAt.getTime();
-  const today = (time: Date) =>
-    time.getTime() < end && time.getTime() >= end - DAY_MS;
+  const start = dayStartedAt?.getTime() ?? end - DAY_MS;
+  const today = (time: Date) => time.getTime() < end && time.getTime() >= start;
   if (markedAt && today(markedAt)) return false;
   return waiting.some(
     (review) => earnsMark(review) && today(review.answeredAt),
@@ -181,4 +520,37 @@ export function waitingLine(count: number): string {
     return "1 review waiting to sync. It's kept on this phone until then.";
   }
   return `${count} reviews waiting to sync. They're kept on this phone until then.`;
+}
+
+/** One line for held answers that stopped waiting unsaved, or null when none did */
+export function droppedLine(dropped: Dropped): string | null {
+  const lines: string[] = [];
+  if (dropped.refused === 1) {
+    lines.push("1 review couldn't be saved, because its card has changed.");
+  } else if (dropped.refused > 1) {
+    lines.push(
+      `${dropped.refused} reviews couldn't be saved, because their cards have changed.`,
+    );
+  }
+  if (dropped.damaged) {
+    lines.push(
+      "Some reviews kept on this phone couldn't be read, so they weren't saved.",
+    );
+  } else if (dropped.unreadable === 1) {
+    lines.push(
+      "1 review kept on this phone couldn't be read, so it wasn't saved.",
+    );
+  } else if (dropped.unreadable > 1) {
+    lines.push(
+      `${dropped.unreadable} reviews kept on this phone couldn't be read, so they weren't saved.`,
+    );
+  }
+  return lines.length > 0 ? lines.join(" ") : null;
+}
+
+/** What the sitting says under a rating that didn't save, by whether the phone kept it */
+export function unsavedText(rating: string, kept: boolean): string {
+  return kept
+    ? `The connection dropped before ${rating} reached us. Your answer is kept on this phone until it saves.`
+    : `The connection dropped before ${rating} reached us, and this phone couldn't keep your answer. Save again to record it.`;
 }

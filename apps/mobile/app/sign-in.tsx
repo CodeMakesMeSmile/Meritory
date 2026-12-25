@@ -27,7 +27,7 @@ type Errors = Partial<Record<Field, string>>;
 
 export default function SignIn() {
   const online = useOnline();
-  const { endedElsewhere } = useSession();
+  const { endNotice } = useSession();
   const { notice: providerNotice, clear: clearProviderNotice } =
     useProviderSignIn();
   const [email, setEmail] = useState("");
@@ -124,11 +124,7 @@ export default function SignIn() {
         </>
       );
     }
-    if (endedElsewhere) {
-      return (
-        <Alert tone="info" text="You were signed out. Sign in to continue." />
-      );
-    }
+    if (endNotice) return <Alert tone="info" text={endNotice} />;
     return null;
   }
 

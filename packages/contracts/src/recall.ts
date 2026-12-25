@@ -44,6 +44,8 @@ export const RecallDueResponse = Type.Object(
     dueTomorrow: Count,
     /** Due cards that were already due before today's recall day began */
     overdue: Count,
+    /** When today's recall day began, which is 23 or 25 hours before its end when the clocks change */
+    dayStartedAt: Type.Optional(Time),
     /** When today's recall day ends, at 4 a.m. local time */
     dayEndsAt: Time,
     chapters: Type.Array(

@@ -701,7 +701,7 @@ function ResetConfirm({
 export default function Settings() {
   const router = useRouter();
   const online = useOnline();
-  const { signOut } = useSession();
+  const { endSession } = useSession();
   const [load, setLoad] = useState<Load>("loading");
   const [data, setData] = useState<SettingsResponse | null>(null);
   const [tracks, setTracks] = useState<Track[]>([]);
@@ -737,11 +737,11 @@ export default function Settings() {
       }
       setLoad("ready");
     } else if (settings.reason === "signed_out") {
-      signOut();
+      endSession();
     } else {
       setLoad("failed");
     }
-  }, [signOut]);
+  }, [endSession]);
 
   useEffect(() => {
     void read();
@@ -763,7 +763,7 @@ export default function Settings() {
       setVersion((now) => now + 1);
       setResetNotice({ tone: "success", text: RESET_DONE });
     } else if (result.reason === "signed_out") {
-      signOut();
+      endSession();
     } else {
       setResetNotice({ tone: "danger", text: SAVE_FAILED });
     }
@@ -811,16 +811,16 @@ export default function Settings() {
             tracks={tracks}
             online={online}
             onSaved={setData}
-            onSignedOut={signOut}
+            onSignedOut={endSession}
           />
           <InterviewDate
             key={`interview-${version}`}
             data={data}
             online={online}
             onSaved={setData}
-            onSignedOut={signOut}
+            onSignedOut={endSession}
           />
-          <PracticeGoal online={online} onSignedOut={signOut} />
+          <PracticeGoal online={online} onSignedOut={endSession} />
           <Section
             title="On this phone"
             description="These save as soon as you pick, and only for this phone."

@@ -12,25 +12,31 @@ import { AppState } from "react-native";
 import { recallApi } from "./api";
 import { authClient } from "./auth-client";
 import { contentFiles } from "./content-files";
-import { sessionEnd } from "./session-end";
+import { sessionEnd, signedOutNotice } from "./session-end";
 import { createTimeZoneSync, deviceTimeZone } from "./time-zone";
 import { waitingReviews } from "./waiting-files";
 
 const timeZones = createTimeZoneSync(recallApi.saveTimeZone);
 
-/** The content copy and unsent reviews belong to the account that made them */
-function forgetAccount() {
+/**
+ * The content copy and unsent reviews belong to the account that made them.
+ * Answers with how many reviews went, so their removal is never silent.
+ */
+function forgetAccount(): Promise<number> {
   timeZones.reset();
   contentFiles.clear().catch(() => {});
-  void waitingReviews.clear();
+  return waitingReviews.clear();
 }
 
 interface Session {
-  user: { name: string } | null;
+  user: { id: string; name: string } | null;
   loading: boolean;
-  /** The session stopped working without this phone signing out */
-  endedElsewhere: boolean;
+  /** What Sign in says when the session ended without this phone asking */
+  endNotice: string | null;
+  /** The person chose to sign out */
   signOut: () => void;
+  /** The API stopped accepting the session, so Sign in says what happened */
+  endSession: () => void;
 }
 
 const SessionContext = createContext<Session | null>(null);
@@ -38,6 +44,8 @@ const SessionContext = createContext<Session | null>(null);
 export function SessionProvider({ children }: { children: ReactNode }) {
   const { data, isPending } = authClient.useSession();
   const [endedElsewhere, setEndedElsewhere] = useState(false);
+  /** Held reviews removed by a session end the person didn't choose */
+  const [removed, setRemoved] = useState(0);
   // Later checks report pending too, and hiding the routes for those loses the screen
   const [firstCheckDone, setFirstCheckDone] = useState(false);
   const hadSession = useRef(false);
@@ -50,6 +58,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       hadSession.current = true;
       choseSignOut.current = false;
       setEndedElsewhere(false);
+      setRemoved(0);
       return;
     }
     const end = sessionEnd({
@@ -60,7 +69,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     });
     if (!end.forget) return;
     hadSession.current = false;
-    forgetAccount();
+    const chosen = choseSignOut.current;
+    void forgetAccount().then((count) => {
+      // A chosen sign-out was asked about these before it went ahead
+      if (!chosen && count > 0 && !hadSession.current) setRemoved(count);
+    });
     if (!end.endedElsewhere) return;
     setEndedElsewhere(true);
     // Removes the stored cookie, which the server no longer accepts
@@ -84,17 +97,25 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     authClient.signOut().catch(() => {});
   }, []);
 
+  const endSession = useCallback(() => {
+    // Not marked as chosen, so Sign in says the session ended
+    authClient.signOut().catch(() => {});
+  }, []);
+
+  const id = data?.user.id ?? null;
   const name = data?.user.name ?? null;
+  const endNotice = signedOutNotice({ endedElsewhere, removed });
   const loading = !firstCheckDone && !signedIn;
   // Session checks on every return to the app must not reload the open screen
   const session = useMemo(
     () => ({
-      user: name === null ? null : { name },
+      user: id === null || name === null ? null : { id, name },
       loading,
-      endedElsewhere,
+      endNotice,
       signOut,
+      endSession,
     }),
-    [name, loading, endedElsewhere, signOut],
+    [id, name, loading, endNotice, signOut, endSession],
   );
 
   return <SessionContext value={session}>{children}</SessionContext>;

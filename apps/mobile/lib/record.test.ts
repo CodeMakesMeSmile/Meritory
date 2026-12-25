@@ -88,6 +88,48 @@ describe("week squares", () => {
     });
   });
 
+  const days = (practiceDays: number, goal: number) =>
+    record({
+      thisWeek: { start: "2026-12-21", practiceDays, goal, away: false },
+    }).thisWeek;
+
+  it("never draws more than 7 squares", () => {
+    expect(weekWithPending(days(6, 7), true)).toEqual({
+      filled: 6,
+      pending: 1,
+      total: 7,
+    });
+    expect(weekWithPending(days(6, 3), true)).toEqual({
+      filled: 6,
+      pending: 1,
+      total: 7,
+    });
+    for (const goal of [1, 3, 7]) {
+      for (const pending of [false, true]) {
+        for (let practiceDays = 0; practiceDays <= 7; practiceDays += 1) {
+          const squares = weekWithPending(days(practiceDays, goal), pending);
+          expect(squares?.total).toBeLessThanOrEqual(7);
+          expect(
+            (squares?.filled ?? 0) + (squares?.pending ?? 0),
+          ).toBeLessThanOrEqual(7);
+        }
+      }
+    }
+  });
+
+  it("adds no waiting square to a full week, since today already counts", () => {
+    expect(weekWithPending(days(7, 7), true)).toEqual({
+      filled: 7,
+      pending: 0,
+      total: 7,
+    });
+    expect(weekWithPending(days(7, 3), true)).toEqual({
+      filled: 7,
+      pending: 0,
+      total: 7,
+    });
+  });
+
   it("draws nothing in an Away week, which counts neither way", () => {
     expect(weekWithPending(away.thisWeek, true)).toBeNull();
   });

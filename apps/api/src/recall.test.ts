@@ -415,6 +415,7 @@ describe.skipIf(!url)("recall routes against Postgres", () => {
       reviewsLeftToday: null,
       dueTomorrow: 0,
       overdue: 0,
+      dayStartedAt: expect.any(String),
       dayEndsAt: expect.any(String),
       chapters: [
         {
@@ -475,6 +476,7 @@ describe.skipIf(!url)("recall routes against Postgres", () => {
     expect(today.dueTomorrow).toBe(0);
     // The missed card is due, but not from before today
     expect(today.overdue).toBe(0);
+    expect(today.dayStartedAt).toBe("2026-11-19T09:00:00.000Z");
     expect(today.dayEndsAt).toBe("2026-11-20T09:00:00.000Z");
 
     // A day later the missed card is overdue, and today ends at 4 a.m. Toronto time

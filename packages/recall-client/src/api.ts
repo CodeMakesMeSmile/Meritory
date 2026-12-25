@@ -94,6 +94,23 @@ export interface ReviewToSave {
 /** The review code from RECALL_ERRORS, kept here so pages don't load the API schemas */
 export const REVIEW_ERRORS = { undone: "review_undone" } as const;
 
+/** What the review route answers when a rating can never be saved: its card is gone, its id was used, or its body is wrong */
+export const REVIEW_NEVER_SAVES: readonly string[] = [
+  "not_found",
+  "review_id_reused",
+  "validation_failed",
+];
+
+/** True only for the API's own answer that this rating can't ever be saved, so any other refusal is worth another try */
+export function neverSaves(result: RecallResult<unknown>): boolean {
+  return (
+    !result.ok &&
+    result.refused === true &&
+    result.code !== undefined &&
+    REVIEW_NEVER_SAVES.includes(result.code)
+  );
+}
+
 const DEFAULT_BASE = "/api/v1";
 
 export function createRecallApi(options: RecallApiOptions = {}) {
@@ -176,9 +193,12 @@ export function createRecallApi(options: RecallApiOptions = {}) {
     /** The saved rating, or null when a retry finds it was undone, so it no longer counts */
     async saveReview(
       review: ReviewToSave,
+      /** A signal lets the caller give up on a request that stalls */
+      options: { signal?: AbortSignal } = {},
     ): Promise<RecallResult<RecordReviewResponse | null>> {
       const result = await call<RecordReviewResponse>("/recall/reviews", {
         method: "POST",
+        ...(options.signal ? { signal: options.signal } : {}),
         ...json({
           id: review.id,
           trackId: review.card.trackId,

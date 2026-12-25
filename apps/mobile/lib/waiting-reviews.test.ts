@@ -4,15 +4,23 @@ import type {
   RecallResult,
   ReviewToSave,
 } from "@meritory/recall-client";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { todayRecordLine, weekWithPending } from "./record";
+import { signedOutNotice } from "./session-end";
 import {
   createWaitingReviews,
+  createWaitingStore,
+  droppedLine,
   earnsMark,
   pendingToday,
+  SEND_TIMEOUT_MS,
   signOutAsk,
+  unsavedText,
+  WAITING_FILES,
+  type WaitingDisk,
   type WaitingStore,
   waitingLine,
+  within,
 } from "./waiting-reviews";
 
 // Today runs from 4 a.m. on 23 December to 4 a.m. on the 24th
@@ -20,17 +28,63 @@ const DAY_ENDS = new Date("2026-12-24T09:00:00Z");
 const TODAY = new Date("2026-12-23T15:00:00Z");
 const YESTERDAY = new Date("2026-12-22T15:00:00Z");
 
-const memory = (): WaitingStore & { text: string | null } => {
+const ME = "user-a";
+const OTHER = "user-b";
+
+const memory = (text: string | null = null) => {
   const store = {
-    text: null as string | null,
+    text,
+    aside: null as string | null,
+    failRead: false,
+    failWrite: false,
     async read() {
+      if (store.failRead) throw new Error("can't read");
       return store.text;
     },
-    async write(text: string) {
-      store.text = text;
+    async write(next: string) {
+      if (store.failWrite) throw new Error("can't write");
+      store.text = next;
+    },
+    async setAside() {
+      store.aside = store.text;
+      store.text = null;
+    },
+    async remove() {
+      store.text = null;
+      store.aside = null;
     },
   };
-  return store;
+  return store satisfies WaitingStore;
+};
+
+const disk = (files: Record<string, string> = {}) => {
+  const self = {
+    files: new Map(Object.entries(files)),
+    cutShort: false,
+    exists: (name: string) => self.files.has(name),
+    async text(name: string) {
+      const text = self.files.get(name);
+      if (text === undefined) throw new Error("no file");
+      return text;
+    },
+    async write(name: string, text: string) {
+      if (self.cutShort) {
+        self.files.set(name, text.slice(0, 5));
+        throw new Error("stopped part way");
+      }
+      self.files.set(name, text);
+    },
+    async move(from: string, to: string) {
+      const text = self.files.get(from);
+      if (text === undefined) throw new Error("no file");
+      self.files.delete(from);
+      self.files.set(to, text);
+    },
+    delete(name: string) {
+      self.files.delete(name);
+    },
+  };
+  return self satisfies WaitingDisk;
 };
 
 function review(
@@ -61,6 +115,18 @@ function review(
   };
 }
 
+/** The file as the phone writes it */
+const fileOf = (
+  userId: string,
+  reviews: unknown[],
+  change: Record<string, unknown> = {},
+) => JSON.stringify({ version: 1, userId, reviews, markedAt: null, ...change });
+
+const kept = (held: ReviewToSave) => ({
+  ...held,
+  answeredAt: held.answeredAt.toISOString(),
+});
+
 type Save = RecallApi["saveReview"];
 type Saved = Awaited<ReturnType<Save>>;
 const saved: Saved = {
@@ -72,11 +138,23 @@ const saved: Saved = {
   },
 };
 const offline: RecallResult<never> = { ok: false, reason: "failed" };
-const refused: RecallResult<never> = {
+const signedOut: RecallResult<never> = { ok: false, reason: "signed_out" };
+/** A 4xx with the body's code, the way the API client reports it */
+const turnedDown = (code?: string): RecallResult<never> => ({
   ok: false,
   reason: "failed",
   refused: true,
-};
+  ...(code ? { code } : {}),
+});
+
+/** A request that answers only when the test says so */
+function stalled() {
+  let answer: (result: Saved) => void = () => {};
+  const result = new Promise<Saved>((resolve) => {
+    answer = resolve;
+  });
+  return { result, answer };
+}
 
 const week = (practiceDays: number): RecordResponse => ({
   daysOnRecord: practiceDays,
@@ -90,92 +168,621 @@ const week = (practiceDays: number): RecordResponse => ({
   reminderDay: null,
 });
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe("waiting reviews", () => {
   it("starts empty", async () => {
     const waiting = createWaitingReviews(memory());
-    expect(await waiting.list()).toEqual([]);
-    expect(await waiting.markedAt()).toBeNull();
+    expect(await waiting.list(ME)).toEqual([]);
+    expect(await waiting.markedAt(ME)).toBeNull();
   });
 
   it("keeps a review that didn't save, once however often it's held", async () => {
     const store = memory();
     const waiting = createWaitingReviews(store);
-    await waiting.hold(review("r1", TODAY));
-    await waiting.hold(review("r1", TODAY));
-    const held = await waiting.list();
+    expect(await waiting.hold(ME, review("r1", TODAY))).toBe(true);
+    await waiting.hold(ME, review("r1", TODAY));
+    const held = await waiting.list(ME);
     expect(held.map((r) => r.id)).toEqual(["r1"]);
     expect(held[0]?.answeredAt).toEqual(TODAY);
     // A new copy of the store reads it back after the app restarts
-    expect(await createWaitingReviews(store).list()).toHaveLength(1);
+    expect(await createWaitingReviews(store).list(ME)).toHaveLength(1);
   });
 
-  it("sends the oldest first, keeping each one's own id", async () => {
+  it("sends the oldest first, keeping each one's own id and answer time", async () => {
     const waiting = createWaitingReviews(memory());
-    await waiting.hold(review("late", TODAY, { cardId: "c2" }));
-    await waiting.hold(review("early", YESTERDAY, { cardId: "c1" }));
+    await waiting.hold(ME, review("late", TODAY, { cardId: "c2" }));
+    await waiting.hold(ME, review("early", YESTERDAY, { cardId: "c1" }));
     const save = vi.fn<Save>(async () => saved);
-    expect(await waiting.send(save)).toBe("sent");
-    expect(save.mock.calls.map(([sent]) => sent.id)).toEqual(["early", "late"]);
-    expect(await waiting.list()).toEqual([]);
+    expect(await waiting.send(ME, save)).toEqual({ state: "sent", dropped: 0 });
+    expect(save.mock.calls.map(([sent]) => [sent.id, sent.answeredAt])).toEqual(
+      [
+        ["early", YESTERDAY],
+        ["late", TODAY],
+      ],
+    );
+    expect(await waiting.list(ME)).toEqual([]);
   });
 
   it("stops at the first one that can't go and keeps the rest", async () => {
     const waiting = createWaitingReviews(memory());
-    await waiting.hold(review("r1", YESTERDAY, { cardId: "c1" }));
-    await waiting.hold(review("r2", TODAY, { cardId: "c2" }));
+    await waiting.hold(ME, review("r1", YESTERDAY, { cardId: "c1" }));
+    await waiting.hold(ME, review("r2", TODAY, { cardId: "c2" }));
     const save = vi.fn<Save>(async () => offline);
-    expect(await waiting.send(save)).toBe("waiting");
+    expect(await waiting.send(ME, save)).toEqual({
+      state: "waiting",
+      dropped: 0,
+    });
     expect(save).toHaveBeenCalledTimes(1);
-    expect(await waiting.list()).toHaveLength(2);
+    expect(await waiting.list(ME)).toHaveLength(2);
   });
 
-  it("drops one the API refused for good, and stops when signed out", async () => {
+  it.each([
+    ["a 403 from in front of the API", turnedDown("forbidden")],
+    [
+      "a 400 with a code that isn't the API's refusal",
+      turnedDown("bad_request"),
+    ],
+    ["a 4xx with no code at all", turnedDown()],
+    ["a 409 the review route doesn't use", turnedDown("conflict")],
+    [
+      "a 5xx, even one that borrows the API's code",
+      { ...offline, code: "not_found" },
+    ],
+    ["a dropped connection", offline],
+  ])("keeps a review after %s, and stops the pass", async (_name, answer) => {
     const waiting = createWaitingReviews(memory());
-    await waiting.hold(review("r1", YESTERDAY, { cardId: "c1" }));
-    expect(await waiting.send(async () => refused)).toBe("sent");
-    expect(await waiting.list()).toEqual([]);
+    await waiting.hold(ME, review("r1", YESTERDAY, { cardId: "c1" }));
+    await waiting.hold(ME, review("r2", TODAY, { cardId: "c2" }));
+    const save = vi.fn<Save>(async () => answer);
+    expect(await waiting.send(ME, save)).toEqual({
+      state: "waiting",
+      dropped: 0,
+    });
+    expect(save).toHaveBeenCalledTimes(1);
+    expect((await waiting.list(ME)).map((r) => r.id)).toEqual(["r1", "r2"]);
+    expect(droppedLine(waiting.takeDropped())).toBeNull();
+  });
 
-    await waiting.hold(review("r2", TODAY));
-    const signedOut: Saved = { ok: false, reason: "signed_out" };
-    expect(await waiting.send(async () => signedOut)).toBe("signed_out");
-    expect(await waiting.list()).toHaveLength(1);
+  it.each([
+    ["a 404 with the API's code for a card that's gone", "not_found"],
+    ["a 422 for a review id that was used", "review_id_reused"],
+    ["a 400 for a body the API can't accept", "validation_failed"],
+  ])("drops a review after %s, and counts it", async (_name, code) => {
+    const waiting = createWaitingReviews(memory());
+    await waiting.hold(ME, review("r1", YESTERDAY, { cardId: "c1" }));
+    await waiting.hold(ME, review("r2", TODAY, { cardId: "c2" }));
+    const save = vi.fn<Save>(async (sent) =>
+      sent.id === "r1" ? turnedDown(code) : saved,
+    );
+    expect(await waiting.send(ME, save)).toEqual({ state: "sent", dropped: 1 });
+    expect(await waiting.list(ME)).toEqual([]);
+    expect(waiting.takeDropped()).toEqual({
+      refused: 1,
+      unreadable: 0,
+      damaged: false,
+    });
+    // Said once, then gone
+    expect(droppedLine(waiting.takeDropped())).toBeNull();
+  });
+
+  it("counts every review dropped in a pass", async () => {
+    const waiting = createWaitingReviews(memory());
+    await waiting.hold(ME, review("r1", YESTERDAY, { cardId: "c1" }));
+    await waiting.hold(ME, review("r2", TODAY, { cardId: "c2" }));
+    await waiting.hold(ME, review("r3", TODAY, { cardId: "c3" }));
+    const result = await waiting.send(ME, async (sent) =>
+      sent.id === "r3" ? offline : turnedDown("not_found"),
+    );
+    expect(result).toEqual({ state: "waiting", dropped: 2 });
+    expect((await waiting.list(ME)).map((r) => r.id)).toEqual(["r3"]);
+    expect(droppedLine(waiting.takeDropped())).toBe(
+      "2 reviews couldn't be saved, because their cards have changed.",
+    );
+  });
+
+  it("stops at a 401 and keeps everything", async () => {
+    const waiting = createWaitingReviews(memory());
+    await waiting.hold(ME, review("r1", YESTERDAY, { cardId: "c1" }));
+    await waiting.hold(ME, review("r2", TODAY, { cardId: "c2" }));
+    const save = vi.fn<Save>(async () => signedOut);
+    expect(await waiting.send(ME, save)).toEqual({
+      state: "signed_out",
+      dropped: 0,
+    });
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(await waiting.list(ME)).toHaveLength(2);
+  });
+
+  it("answers waiting when a send throws, and keeps everything", async () => {
+    const waiting = createWaitingReviews(memory());
+    await waiting.hold(ME, review("r1", TODAY));
+    const thrown = await waiting.send(ME, async () => {
+      throw new TypeError("offline");
+    });
+    expect(thrown).toEqual({ state: "waiting", dropped: 0 });
+    expect(await waiting.list(ME)).toHaveLength(1);
+    // The next pass starts fresh, so the throw didn't leave it stuck
+    expect(await waiting.send(ME, async () => saved)).toEqual({
+      state: "sent",
+      dropped: 0,
+    });
+  });
+
+  it("sends nothing while the file can't be read, and leaves it as it was", async () => {
+    const store = memory(fileOf(ME, [kept(review("r1", TODAY))]));
+    const waiting = createWaitingReviews(store);
+    store.failRead = true;
+    const save = vi.fn<Save>(async () => saved);
+    expect((await waiting.send(ME, save)).state).toBe("sent");
+    expect(save).not.toHaveBeenCalled();
+    store.failRead = false;
+    expect(await waiting.list(ME)).toHaveLength(1);
+  });
+
+  it("gives up on a send that stalls after 10 seconds, and keeps the review", async () => {
+    vi.useFakeTimers();
+    const waiting = createWaitingReviews(memory());
+    await waiting.hold(ME, review("r1", TODAY));
+    let signal: AbortSignal | undefined;
+    const save = vi.fn<Save>((_review, options) => {
+      signal = options?.signal;
+      return new Promise<Saved>(() => {});
+    });
+    const pass = waiting.send(ME, save);
+    await vi.advanceTimersByTimeAsync(SEND_TIMEOUT_MS - 1);
+    expect(signal?.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await pass).toEqual({ state: "waiting", dropped: 0 });
+    expect(signal?.aborted).toBe(true);
+    expect(await waiting.list(ME)).toHaveLength(1);
+  });
+
+  it("stops waiting for slow work after the limit, and never rejects", async () => {
+    vi.useFakeTimers();
+    const slow = within(new Promise<string>(() => {}), 5000, "late");
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(await slow).toBe("late");
+    expect(await within(Promise.resolve("done"), 5000, "late")).toBe("done");
+    expect(await within(Promise.reject(new Error("x")), 5000, "late")).toBe(
+      "late",
+    );
   });
 
   it("drops an older held answer once a newer one to that card saves", async () => {
     const waiting = createWaitingReviews(memory());
-    await waiting.hold(review("old", YESTERDAY));
-    await waiting.settle(review("new", TODAY), true);
-    expect(await waiting.list()).toEqual([]);
+    await waiting.hold(ME, review("old", YESTERDAY));
+    await waiting.settle(ME, review("new", TODAY), true);
+    expect(await waiting.list(ME)).toEqual([]);
   });
 
   it("remembers the latest saved answer that earned a mark", async () => {
     const waiting = createWaitingReviews(memory());
-    await waiting.settle(review("r1", TODAY), true);
-    await waiting.settle(review("r0", YESTERDAY), true);
-    expect(await waiting.markedAt()).toEqual(TODAY);
+    await waiting.settle(ME, review("r1", TODAY), true);
+    await waiting.settle(ME, review("r0", YESTERDAY), true);
+    expect(await waiting.markedAt(ME)).toEqual(TODAY);
   });
 
   it("doesn't count an answer that was undone before it arrived", async () => {
     const waiting = createWaitingReviews(memory());
-    await waiting.hold(review("r1", TODAY));
-    await waiting.send(async () => ({ ok: true, data: null }));
-    expect(await waiting.list()).toEqual([]);
-    expect(await waiting.markedAt()).toBeNull();
+    await waiting.hold(ME, review("r1", TODAY));
+    await waiting.send(ME, async () => ({ ok: true, data: null }));
+    expect(await waiting.list(ME)).toEqual([]);
+    expect(await waiting.markedAt(ME)).toBeNull();
   });
 
-  it("forgets everything for the next account", async () => {
-    const waiting = createWaitingReviews(memory());
-    await waiting.hold(review("r1", TODAY));
-    await waiting.settle(review("r2", TODAY, { cardId: "c2" }), true);
-    await waiting.clear();
-    expect(await waiting.list()).toEqual([]);
-    expect(await waiting.markedAt()).toBeNull();
-  });
-
-  it("reads a damaged file as empty", async () => {
+  it("forgets everything for the next account, and says how many reviews went", async () => {
     const store = memory();
-    store.text = "{not json";
-    expect(await createWaitingReviews(store).list()).toEqual([]);
+    const waiting = createWaitingReviews(store);
+    await waiting.hold(ME, review("r1", TODAY));
+    await waiting.hold(ME, review("r2", TODAY, { cardId: "c2" }));
+    await waiting.settle(ME, review("r3", TODAY, { cardId: "c3" }), true);
+    expect(await waiting.clear()).toBe(2);
+    expect(store.text).toBeNull();
+    expect(await waiting.list(ME)).toEqual([]);
+    expect(await waiting.markedAt(ME)).toBeNull();
+    expect(await waiting.clear()).toBe(0);
+  });
+});
+
+describe("a rating saved from the sitting", () => {
+  it("is on the phone before its request leaves, and off once it saves", async () => {
+    const store = memory();
+    const waiting = createWaitingReviews(store);
+    const request = stalled();
+    const atSend = { text: null as string | null };
+    const done = waiting.save(ME, review("r1", TODAY), () => {
+      atSend.text = store.text;
+      return request.result;
+    });
+    await vi.waitFor(() => expect(atSend.text).not.toBeNull());
+    expect(JSON.parse(atSend.text ?? "").reviews).toHaveLength(1);
+    // Not waiting yet, so no waiting line or square shows for it
+    expect(await waiting.list(ME)).toEqual([]);
+    expect(await waiting.list(ME, true)).toHaveLength(1);
+    request.answer(saved);
+    expect(await done).toEqual({ result: saved, kept: false });
+    expect(await waiting.list(ME, true)).toEqual([]);
+    expect(await waiting.markedAt(ME)).toEqual(TODAY);
+  });
+
+  it("isn't sent a second time by a pass that starts while it's out", async () => {
+    const waiting = createWaitingReviews(memory());
+    await waiting.hold(ME, review("older", YESTERDAY, { cardId: "c2" }));
+    const request = stalled();
+    const live = vi.fn<Save>(() => request.result);
+    const done = waiting.save(ME, review("r1", TODAY), live);
+    await vi.waitFor(() => expect(live).toHaveBeenCalled());
+    const pass = vi.fn<Save>(async () => saved);
+    expect((await waiting.send(ME, pass)).state).toBe("sent");
+    expect(pass.mock.calls.map(([sent]) => sent.id)).toEqual(["older"]);
+    request.answer(saved);
+    await done;
+    expect(await waiting.list(ME, true)).toEqual([]);
+  });
+
+  it("stays on the phone when the request fails, and says it was kept", async () => {
+    const waiting = createWaitingReviews(memory());
+    const failed = await waiting.save(ME, review("r1", TODAY), async () => {
+      throw new TypeError("offline");
+    });
+    expect(failed).toEqual({ result: offline, kept: true });
+    expect((await waiting.list(ME)).map((r) => r.id)).toEqual(["r1"]);
+    const other = await waiting.save(
+      ME,
+      review("r2", TODAY, { cardId: "c2" }),
+      async () => turnedDown("forbidden"),
+    );
+    expect(other.kept).toBe(true);
+    expect(await waiting.list(ME)).toHaveLength(2);
+  });
+
+  it("comes off the phone when the API will never take it, without a dropped line", async () => {
+    const waiting = createWaitingReviews(memory());
+    const refusal = turnedDown("not_found");
+    expect(
+      await waiting.save(ME, review("r1", TODAY), async () => refusal),
+    ).toEqual({ result: refusal, kept: false });
+    expect(await waiting.list(ME, true)).toEqual([]);
+    // The sitting says so itself, so Today has nothing more to add
+    expect(droppedLine(waiting.takeDropped())).toBeNull();
+  });
+
+  it("says it wasn't kept when the phone couldn't write it", async () => {
+    const store = memory();
+    const waiting = createWaitingReviews(store);
+    store.failWrite = true;
+    expect(await waiting.hold(ME, review("r0", TODAY))).toBe(false);
+    const failed = await waiting.save(
+      ME,
+      review("r1", TODAY),
+      async () => offline,
+    );
+    expect(failed).toEqual({ result: offline, kept: false });
+    // The request still goes out, so a working connection saves it anyway
+    const sent = await waiting.save(ME, review("r2", TODAY), async () => saved);
+    expect(sent.result).toBe(saved);
+  });
+
+  it("words the failed save by whether the phone kept it", () => {
+    expect(unsavedText("Good", true)).toBe(
+      "The connection dropped before Good reached us. Your answer is kept on this phone until it saves.",
+    );
+    expect(unsavedText("Good", false)).toBe(
+      "The connection dropped before Good reached us, and this phone couldn't keep your answer. Save again to record it.",
+    );
+  });
+});
+
+describe("a session that ends with reviews held", () => {
+  it("leaves a rating whose save met a 401 for the notice to count", async () => {
+    const store = memory();
+    const waiting = createWaitingReviews(store);
+    await waiting.hold(ME, review("r0", YESTERDAY, { cardId: "c2" }));
+    const ended = await waiting.save(
+      ME,
+      review("r1", TODAY),
+      async () => signedOut,
+    );
+    expect(ended.result).toBe(signedOut);
+    const removed = await waiting.clear();
+    expect(removed).toBe(2);
+    expect(store.text).toBeNull();
+    expect(signedOutNotice({ endedElsewhere: true, removed })).toBe(
+      "You were signed out. 2 reviews that hadn't synced were removed from this phone. Sign in to continue.",
+    );
+  });
+
+  it("ignores a hold and a settle that arrive after it", async () => {
+    const store = memory();
+    const waiting = createWaitingReviews(store);
+    const before = waiting.generation();
+    await waiting.clear();
+    expect(waiting.generation()).not.toBe(before);
+    expect(await waiting.hold(ME, review("r1", TODAY), before)).toBe(false);
+    expect(await waiting.settle(ME, review("r2", TODAY), true, before)).toBe(
+      false,
+    );
+    expect(store.text).toBeNull();
+  });
+
+  it("writes nothing when a stalled save fails after it, so the next account sends nothing", async () => {
+    const store = memory();
+    const waiting = createWaitingReviews(store);
+    const request = stalled();
+    const done = waiting.save(ME, review("r1", TODAY), () => request.result);
+    await vi.waitFor(() => expect(store.text).not.toBeNull());
+    expect(await waiting.clear()).toBe(1);
+    request.answer(offline);
+    expect((await done).kept).toBe(false);
+    expect(store.text).toBeNull();
+    const save = vi.fn<Save>(async () => saved);
+    expect(await waiting.send(OTHER, save)).toEqual({
+      state: "sent",
+      dropped: 0,
+    });
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("writes nothing when the hold itself runs after it", async () => {
+    const store = memory();
+    const waiting = createWaitingReviews(store);
+    const done = waiting.save(ME, review("r1", TODAY), async () => offline);
+    // Queued behind the hold, but the session has already ended by the time it runs
+    const cleared = waiting.clear();
+    expect((await done).kept).toBe(false);
+    await cleared;
+    expect(store.text).toBeNull();
+  });
+
+  it("stops a pass that it interrupts, without settling or sending more", async () => {
+    const store = memory();
+    const waiting = createWaitingReviews(store);
+    await waiting.hold(ME, review("r1", YESTERDAY, { cardId: "c1" }));
+    await waiting.hold(ME, review("r2", TODAY, { cardId: "c2" }));
+    const request = stalled();
+    const save = vi.fn<Save>(() => request.result);
+    const pass = waiting.send(ME, save);
+    await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(await waiting.clear()).toBe(2);
+    // The next account holds one of its own before the old request answers
+    await waiting.hold(OTHER, review("theirs", TODAY));
+    request.answer(saved);
+    expect(await pass).toEqual({ state: "waiting", dropped: 0 });
+    expect(save).toHaveBeenCalledTimes(1);
+    expect((await waiting.list(OTHER)).map((r) => r.id)).toEqual(["theirs"]);
+    expect(await waiting.markedAt(OTHER)).toBeNull();
+  });
+
+  it("starts a new pass for the next account while the old one is still out", async () => {
+    const waiting = createWaitingReviews(memory());
+    await waiting.hold(ME, review("r1", TODAY));
+    const request = stalled();
+    const old = waiting.send(ME, () => request.result);
+    await waiting.clear();
+    await waiting.hold(OTHER, review("theirs", TODAY));
+    const save = vi.fn<Save>(async () => saved);
+    expect(await waiting.send(OTHER, save)).toEqual({
+      state: "sent",
+      dropped: 0,
+    });
+    expect(save.mock.calls.map(([sent]) => sent.id)).toEqual(["theirs"]);
+    request.answer(saved);
+    expect((await old).state).toBe("waiting");
+  });
+});
+
+describe("a file from another account", () => {
+  const theirs = () => fileOf(OTHER, [kept(review("theirs", TODAY))]);
+
+  it("is never listed, sent, or settled, and a send removes it", async () => {
+    const store = memory(theirs());
+    const waiting = createWaitingReviews(store);
+    expect(await waiting.list(ME)).toEqual([]);
+    expect(await waiting.markedAt(ME)).toBeNull();
+    expect(await waiting.settle(ME, review("r1", TODAY), true)).toBe(false);
+    // Reading and settling leave it alone, in case it's the next account's own
+    expect(store.text).toBe(theirs());
+    const save = vi.fn<Save>(async () => saved);
+    expect(await waiting.send(ME, save)).toEqual({ state: "sent", dropped: 0 });
+    expect(save).not.toHaveBeenCalled();
+    expect(store.text).toBeNull();
+  });
+
+  it("is replaced by this account's first held review", async () => {
+    const store = memory(theirs());
+    const waiting = createWaitingReviews(store);
+    expect(await waiting.hold(ME, review("mine", TODAY))).toBe(true);
+    const file = JSON.parse(store.text ?? "");
+    expect(file.userId).toBe(ME);
+    expect(file.reviews.map((r: { id: string }) => r.id)).toEqual(["mine"]);
+    expect(await waiting.list(OTHER)).toEqual([]);
+  });
+});
+
+describe("a file that can't be used", () => {
+  it("isn't written over after a read that failed", async () => {
+    const before = fileOf(ME, [kept(review("r1", YESTERDAY))]);
+    const store = memory(before);
+    const waiting = createWaitingReviews(store);
+    store.failRead = true;
+    expect(await waiting.list(ME)).toEqual([]);
+    expect(await waiting.hold(ME, review("r2", TODAY))).toBe(false);
+    expect(await waiting.settle(ME, review("r1", YESTERDAY), false)).toBe(
+      false,
+    );
+    expect(store.text).toBe(before);
+    expect(droppedLine(waiting.takeDropped())).toBeNull();
+    // Once it reads again, the review from before is still there
+    store.failRead = false;
+    expect((await waiting.list(ME)).map((r) => r.id)).toEqual(["r1"]);
+  });
+
+  it("is set aside when it's damaged, counted, and then started again", async () => {
+    const store = memory("{not json");
+    const waiting = createWaitingReviews(store);
+    expect(await waiting.list(ME)).toEqual([]);
+    expect(store.aside).toBe("{not json");
+    expect(store.text).toBeNull();
+    expect(waiting.takeDropped()).toEqual({
+      refused: 0,
+      unreadable: 0,
+      damaged: true,
+    });
+    expect(await waiting.hold(ME, review("r1", TODAY))).toBe(true);
+    expect(store.aside).toBe("{not json");
+    expect(await waiting.list(ME)).toHaveLength(1);
+  });
+
+  it.each([
+    ["a newer version", fileOf(ME, [], { version: 2 })],
+    ["no version", JSON.stringify({ reviews: [], markedAt: null })],
+    ["no owner", JSON.stringify({ version: 1, reviews: [] })],
+    ["a list that isn't one", fileOf(ME, [], { reviews: "none" })],
+    ["something that isn't a file at all", "null"],
+  ])("is set aside when it has %s", async (_name, text) => {
+    const store = memory(text);
+    const waiting = createWaitingReviews(store);
+    const save = vi.fn<Save>(async () => saved);
+    expect(await waiting.send(ME, save)).toEqual({ state: "sent", dropped: 0 });
+    expect(save).not.toHaveBeenCalled();
+    expect(store.aside).toBe(text);
+    expect(waiting.takeDropped().damaged).toBe(true);
+  });
+
+  it("stays as it is when it can't be set aside", async () => {
+    const store = memory("{not json");
+    store.setAside = async () => {
+      throw new Error("can't move");
+    };
+    const waiting = createWaitingReviews(store);
+    expect(await waiting.hold(ME, review("r1", TODAY))).toBe(false);
+    expect(store.text).toBe("{not json");
+  });
+
+  it("loses only its malformed entries, counted once, and still sends the rest", async () => {
+    const good = kept(review("good", TODAY));
+    const store = memory(
+      fileOf(ME, [
+        good,
+        null,
+        "text",
+        { ...good, id: "no-card", card: null },
+        { ...good, id: "bad-time", answeredAt: "soon" },
+        { ...good, id: "bad-rating", rating: "perfect" },
+        { ...good, id: 7 },
+      ]),
+    );
+    const waiting = createWaitingReviews(store);
+    const save = vi.fn<Save>(async () => saved);
+    expect(await waiting.send(ME, save)).toEqual({ state: "sent", dropped: 0 });
+    expect(save.mock.calls.map(([sent]) => sent.id)).toEqual(["good"]);
+    expect(waiting.takeDropped()).toEqual({
+      refused: 0,
+      unreadable: 6,
+      damaged: false,
+    });
+    await waiting.list(ME);
+    expect(waiting.takeDropped().unreadable).toBe(0);
+    expect(store.aside).toBeNull();
+  });
+
+  it("is removed with the one set aside when the session ends", async () => {
+    const store = memory("{not json");
+    const waiting = createWaitingReviews(store);
+    await waiting.hold(ME, review("r1", TODAY));
+    expect(store.aside).not.toBeNull();
+    expect(await waiting.clear()).toBe(1);
+    expect(store.aside).toBeNull();
+    expect(store.text).toBeNull();
+    // The next account isn't told about this one's files
+    expect(droppedLine(waiting.takeDropped())).toBeNull();
+  });
+
+  it("says what was dropped in one plain line", () => {
+    const none = { refused: 0, unreadable: 0, damaged: false };
+    expect(droppedLine(none)).toBeNull();
+    expect(droppedLine({ ...none, refused: 1 })).toBe(
+      "1 review couldn't be saved, because its card has changed.",
+    );
+    expect(droppedLine({ ...none, unreadable: 1 })).toBe(
+      "1 review kept on this phone couldn't be read, so it wasn't saved.",
+    );
+    expect(droppedLine({ ...none, unreadable: 3 })).toBe(
+      "3 reviews kept on this phone couldn't be read, so they weren't saved.",
+    );
+    expect(droppedLine({ ...none, unreadable: 2, damaged: true })).toBe(
+      "Some reviews kept on this phone couldn't be read, so they weren't saved.",
+    );
+    const both = droppedLine({ refused: 2, unreadable: 1, damaged: false });
+    expect(both).toBe(
+      "2 reviews couldn't be saved, because their cards have changed. 1 review kept on this phone couldn't be read, so it wasn't saved.",
+    );
+    expect(both).not.toMatch(/lost|gone|sorry|warning|[\u2018\u2019\u2014;]/i);
+  });
+});
+
+describe("the files on the phone", () => {
+  const { kept: main, next, aside } = WAITING_FILES;
+
+  it("writes to a second file and moves it over the first", async () => {
+    const files = disk({ [main]: "old" });
+    const moved: string[] = [];
+    const move = files.move;
+    files.move = async (from, to) => {
+      // The old file is whole until the new one is ready beside it
+      moved.push(`${files.files.get(to)} <- ${files.files.get(from)}`);
+      await move(from, to);
+    };
+    await createWaitingStore(files).write("new");
+    expect(moved).toEqual(["old <- new"]);
+    expect([...files.files]).toEqual([[main, "new"]]);
+  });
+
+  it("keeps the last good list when a write is cut short", async () => {
+    const files = disk();
+    const waiting = createWaitingReviews(createWaitingStore(files));
+    await waiting.hold(ME, review("r1", YESTERDAY));
+    const before = files.files.get(main);
+    files.cutShort = true;
+    expect(await waiting.hold(ME, review("r2", TODAY))).toBe(false);
+    expect(files.files.get(main)).toBe(before);
+    files.cutShort = false;
+    expect((await waiting.list(ME)).map((r) => r.id)).toEqual(["r1"]);
+    expect(await waiting.hold(ME, review("r2", TODAY))).toBe(true);
+    expect(await waiting.list(ME)).toHaveLength(2);
+  });
+
+  it("finishes a swap that stopped before the new file moved in", async () => {
+    const text = fileOf(ME, [kept(review("r1", TODAY))]);
+    const files = disk({ [next]: text });
+    const store = createWaitingStore(files);
+    expect(await store.read()).toBe(text);
+    expect([...files.files.keys()]).toEqual([main]);
+  });
+
+  it("tells a missing file from one that can't be read", async () => {
+    const files = disk();
+    const store = createWaitingStore(files);
+    expect(await store.read()).toBeNull();
+    files.files.set(main, "x");
+    files.text = async () => {
+      throw new Error("can't read");
+    };
+    await expect(store.read()).rejects.toThrow("can't read");
+  });
+
+  it("moves a damaged file aside, and removes it with the rest at sign-out", async () => {
+    const files = disk({ [main]: "{not json", [next]: "half" });
+    const waiting = createWaitingReviews(createWaitingStore(files));
+    expect(await waiting.list(ME)).toEqual([]);
+    expect([...files.files]).toEqual([[aside, "{not json"]]);
+    await waiting.hold(ME, review("r1", TODAY));
+    expect([...files.files.keys()].sort()).toEqual([aside, main].sort());
+    expect(await waiting.clear()).toBe(1);
+    expect(files.files.size).toBe(0);
   });
 });
 
@@ -198,15 +805,38 @@ describe("pending square", () => {
     expect(pendingToday([review("r1", TODAY)], TODAY, DAY_ENDS)).toBe(false);
   });
 
+  it("takes today from the day's own start when the clocks change", () => {
+    // Toronto's recall day that began on 31 October 2026 is 25 hours long
+    const ends = new Date("2026-11-01T09:00:00Z");
+    const started = new Date("2026-10-31T08:00:00Z");
+    const firstHour = review("r1", new Date("2026-10-31T08:30:00Z"), {
+      dueAt: "2026-10-30T09:00:00Z",
+    });
+    expect(pendingToday([firstHour], null, ends, started)).toBe(true);
+    // Without the start the day is taken as 24 hours, and its first hour is missed
+    expect(pendingToday([firstHour], null, ends)).toBe(false);
+
+    // The one that began on 7 March 2026 is 23 hours long
+    const shortEnds = new Date("2026-03-08T08:00:00Z");
+    const shortStarted = new Date("2026-03-07T09:00:00Z");
+    const dayBefore = review("r2", new Date("2026-03-07T08:30:00Z"), {
+      dueAt: "2026-03-01T09:00:00Z",
+    });
+    expect(pendingToday([dayBefore], null, shortEnds, shortStarted)).toBe(
+      false,
+    );
+    expect(pendingToday([dayBefore], null, shortEnds)).toBe(true);
+  });
+
   it("is never counted twice once the review syncs", async () => {
     const waiting = createWaitingReviews(memory());
-    await waiting.hold(review("r1", TODAY));
+    await waiting.hold(ME, review("r1", TODAY));
 
     // Before: the server counts Monday only, and today waits
     const before = week(1);
     const pendingBefore = pendingToday(
-      await waiting.list(),
-      await waiting.markedAt(),
+      await waiting.list(ME),
+      await waiting.markedAt(ME),
       DAY_ENDS,
     );
     expect(weekWithPending(before.thisWeek, pendingBefore)).toEqual({
@@ -219,11 +849,11 @@ describe("pending square", () => {
     );
 
     // After: the server counts today itself, and nothing waits
-    await waiting.send(async () => saved);
+    await waiting.send(ME, async () => saved);
     const after = week(2);
     const pendingAfter = pendingToday(
-      await waiting.list(),
-      await waiting.markedAt(),
+      await waiting.list(ME),
+      await waiting.markedAt(ME),
       DAY_ENDS,
     );
     expect(pendingAfter).toBe(false);
