@@ -112,7 +112,16 @@ export function createAiService({
     /** Removes a job and its reply, so text the learner deleted isn't kept */
     async forget(jobId: string) {
       await boss.deleteJob(names.queue, jobId);
-      await boss.deleteJob(names.deadLetter, jobId);
+      // A job that gave up is copied to the dead letters under a new id
+      const dead = await boss.findJobs(names.deadLetter, {
+        data: { request: { requestId: jobId } },
+      });
+      if (dead.length > 0) {
+        await boss.deleteJob(
+          names.deadLetter,
+          dead.map((job) => job.id),
+        );
+      }
       await ledger.forget(jobId);
     },
     /** The reply to one of this account's jobs, or null while it waits */

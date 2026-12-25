@@ -175,7 +175,7 @@ export async function loadExercises(
         answer,
         problems,
       );
-      // Left out when there's none, so the exercise's version stays as it was
+      // Left out when there's none, so a checklist always has points
       const listed = checklist ? { checklist } : {};
       exercises.push({ ...base, kind, answer: answer ?? "", ...listed });
       continue;

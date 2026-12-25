@@ -32,6 +32,7 @@ WORKDIR /repo
 ENV NODE_ENV=production
 COPY --from=deps /repo ./
 # Only the packages the worker imports
+COPY packages/ai packages/ai
 COPY packages/design-tokens packages/design-tokens
 COPY packages/learning packages/learning
 COPY packages/password packages/password

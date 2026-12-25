@@ -1,12 +1,13 @@
-import { createHash } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
   type BuiltBundle,
+  type Bundle,
   canonicalJson,
   learnerTracks,
 } from "@meritory/content";
+import { bundleHash, itemHash } from "@meritory/content/node";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   ifNoneMatchHits,
@@ -18,6 +19,8 @@ import {
   builtBundle,
   builtContent,
   bundleFile,
+  CHECKLIST_EXERCISE,
+  checklistEditedBundle,
   lessonContent,
 } from "./test-content.ts";
 
@@ -42,8 +45,22 @@ afterEach(async () => {
 const editable = async () =>
   JSON.parse(bundleFile(await builtBundle())) as BuiltBundle;
 
-const hashOf = (tracks: unknown) =>
-  createHash("sha256").update(canonicalJson(tracks)).digest("hex");
+/** What a learner is sent, read back from its text alone */
+const sentIn = (content: ServedContent) => JSON.parse(content.text) as Bundle;
+
+/** Every version a learner is sent, in the bundle's own order */
+const versionsIn = (sent: Bundle) =>
+  sent.tracks.flatMap((track) => [
+    ...track.chapters.flatMap((chapter) => [
+      [`chapter/${chapter.id}`, chapter.version],
+      ...chapter.cards.map((card) => [`card/${card.id}`, card.version]),
+      ...chapter.exercises.map((e) => [`exercise/${e.id}`, e.version]),
+    ]),
+    ...track.rubrics.map((rubric) => [`rubric/${rubric.id}`, rubric.version]),
+  ]);
+
+const checklistsIn = (content: ServedContent) =>
+  content.chapters.flatMap((chapter) => chapter.checklists ?? []);
 
 const pointsIn = (content: ServedContent) =>
   content.chapters.flatMap((chapter) =>
@@ -51,21 +68,26 @@ const pointsIn = (content: ServedContent) =>
   );
 
 describe("loadContent", () => {
-  it("reads the built file, and keeps the build's hash", async () => {
+  it("reads the built file, and sends a hash of what it sends, not the build's", async () => {
     const bundle = await builtBundle();
     await writeFile(file, bundleFile(bundle));
     const loaded = await loadContent(file);
     expect(loaded).toEqual(await builtContent());
-    expect(loaded.hash).toBe(bundle.hash);
-    expect(JSON.parse(loaded.text).hash).toBe(bundle.hash);
+    const sent = sentIn(loaded);
+    expect(sent.hash).toBe(bundleHash(sent.tracks));
+    expect(loaded.hash).toBe(sent.hash);
+    // The build's hash covers the checklist, so sending it would show an edit
+    expect(loaded.hash).not.toBe(bundle.hash);
   });
 
   it("sends a bundle with no checklist exactly as it was built", async () => {
     const tracks = learnerTracks((await builtBundle()).tracks);
-    const text = bundleFile({ hash: hashOf(tracks), tracks });
+    const hash = bundleHash(tracks);
+    const text = bundleFile({ hash, tracks });
     await writeFile(file, text);
     const loaded = await loadContent(file);
     expect(loaded.text).toBe(text);
+    expect(loaded.hash).toBe(hash);
     expect(pointsIn(loaded)).toEqual([]);
   });
 
@@ -103,7 +125,7 @@ describe("loadContent", () => {
     const point = bundle.tracks
       .flatMap((track) => track.chapters)
       .flatMap((chapter) => chapter.exercises)
-      .flatMap((e) => (e.kind === "design" ? (e.checklist ?? []) : []))[0];
+      .flatMap((e) => (e.kind === "design" ? e.checklist?.points : []))[0];
     expect(point).toBeDefined();
     if (point) point.text = "Edited by hand";
     await writeFile(file, canonicalJson(bundle));
@@ -114,7 +136,14 @@ describe("loadContent", () => {
     const bundle = await editable();
     const exercises = bundle.tracks[0]?.chapters[0]?.exercises ?? [];
     const coding = exercises.find((exercise) => exercise.kind === "coding");
-    Object.assign(coding ?? {}, { checklist: pointsIn(await builtContent()) });
+    const [checklist] = bundle.tracks
+      .flatMap((track) => track.chapters)
+      .flatMap((chapter) => chapter.exercises)
+      .flatMap((e) =>
+        e.kind === "design" && e.checklist ? [e.checklist] : [],
+      );
+    expect(checklist).toBeDefined();
+    Object.assign(coding ?? {}, { checklist });
     await writeFile(file, canonicalJson(bundle));
     await expect(loadContent(file)).rejects.toThrow("doesn't fit its schema");
   });
@@ -124,8 +153,8 @@ describe("checklists", () => {
   it("are kept for the server, by exercise", async () => {
     const { chapters } = await builtContent();
     const checklists = chapters.flatMap((chapter) => chapter.checklists ?? []);
-    expect(checklists.map((checklist) => checklist.id)).toEqual([
-      "group-trip-costs",
+    expect(checklists.map(({ id, version }) => [id, version])).toEqual([
+      [CHECKLIST_EXERCISE, 1],
     ]);
     const points = pointsIn(await builtContent());
     expect(points.length).toBeGreaterThan(0);
@@ -157,6 +186,44 @@ describe("checklists", () => {
     }
     // The exercise itself is still sent
     expect(content.text).toContain('"id":"group-trip-costs"');
+  });
+
+  it("leave every hash a learner gets as a hash of what that learner gets", async () => {
+    const sent = sentIn(await builtContent());
+    const exercises = sent.tracks
+      .flatMap((track) => track.chapters)
+      .flatMap((chapter) => chapter.exercises);
+    const design = exercises.filter((exercise) => exercise.kind === "design");
+    // One with a checklist and at least one without, and nothing sent tells them apart
+    expect(design.map((exercise) => exercise.id)).toContain(CHECKLIST_EXERCISE);
+    expect(design.length).toBeGreaterThan(1);
+    for (const exercise of exercises) {
+      const { hash, version, ...content } = exercise;
+      expect(itemHash("exercise", content), exercise.id).toBe(hash);
+    }
+    expect(bundleHash(sent.tracks)).toBe(sent.hash);
+  });
+
+  it("change nothing a learner gets when only a checklist is edited", async () => {
+    const [bundle, editedBundle] = [
+      await builtBundle(),
+      await checklistEditedBundle(),
+    ];
+    const [before, after] = [serveContent(bundle), serveContent(editedBundle)];
+    // The edit is real, and the server knows which points it now holds
+    expect(editedBundle.hash).not.toBe(bundle.hash);
+    expect(pointsIn(after)).not.toEqual(pointsIn(before));
+    expect(
+      checklistsIn(before).map(({ id, version }) => [id, version]),
+    ).toEqual([[CHECKLIST_EXERCISE, 1]]);
+    expect(checklistsIn(after).map(({ id, version }) => [id, version])).toEqual(
+      [[CHECKLIST_EXERCISE, 2]],
+    );
+
+    expect(after.text).toBe(before.text);
+    expect(after.hash).toBe(before.hash);
+    expect(sentIn(after).hash).toBe(sentIn(before).hash);
+    expect(versionsIn(sentIn(after))).toEqual(versionsIn(sentIn(before)));
   });
 
   it("stops a field that learners aren't sent from getting out", async () => {

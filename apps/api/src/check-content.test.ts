@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { builtBundle, bundleFile } from "./test-content.ts";
+import { builtBundle, builtContent, bundleFile } from "./test-content.ts";
 
 const COMMAND = fileURLToPath(new URL("./check-content.ts", import.meta.url));
 
@@ -28,14 +28,15 @@ function check(...args: string[]) {
 }
 
 describe("the check-content command", () => {
-  it("passes lessons the api can read, and prints their hash", async () => {
+  it("passes lessons the api can read, and prints the hash it sends them with", async () => {
     const bundle = await builtBundle();
-    const { hash } = bundle;
+    const { hash } = await builtContent();
+    expect(hash).not.toBe(bundle.hash);
     const file = path.join(dir, "good.json");
     await writeFile(file, bundleFile(bundle));
     expect(check(file)).toMatchObject({
       status: 0,
-      stdout: `The api can read the lessons, with hash ${hash}\n`,
+      stdout: `The api can read the lessons, and sends them with hash ${hash}\n`,
     });
   });
 

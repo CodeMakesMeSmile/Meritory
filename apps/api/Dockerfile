@@ -40,6 +40,7 @@ WORKDIR /repo
 ENV NODE_ENV=production
 COPY --from=deps /repo ./
 # Only the packages the API imports
+COPY packages/ai packages/ai
 COPY packages/content packages/content
 COPY packages/contracts packages/contracts
 COPY packages/design-tokens packages/design-tokens

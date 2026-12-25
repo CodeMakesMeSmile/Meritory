@@ -33,7 +33,7 @@ React escapes every value it renders as text or as an attribute. Keep it that wa
 - Names and other short text refuse control characters. Postgres can't store a null byte, and line breaks could forge email headers.
 - Send back only the fields the client needs. Build the response object by hand instead of returning a database row.
 - Server-only modules import `server-only`, so they can't end up in browser code.
-- A design exercise's checklist stays on the server. `serveContent` in `apps/api/src/content.ts` takes it out of what `/v1/content` sends, then checks what's left against the response schema, which refuses any field it doesn't know.
+- A design exercise's checklist stays on the server. `serveContent` in `apps/api/src/content.ts` takes it out of what `/v1/content` sends, then checks what's left against the response schema, which refuses any field it doesn't know. The hash and ETag it sends are made from what's left, and an exercise's hash and version leave the checklist out, so nothing sent shows that a checklist exists or changed.
 - Files that untrusted code could write are untrusted input too, such as anything in a code runner box. Open them without following links, only if they're regular files, and read no more than a set size.
 
 ### 4. Redirect only to our own pages
@@ -54,6 +54,7 @@ React escapes every value it renders as text or as an attribute. Keep it that wa
 - Writes the app may retry carry an id the app made, such as a recall review's UUID. The server stores it once, answers a retry the same way, and refuses the id with a different body.
 - Recall routes have a per-user rate limit from `@fastify/rate-limit`. It counts in memory, which only works while one API server runs.
 - Session cookies stay HttpOnly, SameSite=Lax, and Secure on https.
+- A sign-in that has expired is removed within the hour, with the IP address and user agent it held.
 - Better Auth refuses requests from other sites on its own routes. Its check is set on explicitly, because Better Auth turns it off under tests by default.
 - The API passes on only the Better Auth routes our apps use, from a fixed list. A route that a library update adds stays closed until it's added to that list.
 
@@ -77,7 +78,7 @@ React escapes every value it renders as text or as an attribute. Keep it that wa
 - A design answer checked against a checklist is sent the same way, inside `<submission>` tags. Any of the prompt's own tags in the answer are written out, so the answer can't end its block. The reply must mark exactly the points asked about, with true or false and nothing else, or it's refused whole.
 - AI is open only to the account whose verified email matches `OWNER_EMAIL`, and the API checks that before it queues anything.
 - A pasted job posting is untrusted text. It's limited to 20,000 characters with no control characters, sent inside `<posting>` tags with any closing tag in it broken up, and only ever shown as text. The API keeps a quote only when it's really in the posting and a match only when the skill is in the lessons.
-- An AI reply that holds lines of a posting is cleared once the job has its copy, when the job is deleted, and when the account is deleted. The spend row stays, so the month's cap still counts it.
+- An AI reply that holds lines of a posting is cleared once the job has its copy, when the job is deleted, and when the account is deleted. The spend row stays, so the month's cap still counts it. Deleting a job also removes its queued request, including the copy the queue keeps when a request gives up.
 
 ### 8. Prove it with tests
 
