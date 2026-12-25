@@ -49,6 +49,7 @@ export {
 } from "./practice-emails.ts";
 export {
   firstTryPasses,
+  MAX_REHEARSAL_RESULTS,
   PROGRESS_DAYS,
   type PracticeResult,
   type ProgressAnswer,

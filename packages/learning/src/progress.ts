@@ -8,6 +8,9 @@ import {
 /** Recall days the Progress page looks back over, today included */
 export const PROGRESS_DAYS = 30;
 
+/** The most rehearsal results Progress lists, newest first */
+export const MAX_REHEARSAL_RESULTS = 50;
+
 /** Goals to aim for, which can't say how an interview will go */
 export const READINESS_GOALS = { firstTries: 8, rehearsals: 3 } as const;
 
@@ -230,5 +233,6 @@ export function rehearsalResults(
         },
       ];
     })
-    .sort((a, b) => b.finishedAt.getTime() - a.finishedAt.getTime());
+    .sort((a, b) => b.finishedAt.getTime() - a.finishedAt.getTime())
+    .slice(0, MAX_REHEARSAL_RESULTS);
 }

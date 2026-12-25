@@ -96,7 +96,10 @@ function timeText({ ranOut, secondsLeft }: RehearsalResult): string {
     : `Finished with ${plural(minutes, "minute")} left`;
 }
 
-/** A row for each rehearsal whose exercise the content still has, dated on the learner's own day */
+/** Said in place of a title once an exercise has left the learner's lessons */
+export const GONE_EXERCISE = "An exercise that's no longer in your lessons";
+
+/** A row for each rehearsal, dated on the learner's own day */
 export function rehearsalRows(
   tracks: Track[],
   rehearsals: RehearsalResult[],
@@ -113,11 +116,11 @@ export function rehearsalRows(
       .find(({ id }) => id === trackId)
       ?.chapters.find(({ id }) => id === chapterId)
       ?.exercises.find(({ id }) => id === exerciseId);
-    if (!exercise) return [];
     return [
       {
         id: `${trackId}/${exerciseId}/${finishedAt}`,
-        title: exercise.title,
+        // The result is still the learner's, so the row stays without its title
+        title: exercise?.title ?? GONE_EXERCISE,
         date: day.format(new Date(finishedAt)),
         result: resultText(rehearsal),
         time: timeText(rehearsal),

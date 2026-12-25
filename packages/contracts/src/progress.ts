@@ -74,7 +74,7 @@ export const ProgressResponse = Type.Object(
     /** Every track, in the content's own order */
     ranks: Type.Array(TrackRank),
     /** Finished rehearsals, newest first */
-    rehearsals: Type.Array(RehearsalResult),
+    rehearsals: Type.Array(RehearsalResult, { maxItems: 50 }),
     gates: Type.Object({
       /** Medium coding exercises passed in their first session */
       firstTries: Gate,

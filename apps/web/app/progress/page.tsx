@@ -73,7 +73,8 @@ async function loadProgress(timeZone: string): Promise<Loaded | null> {
       recall,
       gates,
       rows: practiceRows(content.tracks, tracks),
-      rehearsals: rehearsalRows(content.tracks, rehearsals, timeZone),
+      // An API from before this list sends none
+      rehearsals: rehearsalRows(content.tracks, rehearsals ?? [], timeZone),
       ranks: rankRows(content.tracks, ranks),
       tracks: content.tracks,
       record,

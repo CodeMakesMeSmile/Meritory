@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   firstTryPasses,
+  MAX_REHEARSAL_RESULTS,
   type PracticeResult,
   type ProgressAnswer,
   practiceResults,
@@ -292,6 +293,15 @@ describe("rehearsalResults", () => {
       "2026-12-09",
       "2026-12-01",
     ]);
+  });
+
+  it("lists the newest 50 at most", () => {
+    const many = Array.from({ length: MAX_REHEARSAL_RESULTS + 5 }, (_, i) =>
+      rehearsal({ finishedAt: new Date(SINCE.getTime() + i * 60_000) }),
+    );
+    const listed = results(...many);
+    expect(listed).toHaveLength(50);
+    expect(listed[0]?.finishedAt).toEqual(many.at(-1)?.finishedAt);
   });
 
   it("keeps the same exercise once for each time it was rehearsed", () => {

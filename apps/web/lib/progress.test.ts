@@ -188,13 +188,17 @@ describe("rehearsalRows", () => {
     );
   });
 
-  it("skips an exercise the content no longer has", () => {
-    expect(
-      rows(
-        rehearsal({ exerciseId: "retired" }),
-        rehearsal({ chapterId: "retired" }),
-        rehearsal({ trackId: "retired" }),
-      ),
-    ).toEqual([]);
+  it("keeps a result whose exercise the lessons no longer have, without its title", () => {
+    const gone = rows(
+      rehearsal({ exerciseId: "retired" }),
+      rehearsal({ chapterId: "retired" }),
+      rehearsal({ trackId: "retired" }),
+    );
+    expect(gone.map(({ title }) => title)).toEqual([
+      "An exercise that's no longer in your lessons",
+      "An exercise that's no longer in your lessons",
+      "An exercise that's no longer in your lessons",
+    ]);
+    expect(gone[0]?.result).toBe(rows(rehearsal())[0]?.result);
   });
 });

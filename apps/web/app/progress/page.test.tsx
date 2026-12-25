@@ -361,12 +361,24 @@ describe("Rehearsals", () => {
     expect(section).not.toMatch(LOSS);
   });
 
-  it("leaves out a rehearsal whose exercise the content no longer has", async () => {
+  it("keeps a rehearsal whose exercise the lessons no longer have, without its title", async () => {
     api.progress = progress({
       rehearsals: [rehearsal({ exerciseId: "retired" }), rehearsal()],
     });
     const section = rehearsalsSection(await page());
-    expect(section.match(/<tr/gu)).toHaveLength(2);
+    // The heading row and one for each rehearsal
+    expect(section.match(/<tr/gu)).toHaveLength(3);
+    expect(section).toContain(
+      escapeHtml("An exercise that's no longer in your lessons"),
+    );
+    expect(section).not.toContain("No rehearsals in the last 30 days");
+  });
+
+  it("loads with an API from before the list", async () => {
+    const { rehearsals: _none, ...older } = progress();
+    api.progress = older as ReturnType<typeof progress>;
+    const section = rehearsalsSection(await page());
+    expect(section).toContain("No rehearsals in the last 30 days");
   });
 
   it.each(ATTACKS)("an exercise named %j renders as text", async (attack) => {
