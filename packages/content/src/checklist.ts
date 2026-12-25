@@ -7,9 +7,14 @@ export const POINT_LENGTH = 200;
 /** The most points one exercise can have, since each is checked on its own */
 export const MAX_POINTS = 40;
 
-/** Text on one line, with no control characters */
-// biome-ignore lint/security/noSecrets: a pattern, not a secret
-export const LINE_PATTERN = "^[^\\u0000-\\u001F\\u007F]*$";
+/**
+ * Text on one line, with no control characters. That leaves out the C1
+ * controls, the Unicode line and paragraph breaks, and the marks that change
+ * the direction text reads in.
+ */
+export const LINE_PATTERN =
+  // biome-ignore lint/security/noSecrets: a pattern, not a secret
+  "^[^\\u0000-\\u001F\\u007F-\\u009F\\u061C\\u200E\\u200F\\u2028-\\u202E\\u2066-\\u2069]*$";
 
 const Id = Type.String({ pattern: ID_PATTERN, maxLength: 80 });
 

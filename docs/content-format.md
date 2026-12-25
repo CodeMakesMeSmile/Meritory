@@ -814,19 +814,20 @@ A part of the answer is a heading and everything under it, up to the next headin
 - `answer` can't name the title on the answer's first line, which stands for the whole answer, or a heading the answer has twice.
 - Only a design exercise can have a checklist, and the file must be named `checklist.yaml` exactly.
 
-The checklist is part of the exercise's [version](#versions). Adding, changing, or removing a point needs `pnpm content:lock`, so an exercise's version always says which points an answer was scored against.
+The checklist has a [version](#versions) of its own, apart from its exercise's. Adding, changing, or removing a point needs `pnpm content:lock`, so the checklist's version always says which points an answer was scored against. The exercise's version stays as it was, because it only covers what learners are sent.
 
-The checklist isn't sent to learners. The build writes it into the bundle for the API, and the API takes it out of what it serves at `/v1/content`.
+The checklist isn't sent to learners. The build writes it into the bundle for the API, and the API takes it out of what it serves at `/v1/content`. Nothing that is sent shows which exercises have a checklist or when one changes. An exercise's hash and version leave the checklist out, and the hash and ETag of `/v1/content` are made from what is sent, not from the built file.
 
 ## Versions
 
-Every chapter, card, exercise, and rubric has a version, so a practice session is scored against exactly what the learner saw. `pnpm content:lock` writes them to the track's `versions.json`, which maps each item to the list of hashes it has had. The version number is the length of that list.
+Every chapter, card, exercise, checklist, and rubric has a version, so a practice session is scored against exactly what the learner saw. `pnpm content:lock` writes them to the track's `versions.json`, which maps each item to the list of hashes it has had. The version number is the length of that list.
 
 | Item | Its version changes when you edit |
 |---|---|
 | Chapter | `chapter.yaml` or `explanation.md` |
 | Card | That card in `cards.yaml` |
-| Exercise | Any of its files except `solutions/`, so its checklist too |
+| Exercise | Any of its files except `solutions/` and `checklist.yaml` |
+| Checklist | Its `checklist.yaml` |
 | Rubric | Its file |
 
 After an edit, the check fails until you run `pnpm content:lock`, which adds one version to each changed item and leaves the rest alone. It won't record versions while the track has other problems. Never edit `versions.json` by hand.

@@ -1,11 +1,10 @@
-import { createHash } from "node:crypto";
 import path from "node:path";
 import type { BuiltBundle, BuiltTrack } from "./bundle.ts";
 import { loadTrackChapters } from "./chapters.ts";
 import { loadTrackFacts } from "./load.ts";
 import { SAMPLE_TRACK } from "./tracks.ts";
-import { canonicalJson } from "./values.ts";
 import {
+  bundleHash,
   bundleTrack,
   checkVersions,
   readVersions,
@@ -66,6 +65,9 @@ export async function buildBundle(trackDirs: string[]): Promise<BuildResult> {
     .filter((track) => track.id !== SAMPLE_TRACK || tracks.length === 1)
     .sort((a, b) => (a.order === b.order ? 0 : a.order - b.order))
     .map((track) => track.build());
-  const hash = createHash("sha256").update(canonicalJson(built)).digest("hex");
-  return { bundle: { hash, tracks: built }, problems, warnings };
+  return {
+    bundle: { hash: bundleHash(built), tracks: built },
+    problems,
+    warnings,
+  };
 }

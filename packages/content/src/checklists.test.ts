@@ -155,7 +155,7 @@ describe("a checklist", () => {
     expect(await loadedChecklist("url-short")).toEqual(POINTS);
     const { chapters } = await loadTrackChapters(track);
     const sibling = chapters[0]?.exercises.find((e) => e.id === "paste-bin");
-    // No field at all, so the sibling's version is what it was before checklists
+    // No field at all, so the sibling has no checklist to version
     expect(sibling && "checklist" in sibling).toBe(false);
   });
 
@@ -327,6 +327,41 @@ describe("a checklist", () => {
     );
   });
 
+  it.each(
+    [
+      ["a next line mark", "\u0085"],
+      ["a line separator", "\u2028"],
+      ["a paragraph separator", "\u2029"],
+      ["a C1 control", "\u009b"],
+      ["a right-to-left override", "\u202e"],
+      ["an Arabic letter mark", "\u061c"],
+      ["a left-to-right mark", "\u200e"],
+      ["a right-to-left isolate", "\u2067"],
+    ].flatMap(([name, mark]) => [
+      ["text", name, mark],
+      ["answer", name, mark],
+    ]),
+  )("refuses %s that holds %s", async (field, _name, mark) => {
+    for (const value of [`Require${mark}ments`, `Requirements${mark}`]) {
+      await writeChecklist([...POINTS, point("extra", { [field]: value })]);
+      const lines = await problemLines();
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toMatch(
+        new RegExp(
+          `^url-short/checklist\\.yaml:1[2-9] ${field} must be one line with no control characters$`,
+        ),
+      );
+    }
+  });
+
+  it.each(["caf\u00e9", "\u00a0", "\u05e9\u05dc\u05d5\u05dd", "\u{1f600}"])(
+    "still takes %j, which is no control character",
+    async (text) => {
+      await writeChecklist([...POINTS, point("extra", { text })]);
+      expect(await problemLines()).toEqual([]);
+    },
+  );
+
   it.each(HTML_ATTACKS)("keeps %j as plain text", async (attack) => {
     const points = [...POINTS, point("extra", { text: attack })];
     await writeChecklist(points);
@@ -366,7 +401,10 @@ describe("a checklist", () => {
     expect(lines).toContain("url-short/answer.md is missing");
   });
 
-  it("refuses a checklist in a coding exercise", async () => {
+  it.each([
+    ["checklist", (file: string) => write(file, stringify(POINTS))],
+    ["folder named like a checklist", (file: string) => mkdir(file)],
+  ])("refuses a %s in a coding exercise", async (_name, make) => {
     const dir = path.join(exercisesDir, "two-sum");
     await write(
       path.join(dir, "exercise.yaml"),
@@ -380,10 +418,18 @@ describe("a checklist", () => {
         rubric: "design-review",
       }),
     );
-    await write(path.join(dir, "checklist.yaml"), stringify(POINTS));
+    await make(path.join(dir, "checklist.yaml"));
     expect(await problemLines()).toContain(
       "two-sum/checklist.yaml is only for design exercises",
     );
+  });
+
+  it("reports a folder named like the checklist, without stopping the check", async () => {
+    await mkdir(checklistFile("paste-bin"));
+    expect(await problemLines()).toEqual([
+      "paste-bin/checklist.yaml is a folder, so make it a file or delete it",
+    ]);
+    expect(await loadedChecklist("paste-bin")).toBeUndefined();
   });
 
   it.each(["checklist.yml", "Checklist.YAML"])(

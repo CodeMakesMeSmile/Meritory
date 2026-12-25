@@ -10,6 +10,7 @@ import type {
 import type { Card } from "./card.ts";
 import type { TrackFile } from "./chapter.ts";
 import type { LoadedChapter } from "./chapters.ts";
+import { CHECKLIST_FILE } from "./checklist.ts";
 import type { LoadedExercise } from "./exercises.ts";
 import type { CategorizedFact } from "./fact.ts";
 import type { LoadedRubric } from "./rubrics.ts";
@@ -21,11 +22,12 @@ export const VERSIONS_FILE = "versions.json";
 
 /**
  * Each item's hashes in the order they were recorded, keyed by its type and
- * id. A `card-chapter/<id>` key holds the chapter the card was locked in.
+ * id. A `card-chapter/<id>` key holds the chapter the card was locked in, and
+ * a `checklist/<id>` key holds a checklist's hashes under its exercise's id.
  */
 export type Versions = Record<string, string[]>;
 
-type ItemType = "chapter" | "card" | "exercise" | "rubric";
+type ItemType = "chapter" | "card" | "exercise" | "checklist" | "rubric";
 
 /** An item's own content and where to report a change to it */
 type Item = {
@@ -37,7 +39,8 @@ type Item = {
   chapter?: string;
 };
 
-const KEY = /^(chapter|card|exercise|rubric)\/[a-z0-9]+(-[a-z0-9]+)*$/;
+const KEY =
+  /^(chapter|card|exercise|checklist|rubric)\/[a-z0-9]+(-[a-z0-9]+)*$/;
 const HASH = /^[0-9a-f]{64}$/;
 const CHAPTER_KEY = /^card-chapter\/[a-z0-9]+(-[a-z0-9]+)*$/;
 const ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
@@ -47,6 +50,11 @@ export function itemHash(type: ItemType, content: unknown): string {
   return createHash("sha256")
     .update(canonicalJson({ type, content }))
     .digest("hex");
+}
+
+/** A bundle's hash, which covers its tracks exactly as they're written or sent */
+export function bundleHash(tracks: unknown): string {
+  return createHash("sha256").update(canonicalJson(tracks)).digest("hex");
 }
 
 const keyOf = (item: { type: ItemType; id: string }) =>
@@ -62,12 +70,20 @@ function chapterContent(chapter: LoadedChapter) {
   return { ...own, explanation: lf(explanation) };
 }
 
+/** What learners get of an exercise, so its hash and version say nothing of a checklist */
 function exerciseContent(exercise: LoadedExercise) {
   const { dir, ...rest } = exercise;
   const statement = lf(rest.statement);
-  return rest.kind === "design"
-    ? { ...rest, statement, answer: lf(rest.answer) }
-    : { ...rest, statement };
+  if (rest.kind !== "design") return { ...rest, statement };
+  const { checklist, ...sent } = rest;
+  return { ...sent, statement, answer: lf(sent.answer) };
+}
+
+/** A design exercise's checklist, which is versioned apart from the exercise */
+function checklistContent(exercise: LoadedExercise) {
+  return exercise.kind === "design" && exercise.checklist
+    ? { points: exercise.checklist }
+    : undefined;
 }
 
 function rubricContent(rubric: LoadedRubric) {
@@ -75,7 +91,7 @@ function rubricContent(rubric: LoadedRubric) {
   return rest;
 }
 
-/** Every chapter, card, exercise, and rubric in a track, with its content */
+/** Every chapter, card, exercise, checklist, and rubric in a track, with its content */
 export function trackItems(
   chapters: LoadedChapter[],
   rubrics: LoadedRubric[],
@@ -106,6 +122,15 @@ export function trackItems(
         content: exerciseContent(exercise),
         file: path.join(exercise.dir, "exercise.yaml"),
       });
+      const checklist = checklistContent(exercise);
+      if (checklist) {
+        items.push({
+          type: "checklist",
+          id: exercise.id,
+          content: checklist,
+          file: path.join(exercise.dir, CHECKLIST_FILE),
+        });
+      }
     }
   }
   for (const rubric of rubrics) {
@@ -257,14 +282,22 @@ export function bundleTrack(
         cards: chapter.cards.map((card: Card) =>
           versioned("card", card.id, card),
         ),
-        exercises: chapter.exercises.map(
-          (exercise) =>
-            versioned(
-              "exercise",
-              exercise.id,
-              exerciseContent(exercise),
-            ) as BuiltExercise,
-        ),
+        exercises: chapter.exercises.map((exercise) => {
+          const sent = versioned(
+            "exercise",
+            exercise.id,
+            exerciseContent(exercise),
+          );
+          const checklist = checklistContent(exercise);
+          return (
+            checklist
+              ? {
+                  ...sent,
+                  checklist: versioned("checklist", exercise.id, checklist),
+                }
+              : sent
+          ) as BuiltExercise;
+        }),
       }),
     ),
     rubrics: rubrics.map(

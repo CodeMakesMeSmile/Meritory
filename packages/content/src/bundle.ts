@@ -100,7 +100,7 @@ export type BundleTrack = Static<typeof BundleTrack>;
 
 /**
  * Every track's content as learners get it, with one hash for caching. The
- * hash is the build's, so it also covers the checklists that aren't sent.
+ * hash covers these tracks and nothing else, so it says nothing of a checklist.
  */
 export const Bundle = strict({
   hash: Hash,
@@ -108,10 +108,17 @@ export const Bundle = strict({
 });
 export type Bundle = Static<typeof Bundle>;
 
+/** A checklist with a hash and a version of its own, apart from its exercise's */
+export const BuiltChecklist = strict({
+  points: Checklist,
+  ...versionedFields,
+});
+export type BuiltChecklist = Static<typeof BuiltChecklist>;
+
 /** A design exercise as the build writes it, with the checklist only the server reads */
 export const BuiltDesignExercise = strict({
   ...BundleDesignExercise.properties,
-  checklist: Type.Optional(Checklist),
+  checklist: Type.Optional(BuiltChecklist),
 });
 export type BuiltDesignExercise = Static<typeof BuiltDesignExercise>;
 
@@ -133,7 +140,7 @@ export const BuiltTrack = strict({
 });
 export type BuiltTrack = Static<typeof BuiltTrack>;
 
-/** The bundle file the build writes, which holds more than learners get */
+/** The bundle file the build writes, which holds more than learners get, all under its hash */
 export const BuiltBundle = strict({
   hash: Hash,
   tracks: Type.Array(BuiltTrack),

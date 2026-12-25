@@ -26,6 +26,8 @@ export interface ServedCoding {
 export interface ServedChecklist {
   /** The exercise's id */
   id: string;
+  /** The checklist's own version, which says which points an answer was scored against */
+  version: number;
   points: ChecklistPoint[];
 }
 
@@ -146,7 +148,7 @@ export function findExercise(
 
 /** The built bundle, with what learners get kept as the exact text that's sent */
 export interface ServedContent {
-  /** The build's hash over every track, which is also the ETag */
+  /** A hash of the tracks as they're sent, which is also the ETag */
   hash: string;
   /** The bundle without its checklists */
   text: string;
@@ -199,7 +201,13 @@ export function indexContent(
       ),
       checklists: chapter.exercises.flatMap((exercise) =>
         exercise.kind === "design" && exercise.checklist
-          ? [{ id: exercise.id, points: exercise.checklist }]
+          ? [
+              {
+                id: exercise.id,
+                version: exercise.checklist.version,
+                points: exercise.checklist.points,
+              },
+            ]
           : [],
       ),
       skills: chapter.skills.map(({ id, name }) => ({
@@ -250,12 +258,18 @@ export function indexContent(
   );
 }
 
+/** The hash the build makes of a bundle's tracks */
+const tracksHash = (tracks: unknown) =>
+  createHash("sha256").update(canonicalJson(tracks)).digest("hex");
+
 /**
  * What the API works from, given a built bundle. Checklists stay in the index
  * for the server and are left out of the text, which is all `/v1/content` sends.
+ * The hash sent is made from the sent tracks, so it can't show a checklist changed.
  */
 export function serveContent(bundle: BuiltBundle): ServedContent {
-  const sent = { hash: bundle.hash, tracks: learnerTracks(bundle.tracks) };
+  const tracks = learnerTracks(bundle.tracks);
+  const sent = { hash: tracksHash(tracks), tracks };
   // The sent schema refuses unknown fields, so nothing built for the server alone gets out
   if (!Value.Check(ContentResponse, sent)) {
     throw new Error(
@@ -263,7 +277,7 @@ export function serveContent(bundle: BuiltBundle): ServedContent {
     );
   }
   return {
-    hash: bundle.hash,
+    hash: sent.hash,
     // Canonical JSON, as the build writes it, so a bundle with no checklist is sent as built
     text: `${canonicalJson(sent)}\n`,
     chapters: indexContent(bundle),
@@ -307,11 +321,8 @@ export async function loadContent(file: string): Promise<ServedContent> {
     );
   }
 
-  // The same hash the build makes, so an edited or stale file is caught
-  const hash = createHash("sha256")
-    .update(canonicalJson(data.tracks))
-    .digest("hex");
-  if (hash !== data.hash) {
+  // Checked against the build's own hash, which covers the checklists too
+  if (tracksHash(data.tracks) !== data.hash) {
     throw new Error(
       `The content bundle at ${file} doesn't match its hash. ${REBUILD}`,
     );

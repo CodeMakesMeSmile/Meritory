@@ -119,7 +119,7 @@ describe("content guide", () => {
     expect(
       chapter?.exercises.flatMap((exercise) =>
         exercise.kind === "design"
-          ? [[exercise.id, exercise.checklist?.length]]
+          ? [[exercise.id, exercise.checklist?.points.length]]
           : [],
       ),
     ).toEqual([

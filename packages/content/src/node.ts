@@ -21,4 +21,9 @@ export { type LockResult, lockTrack } from "./lock.ts";
 export type { LoadedRubric } from "./rubrics.ts";
 export { caseHash } from "./test-cases.ts";
 export { findTracks, SAMPLE_TRACK } from "./tracks.ts";
-export { itemHash, VERSIONS_FILE, type Versions } from "./versions.ts";
+export {
+  bundleHash,
+  itemHash,
+  VERSIONS_FILE,
+  type Versions,
+} from "./versions.ts";

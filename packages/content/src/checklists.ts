@@ -29,10 +29,21 @@ async function misnamed(dir: string): Promise<string[]> {
     .sort();
 }
 
+/** The file's text, undefined when there's none, or null when the name is a folder's */
+async function readChecklist(file: string): Promise<string | null | undefined> {
+  try {
+    return await readText(file);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EISDIR") return null;
+    throw error;
+  }
+}
+
 /** Reports a checklist in a coding exercise, where nothing would ever read it */
 export async function checkNoChecklist(dir: string, problems: Problem[]) {
   const file = path.join(dir, CHECKLIST_FILE);
-  const names = (await readText(file)) === undefined ? [] : [CHECKLIST_FILE];
+  const names =
+    (await readChecklist(file)) === undefined ? [] : [CHECKLIST_FILE];
   for (const name of [...names, ...(await misnamed(dir))]) {
     problems.push({
       file: path.join(dir, name),
@@ -65,8 +76,16 @@ export async function loadChecklist(
     });
   }
   const file = path.join(dir, CHECKLIST_FILE);
-  const text = await readText(file);
+  const text = await readChecklist(file);
   if (text === undefined) return undefined;
+  if (text === null) {
+    problems.push({
+      file,
+      line: null,
+      message: "is a folder, so make it a file or delete it",
+    });
+    return undefined;
+  }
 
   const parsed = parseYaml(file, text, problems);
   // A file with nothing in it reads as null
