@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { markdownProblems } from "./explanation.ts";
-import { isSafeUrl, markdownText, parseMarkdown } from "./markdown.ts";
+import {
+  isSafeUrl,
+  markdownHeadings,
+  markdownText,
+  parseMarkdown,
+} from "./markdown.ts";
 
 const TABLE = "| Operation | Cost |\n|---|---|\n| Read by index | `O(1)` |\n";
 
@@ -88,5 +93,23 @@ describe("markdownText", () => {
     expect(markdownText("Safe <script>alert(1)</script> text")).toBe(
       "Safe alert(1) text",
     );
+  });
+});
+
+describe("markdownHeadings", () => {
+  it("lists each heading's words and level, in order", () => {
+    const text =
+      "# Model answer\n\nText.\n\n## Using `SKIP LOCKED`\n\n### What *can*   go wrong\n";
+    expect(markdownHeadings(text)).toEqual([
+      { text: "Model answer", level: 1 },
+      { text: "Using SKIP LOCKED", level: 2 },
+      { text: "What can go wrong", level: 3 },
+    ]);
+  });
+
+  it("skips a line that only looks like a heading", () => {
+    const text =
+      "```md\n## In a code block\n```\n\n> ## In a quote\n\n#NoSpace\n";
+    expect(markdownHeadings(text)).toEqual([]);
   });
 });

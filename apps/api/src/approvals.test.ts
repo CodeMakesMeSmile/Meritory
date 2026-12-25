@@ -290,6 +290,62 @@ describe.skipIf(!url)("lessons for approved accounts", () => {
     );
   });
 
+  it("never sends a checklist, in the lessons or in the sample", async () => {
+    const api = await start();
+    for (const [who, served] of [
+      ["approved", lessons],
+      ["plain", sample],
+    ] as const) {
+      const points = served.chapters.flatMap((chapter) =>
+        (chapter.checklists ?? []).flatMap((checklist) => checklist.points),
+      );
+      expect(points.length).toBeGreaterThan(0);
+      const content = await get(api, who, "/content");
+      expect(content.headers.etag).toBe(`"${served.hash}"`);
+      expect(content.body).not.toContain('"checklist"');
+      for (const point of points) {
+        expect(content.body).not.toContain(point.id);
+        // As it would look inside a JSON string
+        expect(content.body).not.toContain(
+          JSON.stringify(point.text).slice(1, -1),
+        );
+      }
+
+      // The routes that answer from a store and from the chapters the server keeps
+      const listed = served.chapters.find(
+        (chapter) => (chapter.checklists ?? []).length > 0,
+      );
+      const trackId = listed?.trackId ?? "";
+      const exerciseId = listed?.checklists?.[0]?.id ?? "";
+      for (const path of [
+        "/recall/due",
+        "/recall/session",
+        "/progress",
+        "/today",
+        "/mistakes",
+        `/practice/sessions?trackId=${trackId}&exerciseId=${exerciseId}`,
+        "/practice/mixed",
+        "/practice/transfer-checks",
+        "/me/settings",
+        "/me/marks",
+        "/me/record",
+        "/me/stamps",
+        "/hours/week",
+        `/tracks/${trackId}/skills`,
+      ]) {
+        const res = await get(api, who, path);
+        expect(res.statusCode, path).toBeLessThan(500);
+        expect(res.body, path).not.toContain('"checklist');
+        for (const point of points) {
+          expect(res.body, path).not.toContain(point.id);
+          expect(res.body, path).not.toContain(
+            JSON.stringify(point.text).slice(1, -1),
+          );
+        }
+      }
+    }
+  });
+
   it("doesn't count an approval for an address the account never confirmed", async () => {
     const api = await start();
     const headers = { cookie: "session=unverified", origin: ORIGIN };

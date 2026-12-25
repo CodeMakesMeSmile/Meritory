@@ -2,6 +2,7 @@
 export * from "./bundle.ts";
 export * from "./card.ts";
 export * from "./chapter.ts";
+export * from "./checklist.ts";
 export * from "./exercise.ts";
 export * from "./fact.ts";
 export * from "./recheck.ts";

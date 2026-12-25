@@ -1,9 +1,11 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import {
-  type Bundle,
+  BuiltBundle,
   briefStanding,
+  type ChecklistPoint,
   canonicalJson,
+  learnerTracks,
   todayUtc,
 } from "@meritory/content";
 import { markdownText } from "@meritory/content/markdown";
@@ -18,6 +20,15 @@ export interface ServedCoding {
   id: string;
   signature: Record<string, unknown>;
   cases: unknown[];
+}
+
+/** What a good answer to a design exercise covers, which is never sent to learners */
+export interface ServedChecklist {
+  /** The exercise's id */
+  id: string;
+  /** The checklist's own version, which says which points an answer was scored against */
+  version: number;
+  points: ChecklistPoint[];
 }
 
 /** What a practice session fixes when it starts, and the rubric its scores are checked against */
@@ -91,6 +102,8 @@ export interface ServedChapter {
   prerequisites?: string[];
   cards: ServedCard[];
   coding?: ServedCoding[];
+  /** One for each design exercise that has a checklist */
+  checklists?: ServedChecklist[];
   exercises?: ServedExercise[];
   skills?: ServedSkill[];
 }
@@ -133,10 +146,11 @@ export function findExercise(
   );
 }
 
-/** The built bundle, kept as the exact text that's sent */
+/** The built bundle, with what learners get kept as the exact text that's sent */
 export interface ServedContent {
-  /** The hash over every track, which is also the ETag */
+  /** A hash of the tracks as they're sent, which is also the ETag */
   hash: string;
+  /** The bundle without its checklists */
   text: string;
   /** Every chapter, in the bundle's own order */
   chapters: ServedChapter[];
@@ -145,7 +159,9 @@ export interface ServedContent {
 // One list for a track, shared by everything in it that leans on facts
 const known = new WeakMap<object, ServedFacts["known"]>();
 
-function knownFacts(track: Bundle["tracks"][number]): ServedFacts["known"] {
+function knownFacts(
+  track: BuiltBundle["tracks"][number],
+): ServedFacts["known"] {
   let list = known.get(track);
   if (!list) {
     list = (track.facts ?? []).map(({ id, checkedOn }) => ({ id, checkedOn }));
@@ -154,7 +170,9 @@ function knownFacts(track: Bundle["tracks"][number]): ServedFacts["known"] {
   return list;
 }
 
-export function indexContent(bundle: Pick<Bundle, "tracks">): ServedChapter[] {
+export function indexContent(
+  bundle: Pick<BuiltBundle, "tracks">,
+): ServedChapter[] {
   return bundle.tracks.flatMap((track) =>
     track.chapters.map((chapter) => ({
       trackId: track.id,
@@ -177,6 +195,17 @@ export function indexContent(bundle: Pick<Bundle, "tracks">): ServedChapter[] {
                 id: exercise.id,
                 signature: exercise.signature as Record<string, unknown>,
                 cases: exercise.cases,
+              },
+            ]
+          : [],
+      ),
+      checklists: chapter.exercises.flatMap((exercise) =>
+        exercise.kind === "design" && exercise.checklist
+          ? [
+              {
+                id: exercise.id,
+                version: exercise.checklist.version,
+                points: exercise.checklist.points,
               },
             ]
           : [],
@@ -229,6 +258,32 @@ export function indexContent(bundle: Pick<Bundle, "tracks">): ServedChapter[] {
   );
 }
 
+/** The hash the build makes of a bundle's tracks */
+const tracksHash = (tracks: unknown) =>
+  createHash("sha256").update(canonicalJson(tracks)).digest("hex");
+
+/**
+ * What the API works from, given a built bundle. Checklists stay in the index
+ * for the server and are left out of the text, which is all `/v1/content` sends.
+ * The hash sent is made from the sent tracks, so it can't show a checklist changed.
+ */
+export function serveContent(bundle: BuiltBundle): ServedContent {
+  const tracks = learnerTracks(bundle.tracks);
+  const sent = { hash: tracksHash(tracks), tracks };
+  // The sent schema refuses unknown fields, so nothing built for the server alone gets out
+  if (!Value.Check(ContentResponse, sent)) {
+    throw new Error(
+      "The content bundle holds a field that learners aren't sent, and it wasn't removed.",
+    );
+  }
+  return {
+    hash: sent.hash,
+    // Canonical JSON, as the build writes it, so a bundle with no checklist is sent as built
+    text: `${canonicalJson(sent)}\n`,
+    chapters: indexContent(bundle),
+  };
+}
+
 const REBUILD = "Build it again with pnpm content:build.";
 
 /** How many schema errors to print, since one bad item can cause many */
@@ -257,8 +312,8 @@ export async function loadContent(file: string): Promise<ServedContent> {
     );
   }
 
-  if (!Value.Check(ContentResponse, data)) {
-    const errors = [...Value.Errors(ContentResponse, data)]
+  if (!Value.Check(BuiltBundle, data)) {
+    const errors = [...Value.Errors(BuiltBundle, data)]
       .slice(0, SHOWN_ERRORS)
       .map((error) => `  ${error.instancePath || "/"} ${error.message}`);
     throw new Error(
@@ -266,16 +321,13 @@ export async function loadContent(file: string): Promise<ServedContent> {
     );
   }
 
-  // The same hash the build makes, so an edited or stale file is caught
-  const hash = createHash("sha256")
-    .update(canonicalJson(data.tracks))
-    .digest("hex");
-  if (hash !== data.hash) {
+  // Checked against the build's own hash, which covers the checklists too
+  if (tracksHash(data.tracks) !== data.hash) {
     throw new Error(
       `The content bundle at ${file} doesn't match its hash. ${REBUILD}`,
     );
   }
-  return { hash, text, chapters: indexContent(data) };
+  return serveContent(data);
 }
 
 const ENTITY_TAG = /(?:W\/)?"([^"]*)"/g;
@@ -320,7 +372,7 @@ export function registerContentRoutes(
       if (ifNoneMatchHits(request.headers["if-none-match"], content.hash)) {
         return reply.code(304).send();
       }
-      // Strings are sent unmodified, so the bundle is never serialized again
+      // Strings are sent unmodified, so the text is never serialized again
       return reply.type("application/json; charset=utf-8").send(content.text);
     },
   );

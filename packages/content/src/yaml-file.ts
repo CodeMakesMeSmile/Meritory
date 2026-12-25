@@ -11,6 +11,7 @@ import {
   parseDocument,
 } from "yaml";
 import { MATCH_NAME_PATTERN } from "./card.ts";
+import { LINE_PATTERN } from "./checklist.ts";
 import {
   CLASS_PATTERN,
   KIND_PATTERN,
@@ -33,6 +34,7 @@ const PATTERN_MESSAGES: Record<string, string> = {
   [ID_PATTERN]: "must be lowercase words joined by hyphens",
   [SOURCE_URL_PATTERN]: "must be an https link with no user name",
   [TEXT_PATTERN]: "must not hold control characters",
+  [LINE_PATTERN]: "must be one line with no control characters",
   [TYPE_PATTERN]:
     "must be int, long, double, boolean, char, string, ListNode, or TreeNode, with up to two []",
   [RETURN_PATTERN]:

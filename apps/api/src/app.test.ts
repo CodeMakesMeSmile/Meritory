@@ -7,14 +7,18 @@ import Type from "typebox";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "./app.ts";
 import { AUTH_ROUTES } from "./auth-routes.ts";
-import type { ServedContent } from "./content.ts";
+import { type ServedContent, serveContent } from "./content.ts";
 import type {
   AccountDeletionDependency,
   AccountSessionStore,
   CurrentSession,
   SignInMethodDependency,
 } from "./session.ts";
-import { builtContent, SAMPLE_DIR } from "./test-content.ts";
+import {
+  builtContent,
+  checklistEditedBundle,
+  SAMPLE_DIR,
+} from "./test-content.ts";
 
 // Building the whole curriculum can take longer than one test's time limit when every file runs at once
 beforeAll(async () => {
@@ -136,6 +140,7 @@ async function start(
   accountDeletion = fakeDeletion().deletion,
   content?: ServedContent,
   isOwner?: (email: string) => boolean,
+  more: Partial<Parameters<typeof buildApp>[0]> = {},
 ) {
   app = await buildApp({
     pingDatabase: async () => databaseUp,
@@ -156,6 +161,7 @@ async function start(
     record: NO_RECALL as never,
     ranks: NO_RECALL as never,
     stamps: NO_RECALL as never,
+    ...more,
   });
   return app;
 }
@@ -770,6 +776,8 @@ describe("content", () => {
     expect(res.body).toBe(text);
     expect(res.headers["content-type"]).toBe("application/json; charset=utf-8");
     expect(res.headers.etag).toBe(`"${hash}"`);
+    // The phone sends the hash in its copy back as the ETag
+    expect(res.json().hash).toBe(hash);
     expect(res.headers["cache-control"]).toBe("private, no-cache");
     const [sample] = res.json().tracks;
     expect(sample.id).toBe("sample");
@@ -808,9 +816,53 @@ describe("content", () => {
     expect(res.statusCode).toBe(200);
   });
 
+  it("answers 304 for the old ETag when only a checklist changed", async () => {
+    const before = await builtContent();
+    const after = serveContent(await checklistEditedBundle());
+    const versionOf = (content: ServedContent) =>
+      content.chapters.flatMap((chapter) =>
+        (chapter.checklists ?? []).map((checklist) => checklist.version),
+      );
+    expect(versionOf(after)).not.toEqual(versionOf(before));
+    const api = await start(
+      true,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      after,
+    );
+    const res = await api.inject({
+      url: "/v1/content",
+      headers: { ...signedIn, "if-none-match": `"${before.hash}"` },
+    });
+    expect(res.statusCode).toBe(304);
+    expect(res.body).toBe("");
+    expect(res.headers.etag).toBe(`"${before.hash}"`);
+    // Without the old ETag, the same text is sent as before the edit
+    const whole = await api.inject({ url: "/v1/content", headers: signedIn });
+    expect(whole.headers.etag).toBe(`"${before.hash}"`);
+    expect(whole.body).toBe(before.text);
+  });
+
   it.each(SQL_ATTACKS)("treats If-None-Match %s as no match", async (value) => {
     const res = await get({ ...signedIn, "if-none-match": value });
     expect(res.statusCode).toBe(200);
+  });
+
+  it("never sends a design exercise's checklist", async () => {
+    const res = await get();
+    const points = (await builtContent()).chapters.flatMap((chapter) =>
+      (chapter.checklists ?? []).flatMap((checklist) => checklist.points),
+    );
+    expect(points.length).toBeGreaterThan(0);
+    expect(res.body).not.toContain('"checklist"');
+    for (const point of points) {
+      expect(res.body).not.toContain(point.id);
+      // As it would look inside a JSON string
+      expect(res.body).not.toContain(JSON.stringify(point.text).slice(1, -1));
+    }
   });
 
   it("never sends a reference solution or a case lock", async () => {
@@ -892,6 +944,90 @@ describe("security headers", () => {
   it("lets public routes be cached", async () => {
     const res = await (await start(true)).inject("/v1/health/live");
     expect(res.headers["cache-control"]).toBeUndefined();
+  });
+});
+
+describe("checklists", () => {
+  // Each answers from a store, or needs an id the sample has none of, so it can't be called without Postgres.
+  // The approvals test calls the ones a learner's work flows through, against Postgres.
+  const LEFT_OUT = [
+    "/v1/recall/due",
+    "/v1/recall/session",
+    "/v1/me/interview-date",
+    "/v1/me/settings",
+    "/v1/practice/sessions",
+    "/v1/practice/sessions/{id}",
+    "/v1/practice/mixed",
+    "/v1/practice/transfer-checks",
+    "/v1/mistakes",
+    "/v1/jobs",
+    "/v1/jobs/{id}",
+    "/v1/jobs/{id}/plan",
+    "/v1/jobs/{id}/company",
+    "/v1/jobs/{id}/company/cards",
+    "/v1/skill-requests",
+    "/v1/hours/week",
+    "/v1/me/marks",
+    "/v1/me/record",
+    "/v1/me/stamps",
+    "/v1/tracks/{trackId}/skills",
+    "/v1/progress",
+    "/v1/today",
+    "/v1/approvals",
+    "/v1/me/export",
+    "/v1/me/sessions",
+  ];
+
+  it("are in no answer to a GET route that can be called without Postgres", async () => {
+    const content = await builtContent();
+    const points = content.chapters.flatMap((chapter) =>
+      (chapter.checklists ?? []).flatMap((checklist) => checklist.points),
+    );
+    expect(points.length).toBeGreaterThan(0);
+    const trackId = content.chapters[0]?.trackId ?? "";
+
+    // With every store that's left out by default, so no route is missing
+    const api = await start(
+      true,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      content,
+      undefined,
+      {
+        jobs: NO_RECALL as never,
+        skillRequests: NO_RECALL as never,
+        approvals: NO_RECALL as never,
+        companyFacts: NO_RECALL as never,
+      },
+    );
+    const spec = (await api.inject("/v1/openapi.json")).json() as {
+      paths: Record<string, Record<string, unknown>>;
+    };
+    const routes = Object.keys(spec.paths).filter(
+      (route) => spec.paths[route]?.get !== undefined,
+    );
+    expect(LEFT_OUT.filter((route) => !routes.includes(route))).toEqual([]);
+
+    const called = routes.filter((route) => !LEFT_OUT.includes(route));
+    expect(called).toContain("/v1/content");
+    for (const route of called) {
+      const res = await api.inject({
+        url: route.replace("{trackId}", trackId),
+        headers: { cookie: "session=good" },
+      });
+      expect(res.statusCode, route).toBe(200);
+      expect(res.body, route).not.toContain("checklist");
+      for (const point of points) {
+        expect(res.body, route).not.toContain(point.id);
+        // As it would look inside a JSON string
+        expect(res.body, route).not.toContain(
+          JSON.stringify(point.text).slice(1, -1),
+        );
+      }
+    }
   });
 });
 

@@ -71,6 +71,7 @@ content/
             exercise.yaml
             statement.md
             answer.md
+            checklist.yaml
   stack-decisions/
     categories.yaml
     facts/
@@ -728,9 +729,17 @@ A site records how many times a page is viewed each day. Design a way to answer 
 ```markdown
 # Model answer
 
+## Running totals
+
 Keep a running total of views for each day. A query is the total at day b minus the total the day before a, so it takes the same time for any range.
 
+## The current day
+
 Today's count still changes, so add it to the total when the day ends, and answer ranges that include today from the live count.
+
+## Why not add up the days
+
+Adding up the days in a range on every query needs no extra storage. It gets slower as the range grows, though, and this question comes in many times a second.
 ```
 
 `content/dsa/chapters/prefix-sums/exercises/step-tracker/exercise.yaml`
@@ -764,15 +773,61 @@ Store a running total of steps per user per day next to the daily count. Any ran
 If a past day's steps are corrected, every running total after it changes, so recompute from that day on.
 ```
 
+### Checklists
+
+A design exercise can also have `checklist.yaml`, the points a good answer covers. They give scoring something specific to check. An exercise works the same without one, and is then only scored by the learner.
+
+`content/dsa/chapters/prefix-sums/exercises/view-counter/checklist.yaml`
+
+```yaml
+- id: one-subtraction
+  text: A range is answered by subtracting one running total from another.
+  skill: answer-range-sums
+  criterion: requirements
+  answer: Running totals
+- id: today-apart
+  text: Today's views are counted apart until the day ends.
+  skill: answer-range-sums
+  criterion: requirements
+  answer: The current day
+- id: against-adding-up
+  text: Adding up the days on every query is turned down, because it slows as the range grows.
+  skill: answer-range-sums
+  criterion: trade-offs
+  answer: Why not add up the days
+```
+
+| Field | Rule |
+|---|---|
+| `id` | Unique in the exercise |
+| `text` | One plain sentence on one line, up to 200 characters. It's text, not Markdown. |
+| `skill` | One of the exercise's `skills` |
+| `criterion` | A criterion in the exercise's rubric |
+| `answer` | The heading of the part of `answer.md` that explains the point |
+
+A part of the answer is a heading and everything under it, up to the next heading at the same level or above. Name it by the heading's words, exactly as written and with the same capitals, but without the `#` marks or any Markdown marks inside it. A heading written as ``## Reading `by index` `` is named `Reading by index`.
+
+- The file is a list of 1 to 40 points. An empty file is refused, so delete the file to go without a checklist.
+- Every skill the exercise lists needs at least one point.
+- A point can't name a skill the exercise doesn't list, even one from the same chapter.
+- A criterion can go without a point. Some criteria judge how an answer is given, such as how clearly, and no point can cover that.
+- `answer` can't name the title on the answer's first line, which stands for the whole answer, or a heading the answer has twice.
+- Only a design exercise can have a checklist, and the file must be named `checklist.yaml` exactly.
+
+The checklist has a [version](#versions) of its own, apart from its exercise's. Adding, changing, or removing a point needs `pnpm content:lock`, so the checklist's version always says which points an answer was scored against. The exercise's version stays as it was, because it only covers what learners are sent.
+
+The checklist isn't sent to learners. The build writes it into the bundle for the API, and the API takes it out of what it serves at `/v1/content`. Nothing that is sent shows which exercises have a checklist or when one changes. An exercise's hash and version leave the checklist out, and the hash and ETag of `/v1/content` are made from what is sent, not from the built file.
+
 ## Versions
 
-Every chapter, card, exercise, and rubric has a version, so a practice session is scored against exactly what the learner saw. `pnpm content:lock` writes them to the track's `versions.json`, which maps each item to the list of hashes it has had. The version number is the length of that list.
+Every chapter, card, exercise, checklist, and rubric has a version, so a practice session is scored against exactly what the learner saw. `pnpm content:lock` writes them to the track's `versions.json`, which maps each item to the list of hashes it has had. The version number is the length of that list.
 
 | Item | Its version changes when you edit |
 |---|---|
 | Chapter | `chapter.yaml` or `explanation.md` |
 | Card | That card in `cards.yaml` |
-| Exercise | Any of its files except `solutions/` |
+| Exercise | Any of its files except `solutions/` and `checklist.yaml` |
+| Checklist | Its `checklist.yaml` |
 | Rubric | Its file |
 
 After an edit, the check fails until you run `pnpm content:lock`, which adds one version to each changed item and leaves the rest alone. It won't record versions while the track has other problems. Never edit `versions.json` by hand.
@@ -888,7 +943,7 @@ Records hashes for new cases and versions for new or changed items, in every tra
 pnpm content:build
 ```
 
-Checks every track and writes the bundle to `packages/content/dist/bundle.json`, which isn't committed. If anything is wrong, it prints each problem as `file:line`, writes nothing, and fails. CI runs it on every pull request. The API serves the bundle at `/v1/content` to signed-in users, and won't start without it.
+Checks every track and writes the bundle to `packages/content/dist/bundle.json`, which isn't committed. If anything is wrong, it prints each problem as `file:line`, writes nothing, and fails. CI runs it on every pull request. The API serves the bundle at `/v1/content` to signed-in users, without the [checklists](#checklists), and won't start without it.
 
 ```powershell
 pnpm content:recheck

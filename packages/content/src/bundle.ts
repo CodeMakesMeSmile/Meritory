@@ -1,6 +1,7 @@
 import Type, { type Static, type TProperties } from "typebox";
 import { MatchingCard, OrderingCard, PickOneCard, PromptCard } from "./card.ts";
 import { ChapterFile, TrackFile } from "./chapter.ts";
+import { Checklist } from "./checklist.ts";
 import {
   ClassSignature,
   ExerciseFile,
@@ -97,9 +98,66 @@ export const BundleTrack = strict({
 });
 export type BundleTrack = Static<typeof BundleTrack>;
 
-/** Every track's content, with one hash over all of it for caching */
+/**
+ * Every track's content as learners get it, with one hash for caching. The
+ * hash covers these tracks and nothing else, so it says nothing of a checklist.
+ */
 export const Bundle = strict({
   hash: Hash,
   tracks: Type.Array(BundleTrack),
 });
 export type Bundle = Static<typeof Bundle>;
+
+/** A checklist with a hash and a version of its own, apart from its exercise's */
+export const BuiltChecklist = strict({
+  points: Checklist,
+  ...versionedFields,
+});
+export type BuiltChecklist = Static<typeof BuiltChecklist>;
+
+/** A design exercise as the build writes it, with the checklist only the server reads */
+export const BuiltDesignExercise = strict({
+  ...BundleDesignExercise.properties,
+  checklist: Type.Optional(BuiltChecklist),
+});
+export type BuiltDesignExercise = Static<typeof BuiltDesignExercise>;
+
+export const BuiltExercise = Type.Union([
+  BundleCodingExercise,
+  BuiltDesignExercise,
+]);
+export type BuiltExercise = Static<typeof BuiltExercise>;
+
+export const BuiltChapter = strict({
+  ...BundleChapter.properties,
+  exercises: Type.Array(BuiltExercise),
+});
+export type BuiltChapter = Static<typeof BuiltChapter>;
+
+export const BuiltTrack = strict({
+  ...BundleTrack.properties,
+  chapters: Type.Array(BuiltChapter),
+});
+export type BuiltTrack = Static<typeof BuiltTrack>;
+
+/** The bundle file the build writes, which holds more than learners get, all under its hash */
+export const BuiltBundle = strict({
+  hash: Hash,
+  tracks: Type.Array(BuiltTrack),
+});
+export type BuiltBundle = Static<typeof BuiltBundle>;
+
+/** The built tracks without their checklists, which is all a learner is sent */
+export function learnerTracks(tracks: BuiltTrack[]): BundleTrack[] {
+  return tracks.map((track) => ({
+    ...track,
+    chapters: track.chapters.map((chapter) => ({
+      ...chapter,
+      exercises: chapter.exercises.map((exercise) => {
+        if (exercise.kind !== "design") return exercise;
+        const { checklist: _checklist, ...sent } = exercise;
+        return sent;
+      }),
+    })),
+  }));
+}
