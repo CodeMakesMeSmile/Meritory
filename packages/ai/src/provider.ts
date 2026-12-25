@@ -78,6 +78,38 @@ export interface CompanyResult {
   usage: Usage;
 }
 
+/** One thing a good answer covers, as the model is shown it */
+export interface PointToCheck {
+  id: string;
+  text: string;
+}
+
+export interface ChecklistRequest {
+  /** The exercise as the learner read it */
+  statement: string;
+  /** The model answer, or only the parts of it the points name */
+  modelAnswer: string;
+  points: PointToCheck[];
+  /** Untrusted text the learner wrote */
+  submission: string;
+}
+
+/** One point as the model marked it, before its quote is checked */
+export interface PointMark {
+  id: string;
+  met: boolean;
+  /** The learner's own words that show a met point */
+  quote: string;
+}
+
+export interface ChecklistResult {
+  provider: string;
+  model: string;
+  /** One mark for each point, in the order the points were given */
+  marks: PointMark[];
+  usage: Usage;
+}
+
 /** Every model call goes through this, so providers can be swapped */
 export interface AiProvider {
   readonly name: string;
@@ -85,4 +117,5 @@ export interface AiProvider {
   feedback(request: FeedbackRequest): Promise<FeedbackResult>;
   requirements(request: RequirementsRequest): Promise<RequirementsResult>;
   company(request: CompanyRequest): Promise<CompanyResult>;
+  checklist(request: ChecklistRequest): Promise<ChecklistResult>;
 }

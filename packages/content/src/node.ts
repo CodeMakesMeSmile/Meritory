@@ -5,6 +5,7 @@ export {
   loadTrackChapters,
   type TrackChapters,
 } from "./chapters.ts";
+export { loadChecklistFile } from "./checklists.ts";
 export type {
   CodingExercise,
   DesignExercise,
@@ -18,7 +19,11 @@ export {
   type TrackFacts,
 } from "./load.ts";
 export { type LockResult, lockTrack } from "./lock.ts";
-export type { LoadedRubric } from "./rubrics.ts";
+export {
+  type LoadedRubric,
+  loadRubrics,
+  type TrackRubrics,
+} from "./rubrics.ts";
 export { caseHash } from "./test-cases.ts";
 export { findTracks, SAMPLE_TRACK } from "./tracks.ts";
 export {
@@ -27,3 +32,4 @@ export {
   VERSIONS_FILE,
   type Versions,
 } from "./versions.ts";
+export { readText, readYamlFile, subfolders } from "./yaml-file.ts";
