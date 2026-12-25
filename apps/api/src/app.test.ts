@@ -948,7 +948,8 @@ describe("security headers", () => {
 });
 
 describe("checklists", () => {
-  // Each answers from a store, or needs an id the sample has none of, so it can't be called without Postgres
+  // Each answers from a store, or needs an id the sample has none of, so it can't be called without Postgres.
+  // The approvals test calls the ones a learner's work flows through, against Postgres.
   const LEFT_OUT = [
     "/v1/recall/due",
     "/v1/recall/session",

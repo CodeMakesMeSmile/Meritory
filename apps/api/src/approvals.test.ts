@@ -310,6 +310,39 @@ describe.skipIf(!url)("lessons for approved accounts", () => {
           JSON.stringify(point.text).slice(1, -1),
         );
       }
+
+      // The routes that answer from a store and from the chapters the server keeps
+      const listed = served.chapters.find(
+        (chapter) => (chapter.checklists ?? []).length > 0,
+      );
+      const trackId = listed?.trackId ?? "";
+      const exerciseId = listed?.checklists?.[0]?.id ?? "";
+      for (const path of [
+        "/recall/due",
+        "/recall/session",
+        "/progress",
+        "/today",
+        "/mistakes",
+        `/practice/sessions?trackId=${trackId}&exerciseId=${exerciseId}`,
+        "/practice/mixed",
+        "/practice/transfer-checks",
+        "/me/settings",
+        "/me/marks",
+        "/me/record",
+        "/me/stamps",
+        "/hours/week",
+        `/tracks/${trackId}/skills`,
+      ]) {
+        const res = await get(api, who, path);
+        expect(res.statusCode, path).toBeLessThan(500);
+        expect(res.body, path).not.toContain('"checklist');
+        for (const point of points) {
+          expect(res.body, path).not.toContain(point.id);
+          expect(res.body, path).not.toContain(
+            JSON.stringify(point.text).slice(1, -1),
+          );
+        }
+      }
     }
   });
 
