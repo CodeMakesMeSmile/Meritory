@@ -166,9 +166,13 @@ export default async function MixedPracticePage() {
             <Breadcrumb />
             <h1 className="text-display">{exercise.title}</h1>
             <p className="text-small text-secondary">
-              {exercise.kind === "design" ? "Written answer" : "Coding"},{" "}
-              {DIFFICULTY[exercise.difficulty]}. The chapter stays hidden until
-              you finish, so pick the pattern from the problem.
+              {brief
+                ? "Decision record"
+                : exercise.kind === "design"
+                  ? "Written answer"
+                  : "Coding"}
+              , {DIFFICULTY[exercise.difficulty]}. The chapter stays hidden
+              until you finish, so pick the pattern from the problem.
             </p>
           </header>
           {exercise.kind === "design" ? (

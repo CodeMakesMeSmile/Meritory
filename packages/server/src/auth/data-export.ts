@@ -8,6 +8,7 @@ import {
 import { asc, eq, inArray } from "drizzle-orm";
 import type { Database } from "../db/client.ts";
 import {
+  accounts,
   awayWeeks,
   companyFacts,
   companyLookups,
@@ -24,6 +25,7 @@ import {
   practiceSessions,
   recallReviews,
   recordSettingsHistory,
+  sessions,
   skillRequestLinks,
   skillRequests,
   stamps,
@@ -190,10 +192,33 @@ export interface ExportedJob {
   }[];
 }
 
+/** One way into the account, named as Account names it */
+export interface ExportedSignInMethod {
+  method: "password" | "github" | "google";
+  addedAt: Time;
+}
+
+/** One signed-in device, without the token that would let anyone use it */
+export interface ExportedSignIn {
+  startedAt: Time;
+  lastUsedAt: Time;
+  endsAt: Time;
+  ipAddress: string | null;
+  userAgent: string | null;
+}
+
+const METHODS: Record<string, ExportedSignInMethod["method"]> = {
+  credential: "password",
+  github: "github",
+  google: "google",
+};
+
 export interface LearnerExport {
   exportedAt: Time;
   format: typeof EXPORT_FORMAT;
-  account: { name: string; email: string };
+  account: { name: string; email: string; createdAt: Time };
+  signInMethods: ExportedSignInMethod[];
+  signIns: ExportedSignIn[];
   settings: LearnerSettings & {
     timeZone: string;
     interviewDate: string | null;
@@ -227,6 +252,7 @@ export function createDataExport(db: Database["db"]): DataExport {
             .select({
               name: users.name,
               email: users.email,
+              createdAt: users.createdAt,
               timeZone: users.timeZone,
               interviewDate: users.interviewDate,
               own: learnerSettings,
@@ -271,6 +297,8 @@ export function createDataExport(db: Database["db"]): DataExport {
             asked,
             lookups,
             facts,
+            methods,
+            signIns,
           ] = await Promise.all([
             ids.length
               ? tx
@@ -391,6 +419,26 @@ export function createDataExport(db: Database["db"]): DataExport {
                   .where(inArray(companyFacts.jobId, jobIds))
                   .orderBy(asc(companyFacts.position))
               : [],
+            // Named columns only, so no token, hash, or provider account number is read
+            tx
+              .select({
+                providerId: accounts.providerId,
+                createdAt: accounts.createdAt,
+              })
+              .from(accounts)
+              .where(eq(accounts.userId, userId))
+              .orderBy(asc(accounts.createdAt)),
+            tx
+              .select({
+                createdAt: sessions.createdAt,
+                updatedAt: sessions.updatedAt,
+                expiresAt: sessions.expiresAt,
+                ipAddress: sessions.ipAddress,
+                userAgent: sessions.userAgent,
+              })
+              .from(sessions)
+              .where(eq(sessions.userId, userId))
+              .orderBy(asc(sessions.createdAt)),
           ]);
 
           const undone = new Set(reviews.flatMap((row) => row.undoes ?? []));
@@ -398,7 +446,24 @@ export function createDataExport(db: Database["db"]): DataExport {
           return {
             exportedAt: now.toISOString(),
             format: EXPORT_FORMAT,
-            account: { name: user.name, email: user.email },
+            account: {
+              name: user.name,
+              email: user.email,
+              createdAt: user.createdAt.toISOString(),
+            },
+            signInMethods: methods.flatMap((row) => {
+              const method = METHODS[row.providerId];
+              return method
+                ? [{ method, addedAt: row.createdAt.toISOString() }]
+                : [];
+            }),
+            signIns: signIns.map((row) => ({
+              startedAt: row.createdAt.toISOString(),
+              lastUsedAt: row.updatedAt.toISOString(),
+              endsAt: row.expiresAt.toISOString(),
+              ipAddress: row.ipAddress,
+              userAgent: row.userAgent,
+            })),
             settings: {
               ...readSettings(user.own ?? undefined),
               timeZone: user.timeZone ?? DEFAULT_TIME_ZONE,

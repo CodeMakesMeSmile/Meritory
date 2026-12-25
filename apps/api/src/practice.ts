@@ -348,7 +348,7 @@ export async function transferChecks(
 
 /** The exercise mixed practice serves next, and how many patterns it mixes */
 export async function mixedPractice(
-  deps: Pick<PracticeDependencies, "store" | "chapters">,
+  deps: Pick<PracticeDependencies, "store" | "chapters" | "now">,
   userId: string,
 ): Promise<MixedPracticeResponse> {
   const [finished, open] = await Promise.all([
@@ -356,7 +356,7 @@ export async function mixedPractice(
     deps.store.openMixed(userId),
   ]);
   return {
-    pick: pickMixed(deps.chapters, finished, open),
+    pick: pickMixed(deps.chapters, finished, open, deps.now()),
     patterns: mixedPool(deps.chapters, finished).length,
   };
 }

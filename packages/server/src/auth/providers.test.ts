@@ -6,6 +6,7 @@ import {
   providerRedirects,
   socialProviders,
   withLinked,
+  withoutPicture,
   withoutTokens,
 } from "./providers.ts";
 
@@ -130,8 +131,25 @@ describe("withoutTokens", () => {
   });
 });
 
+describe("withoutPicture", () => {
+  it("clears a picture address and keeps the rest", () => {
+    expect(
+      withoutPicture({ name: "Rowan", image: "https://example.com/a.png" }),
+    ).toEqual({ name: "Rowan", image: null });
+    expect(withoutPicture({ name: "Rowan" })).toEqual({
+      name: "Rowan",
+      image: null,
+    });
+  });
+});
+
 describe("githubUserInfo", () => {
-  const profile = { id: 7, login: "rowan-gh", name: null, avatar_url: "a" };
+  const profile = {
+    id: 7,
+    login: "rowan-gh",
+    name: null,
+    avatar_url: "https://example.com/a.png",
+  };
   const fetcher = (emails: unknown) =>
     vi.fn(async (url: string | URL | Request) =>
       Response.json(String(url).endsWith("/emails") ? emails : profile),
@@ -150,6 +168,9 @@ describe("githubUserInfo", () => {
       emailVerified: true,
       name: "rowan-gh",
     });
+    // The picture address GitHub sends is never taken
+    expect(info?.user).not.toHaveProperty("image");
+    expect(JSON.stringify(info?.user)).not.toContain("example.com");
   });
 
   it("leaves the email empty without a verified primary", async () => {

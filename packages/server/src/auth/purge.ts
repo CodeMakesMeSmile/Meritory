@@ -1,6 +1,6 @@
 import { and, like, lt, lte, or } from "drizzle-orm";
 import type { Database } from "../db/client.ts";
-import { rateLimits, verifications } from "../db/schema.ts";
+import { rateLimits, sessions, verifications } from "../db/schema.ts";
 import {
   NOTICE_GAP_SECONDS,
   NOTICE_PREFIX,
@@ -16,6 +16,8 @@ export const PURGE_INTERVAL_MS = 60 * 60 * 1000;
  * Removes sign-in failure counts and notice gaps whose window has passed, and
  * app codes that expired unused. Each is only deleted when it's used, so one
  * that's never used again would stay, and a notice gap holds a user id.
+ * Sign-ins that have expired go too, since each holds an IP address and a
+ * user agent and is otherwise kept until its browser comes back.
  */
 export async function purgeExpired(db: Database["db"], now = new Date()) {
   const time = now.getTime();
@@ -46,5 +48,9 @@ export async function purgeExpired(db: Database["db"], now = new Date()) {
       ),
     )
     .returning({ id: verifications.id });
-  return { limits: limits.length, codes: codes.length };
+  const ended = await db
+    .delete(sessions)
+    .where(lt(sessions.expiresAt, now))
+    .returning({ id: sessions.id });
+  return { limits: limits.length, codes: codes.length, sessions: ended.length };
 }
