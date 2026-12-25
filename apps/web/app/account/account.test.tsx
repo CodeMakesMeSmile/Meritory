@@ -191,7 +191,7 @@ describe("Delete account", () => {
     const card = html.indexOf("Delete account");
     expect(card).toBeGreaterThan(html.indexOf("Password"));
     expect(html).toContain(
-      "This removes your practice history, sessions, and sign-in methods. It can&#x27;t be undone.",
+      "This removes your practice history, saved jobs and postings, sessions, and sign-in methods. It can&#x27;t be undone.",
     );
     expect(html).toMatch(/border-danger[^"]*text-danger[^>]*>Delete account</);
     // The dialog's words render only once it opens
@@ -202,17 +202,17 @@ describe("Delete account", () => {
     [
       3,
       2,
-      "Your practice history, 3 sessions, and 2 sign-in methods will be removed for good. This can't be undone.",
+      "Your practice history, saved jobs and postings, 3 sessions, and 2 sign-in methods will be removed for good. This can't be undone.",
     ],
     [
       1,
       1,
-      "Your practice history, 1 session, and 1 sign-in method will be removed for good. This can't be undone.",
+      "Your practice history, saved jobs and postings, 1 session, and 1 sign-in method will be removed for good. This can't be undone.",
     ],
     [
       null,
       2,
-      "Your practice history, sessions, and 2 sign-in methods will be removed for good. This can't be undone.",
+      "Your practice history, saved jobs and postings, sessions, and 2 sign-in methods will be removed for good. This can't be undone.",
     ],
   ])(
     "names what goes for %j sessions and %j methods",

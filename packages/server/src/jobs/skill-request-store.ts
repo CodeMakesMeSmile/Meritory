@@ -1,5 +1,15 @@
-import { and, asc, eq, gte, isNull, min, sql } from "drizzle-orm";
-import type { Database } from "../db/client.ts";
+import {
+  and,
+  asc,
+  eq,
+  gte,
+  inArray,
+  isNull,
+  min,
+  notExists,
+  sql,
+} from "drizzle-orm";
+import type { Database, Tx } from "../db/client.ts";
 import {
   jobRequirements,
   jobs,
@@ -79,6 +89,33 @@ export interface SkillRequestStore {
   forUser(userId: string): Promise<(LineRequest & { jobId: string })[]>;
 }
 
+/** Removes every requested skill that no one's posting asks for any more */
+export async function dropUnlinkedRequests(tx: Tx) {
+  const unlinked = notExists(
+    tx
+      .select({ id: skillRequestLinks.id })
+      .from(skillRequestLinks)
+      .where(eq(skillRequestLinks.requestId, skillRequests.id)),
+  );
+  // Locked first, so a request being made now is seen by the check that deletes
+  const rows = await tx
+    .select({ id: skillRequests.id })
+    .from(skillRequests)
+    .where(unlinked)
+    .orderBy(asc(skillRequests.id))
+    .for("update");
+  if (rows.length === 0) return;
+  await tx.delete(skillRequests).where(
+    and(
+      inArray(
+        skillRequests.id,
+        rows.map((row) => row.id),
+      ),
+      unlinked,
+    ),
+  );
+}
+
 export function createSkillRequestStore(db: Database["db"]): SkillRequestStore {
   return {
     async request(userId, jobId, quote) {
@@ -99,14 +136,12 @@ export function createSkillRequestStore(db: Database["db"]): SkillRequestStore {
         if (!line) return "not_found";
         if (line.skillId !== null) return "covered";
         const key = requestKey(quote) || quote.toLowerCase();
-        await tx
+        // The update changes nothing, but holds the row so a clean-up can't take it before the link is in
+        const [found] = await tx
           .insert(skillRequests)
           .values({ name: requestName(quote), key })
-          .onConflictDoNothing({ target: skillRequests.key });
-        const [found] = await tx
-          .select({ id: skillRequests.id })
-          .from(skillRequests)
-          .where(eq(skillRequests.key, key));
+          .onConflictDoUpdate({ target: skillRequests.key, set: { key } })
+          .returning({ id: skillRequests.id });
         if (!found) return "not_found";
         await tx
           .insert(skillRequestLinks)

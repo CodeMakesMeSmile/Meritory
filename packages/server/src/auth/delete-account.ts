@@ -8,6 +8,7 @@ import {
   users,
   verifications,
 } from "../db/schema.ts";
+import { dropUnlinkedRequests } from "../jobs/skill-request-store.ts";
 import { accountDeleted } from "../mail/emails.ts";
 import type { Mailer } from "../mail/mailer.ts";
 import { CONFIRM_KEY_PREFIX } from "./account-sessions.ts";
@@ -89,6 +90,8 @@ export function createAccountDeletion({
           .where(eq(approvedEmails.email, normalEmail(user.email)));
         // Sessions, sign-in methods, jobs, and unlink records go with the user
         await tx.delete(users).where(eq(users.id, userId));
+        // A requested skill is named from a posting, so it goes with the last one
+        await dropUnlinkedRequests(tx);
       });
 
       mailer
