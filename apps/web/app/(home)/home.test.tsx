@@ -507,6 +507,14 @@ describe("Today list", () => {
     exerciseId: "walk-both-ends",
     exerciseKind: "design",
   };
+  const rehearsal = (daysLeft: number): TodayItem => ({
+    kind: "rehearsal",
+    trackId: "dsa",
+    chapterId: "pointers",
+    exerciseId: "seat-map",
+    minutes: 45,
+    daysLeft,
+  });
   const started = () =>
     due({ chapters: [counts("arrays", 4, 0), counts("pointers", 2, 0)] });
 
@@ -576,6 +584,27 @@ describe("Today list", () => {
     expect(html).toContain(
       'href="/tracks/dsa/chapters/pointers/exercises/walk-both-ends"',
     );
+  });
+
+  it("shows a timed rehearsal as a row that opens the exercise's Rehearse tab", async () => {
+    api.due = started();
+    api.today = list([recall("arrays", 4), rehearsal(12), mixed]);
+    let html = await home();
+    expect(words(html)).toContain(
+      "Timed rehearsal DSA Your interview is in 12 days. 45 minutes",
+    );
+    expect(html).toMatch(
+      /<a [^>]*href="\/tracks\/dsa\/chapters\/pointers\/exercises\/seat-map\?mode=rehearse"/,
+    );
+    // Only the cards are due
+    expect(html.match(/>DUE</g)).toHaveLength(1);
+    api.today = list([rehearsal(1)]);
+    html = await home();
+    expect(words(html)).toContain("Your interview is tomorrow.");
+    api.today = list([rehearsal(0)]);
+    html = await home();
+    expect(words(html)).toContain("Your interview is today.");
+    expect(html).not.toContain(">DUE<");
   });
 
   it("tags only due work, and needs no Start recall without cards", async () => {
