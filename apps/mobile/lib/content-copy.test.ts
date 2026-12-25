@@ -52,7 +52,7 @@ describe("phone content copy", () => {
     expect(store.text).toBe(bundle(HASH));
     expect(fetch).toHaveBeenCalledWith("https://app.example/api/v1/content", {
       credentials: "omit",
-      headers: { Cookie: "session=abc" },
+      headers: { Cookie: "session=abc", "Cache-Control": "no-store" },
     });
   });
 
@@ -64,8 +64,10 @@ describe("phone content copy", () => {
     expect(result).toEqual({ ok: true, content: { hash: HASH, tracks: [] } });
     expect(store.write).not.toHaveBeenCalled();
     const [, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+    // The phone compares hashes itself, so the HTTP cache has nothing to add
     expect(init.headers).toEqual({
       Cookie: "session=abc",
+      "Cache-Control": "no-store",
       "If-None-Match": `"${HASH}"`,
     });
   });
@@ -86,7 +88,11 @@ describe("phone content copy", () => {
     expect(store.clear).toHaveBeenCalled();
     expect(result).toMatchObject({ ok: true, content: { hash: HASH } });
     const [, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
-    expect(init.headers).toEqual({ Cookie: "session=abc" });
+    // No kept hash goes out, so the whole bundle comes back
+    expect(init.headers).toEqual({
+      Cookie: "session=abc",
+      "Cache-Control": "no-store",
+    });
   });
 
   it("answers from the copy when the API can't be reached", async () => {
@@ -154,7 +160,7 @@ describe("phone content copy", () => {
     });
     expect(next).toHaveBeenCalledWith(expect.any(String), {
       credentials: "omit",
-      headers: { Cookie: "session=abc" },
+      headers: { Cookie: "session=abc", "Cache-Control": "no-store" },
     });
   });
 
@@ -182,7 +188,7 @@ describe("phone content copy", () => {
     await loadContent(request(store));
     expect(next).toHaveBeenCalledWith(expect.any(String), {
       credentials: "omit",
-      headers: { Cookie: "session=abc" },
+      headers: { Cookie: "session=abc", "Cache-Control": "no-store" },
     });
   });
 
