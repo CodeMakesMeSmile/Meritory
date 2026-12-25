@@ -1,7 +1,8 @@
 #!/bin/sh
 # Run once as root on the staging server. Puts the deploy script and its timer
-# in place, makes a key that reads the lessons, and makes an empty .env to fill
-# in. Running it again updates the scripts and keeps the key and the .env.
+# in place, sets how long logs are kept, makes a key that reads the lessons, and
+# makes an empty .env to fill in. Running it again updates the scripts and the
+# log settings, and keeps the key and the .env.
 set -eu
 
 BASE=https://raw.githubusercontent.com/CodeMakesMeSmile/Meritory/main/infra/staging
@@ -14,6 +15,10 @@ mv /opt/meritory/deploy.sh.new /opt/meritory/deploy.sh
 curl -fsSL --retry 3 --max-time 60 -o /etc/systemd/system/meritory-deploy.service "$BASE/meritory-deploy.service"
 curl -fsSL --retry 3 --max-time 60 -o /etc/systemd/system/meritory-deploy.timer "$BASE/meritory-deploy.timer"
 systemctl daemon-reload
+
+install -d -m 0755 /etc/systemd/journald.conf.d
+curl -fsSL --retry 3 --max-time 60 -o /etc/systemd/journald.conf.d/zz-meritory.conf "$BASE/journald.conf"
+systemctl restart systemd-journald
 
 if [ ! -f /opt/meritory/.env ]
 then
