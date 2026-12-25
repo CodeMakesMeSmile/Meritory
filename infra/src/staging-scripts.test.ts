@@ -42,7 +42,8 @@ function run(name: string) {
   writeFileSync(at("calls"), "");
   const script = read(path.join(import.meta.dirname, "..", "staging", name))
     .replaceAll("/opt/meritory", server)
-    .replaceAll("/etc/systemd/system", at("systemd"));
+    .replaceAll("/etc/systemd/system", at("systemd"))
+    .replaceAll("/etc/systemd/journald.conf.d", at("journald"));
   const { status, stdout, stderr } = spawnSync("dash", ["-s"], {
     input: script,
     encoding: "utf8",
@@ -231,6 +232,13 @@ describe.runIf(onLinux)("deploy.sh", () => {
 });
 
 describe.runIf(onLinux)("install.sh", () => {
+  it("puts the log settings in place, then restarts the journal", () => {
+    const { status, calls } = run("install.sh");
+    expect(status).toBe(0);
+    expect(readdirSync(at("journald"))).toEqual(["zz-meritory.conf"]);
+    expect(calls).toContain("systemctl restart systemd-journald\n");
+  });
+
   const mode = (file: string) => (statSync(file).mode & 0o777).toString(8);
 
   it("makes a key only root can read, and prints only its public half", () => {
