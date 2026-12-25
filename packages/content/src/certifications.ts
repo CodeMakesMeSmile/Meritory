@@ -1,5 +1,10 @@
+import { readdir } from "node:fs/promises";
 import path from "node:path";
-import { type Certification, CertificationFile } from "./certification.ts";
+import {
+  type Certification,
+  CertificationFile,
+  certificationProblems,
+} from "./certification.ts";
 import { todayUtc } from "./recheck.ts";
 import { type Problem, readYamlFile } from "./yaml-file.ts";
 
@@ -22,6 +27,27 @@ export type CertificationChecks = {
   skills?: ReadonlySet<string>;
 };
 
+// A file that ends in .yml would be left unread, with nothing to say why
+async function misnamedFiles(trackDir: string): Promise<Problem[]> {
+  let names: string[];
+  try {
+    names = await readdir(trackDir);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  }
+  return names
+    .filter(
+      (name) =>
+        /^certifications\.ya?ml$/i.test(name) && !name.endsWith(".yaml"),
+    )
+    .map((name) => ({
+      file: path.join(trackDir, name),
+      line: null,
+      message: "must end in .yaml, or it isn't read",
+    }));
+}
+
 /**
  * Reads a track's `certifications.yaml` and reports each problem with its
  * file and line. A track with no file has no certifications. Entries past
@@ -31,7 +57,7 @@ export async function loadTrackCertifications(
   trackDir: string,
   { today = todayUtc(), skills }: CertificationChecks = {},
 ): Promise<TrackCertifications> {
-  const problems: Problem[] = [];
+  const problems = await misnamedFiles(trackDir);
   const certifications: LoadedCertification[] = [];
   const file = path.join(trackDir, CERTIFICATIONS_FILE);
   const read = await readYamlFile<CertificationFile>(
@@ -49,6 +75,10 @@ export async function loadTrackCertifications(
     const { id } = certification;
     if (ids.has(id)) add(`${at}/id`, `certification ${id} is listed twice`);
     ids.add(id);
+
+    for (const { field, message } of certificationProblems(certification)) {
+      add(`${at}/${field}`, `${index}/${field} ${message}`);
+    }
 
     const seen = new Set<string>();
     certification.skills.forEach((skill, place) => {

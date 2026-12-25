@@ -4,6 +4,7 @@ import {
   type Bundle,
   briefStanding,
   canonicalJson,
+  certificationProblems,
   todayUtc,
 } from "@meritory/content";
 import { markdownText } from "@meritory/content/markdown";
@@ -242,6 +243,21 @@ export async function loadContent(file: string): Promise<ServedContent> {
       .map((error) => `  ${error.instancePath || "/"} ${error.message}`);
     throw new Error(
       `The content bundle at ${file} doesn't fit its schema. ${REBUILD}\n${errors.join("\n")}`,
+    );
+  }
+
+  // The build's own check of each link and name, which the schema can't make
+  const refused = data.tracks.flatMap((track, at) =>
+    (track.certifications ?? []).flatMap((entry, index) =>
+      certificationProblems(entry).map(
+        ({ field, message }) =>
+          `  /tracks/${at}/certifications/${index}/${field} ${message}`,
+      ),
+    ),
+  );
+  if (refused.length > 0) {
+    throw new Error(
+      `The content bundle at ${file} doesn't fit its schema. ${REBUILD}\n${refused.slice(0, SHOWN_ERRORS).join("\n")}`,
     );
   }
 

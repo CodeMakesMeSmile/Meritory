@@ -797,9 +797,9 @@ The provider below is made up.
 | Field | Rule |
 |---|---|
 | `id` | Unique in the file |
-| `name` | Text, up to 120 characters |
-| `provider` | Who runs it, up to 80 characters. The page shows it after "Run by". |
-| `link` | Where the learner goes: a `url`, and the link's `text` of up to 80 characters. The `url` starts with `https://` and has no user name, query string, or fragment. |
+| `name` | Text, up to 120 characters, with at least one letter or digit |
+| `provider` | Who runs it, up to 80 characters, with at least one letter or digit. The page shows it after "Run by". |
+| `link` | Where the learner goes: a `url`, and the link's `text` of up to 80 characters, with at least one letter or digit. The `url` starts with `https://` and has no user name, query string, or fragment. |
 | `skills` | At least one skill from this track, each listed once |
 | `time` | How long it takes and what it costs, up to 200 characters |
 | `retakes` | Optional. The provider's rule for trying again, up to 200 characters |
@@ -810,7 +810,10 @@ The provider below is made up.
 
 - List only what's free, and say so in `time`.
 - Write down only what the provider's own pages say. Leave an optional field out when they give nothing for it, and the page leaves that row out.
-- The link goes straight to the provider's page. A query string or a fragment is refused, since that's where tracking and referral codes go, so use the page's plain address.
+- The link goes straight to the provider's page. A query string or a fragment is refused, since that's where tracking and referral codes go, so use the page's plain address. A semicolon, an equals sign, or an ampersand in the path is refused for the same reason.
+- Write the `url` the way a browser reads it, with the host in lowercase ASCII letters. The host is a name with a dot in it, not an IP address or `localhost`. When the build refuses an address for how it's written, it prints the form to use.
+- `name`, `provider`, and the link's `text` can't hold zero width or text direction characters.
+- The file must be named `certifications.yaml`. One that ends in `.yml` isn't read, and the build says so.
 - Don't promise a job or a result, and don't suggest the provider has any tie to the app.
 - Every field is plain text, not Markdown.
 

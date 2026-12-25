@@ -63,6 +63,7 @@ function Chapters({
       <SkillList chapters={chapters} />
       <TakeItFurther
         entries={certificationViews(track, chapters, todayUtc())}
+        listed={track.certifications?.length ?? 0}
       />
     </>
   );

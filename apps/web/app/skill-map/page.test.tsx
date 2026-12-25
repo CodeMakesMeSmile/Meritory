@@ -1,7 +1,11 @@
 import { todayUtc } from "@meritory/content";
 import type { SkillProgress } from "@meritory/contracts";
 import { dayAndYear } from "@meritory/recall-client";
-import { ATTACKS, escapeHtml } from "@meritory/security-testing";
+import {
+  ATTACKS,
+  escapeHtml,
+  MISLEADING_URLS,
+} from "@meritory/security-testing";
 import { renderToStaticMarkup } from "react-dom/server";
 import { prerender } from "react-dom/static";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -243,6 +247,9 @@ describe("Skill map", () => {
 });
 
 describe("Take it further", () => {
+  const HIDDEN_LINE =
+    "Nothing to suggest for this track right now. Its certificates and badges are hidden until we check each provider&#x27;s page again.";
+
   const withEntries = (...entries: unknown[]) => {
     api.content = content(undefined, entries);
   };
@@ -344,12 +351,14 @@ describe("Take it further", () => {
     "http://www.example.com/badges/grouping",
     "https://www.example.com/badges/grouping?ref=meritory",
     "javascript:alert(1)",
-  ])("leaves out an entry whose link is %s", async (url) => {
+    ...MISLEADING_URLS,
+  ])("leaves out an entry whose link is %j", async (url) => {
     withEntries(badge({ link: { url, text: "See the badge page" } }));
     const html = await page();
     expect(html).not.toContain("Grouping Badge");
     expect(html).not.toContain(escapeHtml(url));
-    expect(html).toContain("Nothing to suggest for this track yet.");
+    expect(html).not.toContain('target="_blank"');
+    expect(html).toContain(HIDDEN_LINE);
   });
 
   it("hides an entry 6 months after it was checked", async () => {
@@ -374,11 +383,27 @@ describe("Take it further", () => {
     expect(html).not.toContain("example.com");
   });
 
-  it("says the same when every entry is past its recheck date", async () => {
-    withEntries(badge({ checkedOn: "2020-01-01" }));
+  it("says its entries are hidden when every one is past its recheck date", async () => {
+    withEntries(
+      badge({ checkedOn: "2020-01-01" }),
+      oneAttempt({ checkedOn: "2020-01-01" }),
+    );
+    const html = await page();
+    expect(html).toContain("Take it further</h2>");
+    expect(html).toContain(HIDDEN_LINE);
+    expect(html).not.toContain("Nothing to suggest for this track yet.");
+    expect(html).not.toContain("We haven&#x27;t found");
+    expect(html).not.toContain("Grouping Badge");
+    expect(html).not.toContain("Arrays Test");
+    expect(html).not.toContain("Each provider runs its own test");
+    expect(html).not.toContain("example.com");
+  });
+
+  it("keeps the usual line for a track whose list is empty", async () => {
+    withEntries();
     const html = await page();
     expect(html).toContain("Nothing to suggest for this track yet.");
-    expect(html).not.toContain("Grouping Badge");
+    expect(html).not.toContain(HIDDEN_LINE);
   });
 
   it("waits for the levels, and stays away when they don't load", async () => {

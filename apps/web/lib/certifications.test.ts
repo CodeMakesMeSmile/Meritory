@@ -1,10 +1,11 @@
 import type { SkillLevel } from "@meritory/contracts";
-import { URL_ATTACKS } from "@meritory/security-testing";
+import { MISLEADING_URLS, URL_ATTACKS } from "@meritory/security-testing";
 import { describe, expect, it } from "vitest";
 import {
   certificationViews,
   FURTHER_EMPTY,
   FURTHER_FOOTNOTE,
+  FURTHER_HIDDEN,
   FURTHER_INTRO,
 } from "./certifications";
 import type { Track } from "./content";
@@ -256,16 +257,31 @@ describe("certificationViews", () => {
     "https://www.example.com/badges#ref",
     "https://example.com@evil.example/badges",
     ...URL_ATTACKS.filter((attack) => !attack.startsWith("https://")),
+    ...MISLEADING_URLS,
+    "https://WWW.Example.com/badges",
+    `https://www.example.com/${"a".repeat(2048 - 23)}`,
   ])("leaves out an entry that links to %j", (url) => {
     const link = { url, text: "See the page" };
     expect(views([badge({ link }), badge({ id: "kept" })])).toMatchObject([
       { id: "kept" },
     ]);
   });
+
+  it.each([
+    "https://example.com",
+    "https://example.com/",
+    "https://www.example.com/badges/ledger-basics/",
+    "https://training.example-school.org/training/intro-to-ledgers-101/",
+    "https://www.example.com/skills-verification/problem_solving_basic",
+    "https://learn.example.com/learn/94T2BEN85A/Cloud-Essentials/8D79F3AVR7",
+  ])("keeps an entry that links to %s, as written", (url) => {
+    const [view] = views([badge({ link: { url, text: "See the page" } })]);
+    expect(view?.link.href).toBe(url);
+  });
 });
 
 describe("Take it further copy", () => {
-  it.each([FURTHER_INTRO, FURTHER_EMPTY, FURTHER_FOOTNOTE])(
+  it.each([FURTHER_INTRO, FURTHER_EMPTY, FURTHER_HIDDEN, FURTHER_FOOTNOTE])(
     "promises no job and claims no tie to a provider: %s",
     (text) => {
       expect(text).not.toMatch(

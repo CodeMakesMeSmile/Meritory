@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { URL_ATTACKS } from "@meritory/security-testing";
+import { MISLEADING_URLS, URL_ATTACKS } from "@meritory/security-testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { loadTrackCertifications } from "./certifications.ts";
 import { formatProblem } from "./yaml-file.ts";
@@ -29,10 +29,22 @@ const BADGE = `- id: ledger-badge
 
 let track: string;
 
-async function write(text: string) {
+async function write(text: string, name = "certifications.yaml") {
   await mkdir(track, { recursive: true });
-  await writeFile(path.join(track, "certifications.yaml"), text);
+  await writeFile(path.join(track, name), text);
 }
+
+const withLink = (url: string) =>
+  BADGE.replace(
+    "    url: https://www.example.com/badges/ledger-basics\n    text:",
+    `    url: ${JSON.stringify(url)}\n    text:`,
+  );
+
+const withField = (field: "name" | "provider" | "text", value: string) =>
+  BADGE.replace(
+    new RegExp(`^( +${field}): .*$`, "m"),
+    `$1: ${JSON.stringify(value)}`,
+  );
 
 async function problemLines(
   checks: { skills?: ReadonlySet<string> } = { skills: SKILLS },
@@ -206,6 +218,171 @@ describe("loadTrackCertifications", () => {
       "certifications.yaml:5 0/link/url must be an https link with no user name, query string, or fragment",
     );
   });
+
+  it.each(MISLEADING_URLS)("refuses a link to %j", async (url) => {
+    await write(withLink(url));
+    const lines = await problemLines();
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatch(/^certifications\.yaml:5 0\/link\/url must /);
+  });
+
+  it.each([
+    [
+      "https://evil.com\\.example.com/cert",
+      "must be written the way a browser reads it, which is https://evil.com/.example.com/cert",
+    ],
+    [
+      "https://\u0435xample.com/cert",
+      "must be written the way a browser reads it, which is https://xn--xample-2of.com/cert",
+    ],
+    [
+      "https://www.exa\u200Bmple.com/cert",
+      "must be written the way a browser reads it, which is https://www.example.com/cert",
+    ],
+    [
+      "https://www.example.com/ce\u202Ert",
+      "must be written the way a browser reads it, which is https://www.example.com/ce%E2%80%AErt",
+    ],
+    [
+      "https://WWW.Example.com/cert",
+      "must be written the way a browser reads it, which is https://www.example.com/cert",
+    ],
+    [
+      "https://www.example.com:443/cert",
+      "must be written the way a browser reads it, which is https://www.example.com/cert",
+    ],
+    [
+      "https://www.example.com/a/../cert",
+      "must be written the way a browser reads it, which is https://www.example.com/cert",
+    ],
+    [
+      "https://localhost/",
+      "must go to a named host like www.example.com, not an IP address or localhost",
+    ],
+    [
+      "https://127.0.0.1/",
+      "must go to a named host like www.example.com, not an IP address or localhost",
+    ],
+    [
+      "https://[::1]/",
+      "must go to a named host like www.example.com, not an IP address or localhost",
+    ],
+    [
+      "https://www.example.com/a;utm_source=x",
+      "must not have a semicolon, an equals sign, or an ampersand in its path, where tracking codes can go",
+    ],
+    [
+      "https://www.example.com/a/utm_source=x&utm_medium=y",
+      "must not have a semicolon, an equals sign, or an ampersand in its path, where tracking codes can go",
+    ],
+  ])("says why it refuses a link to %j", async (url, reason) => {
+    await write(withLink(url));
+    expect(await problemLines()).toEqual([
+      `certifications.yaml:5 0/link/url ${reason}`,
+    ]);
+  });
+
+  it.each([
+    "https://example.com",
+    "https://example.com/",
+    "https://www.example.com/badges/ledger-basics/",
+    "https://training.example-school.org/training/intro-to-ledgers-101/",
+    "https://www.example.com/skills-verification/problem_solving_basic",
+    "https://learn.example.com/learn/94T2BEN85A/Cloud-Essentials/8D79F3AVR7",
+    "https://www.example.com/courses/2026/ledger.html",
+    "https://www.example.com/a%20b/(c)/@d/e:f,g+h~i",
+    "https://www.example.com:8443/badges",
+    `https://www.example.com/${"a".repeat(2048 - 24)}`,
+  ])("takes a link to %s", async (url) => {
+    await write(withLink(url));
+    expect(await problemLines()).toEqual([]);
+  });
+
+  it("refuses a link over 2048 characters", async () => {
+    await write(withLink(`https://www.example.com/${"a".repeat(2048 - 23)}`));
+    expect(await problemLines()).toEqual([
+      "certifications.yaml:5 0/link/url must not have more than 2048 characters",
+    ]);
+  });
+
+  it.each([
+    ["name", 2],
+    ["provider", 3],
+    ["text", 6],
+  ] as const)("refuses a %s with nothing to read", async (field, line) => {
+    const where = field === "text" ? "link/text" : field;
+    for (const blank of ["   ", "\t", "...", "- / -"]) {
+      await write(withField(field, blank));
+      expect(await problemLines(), blank).toEqual([
+        `certifications.yaml:${line} 0/${where} must have at least one letter or digit`,
+      ]);
+    }
+  });
+
+  it.each([
+    ["name", 2],
+    ["provider", 3],
+    ["text", 6],
+  ] as const)("refuses a %s with a hidden character", async (field, line) => {
+    const where = field === "text" ? "link/text" : field;
+    const hidden = [
+      "\u061C",
+      "\u200B",
+      "\u200C",
+      "\u200D",
+      "\u200E",
+      "\u200F",
+      "\u202A",
+      "\u202B",
+      "\u202C",
+      "\u202D",
+      "\u202E",
+      "\u2066",
+      "\u2067",
+      "\u2068",
+      "\u2069",
+      "\uFEFF",
+    ];
+    for (const mark of hidden) {
+      await write(withField(field, `Ledger ${mark}Basics`));
+      expect(await problemLines(), JSON.stringify(mark)).toEqual([
+        `certifications.yaml:${line} 0/${where} must not hold zero width or text direction characters`,
+      ]);
+    }
+  });
+
+  it.each([
+    "Ledger Basics Badge",
+    "C",
+    "101",
+    "R\u00E9sum\u00E9 d'\u00E9cole (niveau 2)",
+    "\u5E33\u7C3F\u306E\u57FA\u790E",
+  ])("takes %j as a name, a provider, and link text", async (text) => {
+    await write(
+      withField("text", text)
+        .replace(/^( +name): .*$/m, `$1: ${JSON.stringify(text)}`)
+        .replace(/^( +provider): .*$/m, `$1: ${JSON.stringify(text)}`),
+    );
+    expect(await problemLines()).toEqual([]);
+  });
+
+  it.each(["certifications.yml", "certifications.YML", "Certifications.yml"])(
+    "says a file named %s isn't read",
+    async (name) => {
+      await write(BADGE, name);
+      const { certifications, problems } = await loadTrackCertifications(
+        track,
+        {
+          today: TODAY,
+          skills: SKILLS,
+        },
+      );
+      expect(certifications).toEqual([]);
+      expect(problems.map((problem) => formatProblem(problem, track))).toEqual([
+        `${name} must end in .yaml, or it isn't read`,
+      ]);
+    },
+  );
 
   it("refuses a source that isn't https", async () => {
     await write(

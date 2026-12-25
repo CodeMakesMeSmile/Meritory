@@ -6,6 +6,7 @@ import {
   type CertificationView,
   FURTHER_EMPTY,
   FURTHER_FOOTNOTE,
+  FURTHER_HIDDEN,
   FURTHER_INTRO,
 } from "@/lib/certifications";
 
@@ -91,7 +92,15 @@ function Entry({ entry }: { entry: CertificationView }) {
 }
 
 /** Free certificates from other providers, under the track's last chapter */
-export function TakeItFurther({ entries }: { entries: CertificationView[] }) {
+export function TakeItFurther({
+  entries,
+  listed,
+}: {
+  entries: CertificationView[];
+  /** How many the track has, shown or hidden */
+  listed: number;
+}) {
+  const none = listed > 0 ? FURTHER_HIDDEN : FURTHER_EMPTY;
   return (
     <section
       aria-labelledby="further-heading"
@@ -102,7 +111,7 @@ export function TakeItFurther({ entries }: { entries: CertificationView[] }) {
           Take it further
         </h2>
         <p className="text-small text-secondary">
-          {entries.length > 0 ? FURTHER_INTRO : FURTHER_EMPTY}
+          {entries.length > 0 ? FURTHER_INTRO : none}
         </p>
       </div>
       {entries.length > 0 && (
