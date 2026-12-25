@@ -9,6 +9,8 @@ import {
   jobs,
   rateLimits,
   sessions,
+  skillRequestLinks,
+  skillRequests,
   users,
   verifications,
 } from "../db/schema.ts";
@@ -226,6 +228,62 @@ describe.skipIf(!url)("deleting an account against Postgres", () => {
       result: null,
     });
     await db.delete(aiCalls).where(eq(aiCalls.jobId, requestId));
+  });
+
+  it("removes the skills only this account's postings asked for", async () => {
+    const [rowan, sam] = [await newAccount(), await newAccount()];
+    const tag = randomUUID().slice(0, 8);
+    const jobOf = async (userId: string) => {
+      const id = randomUUID();
+      await db.insert(jobs).values({
+        id,
+        userId,
+        title: "Backend Developer",
+        company: "Larkspur Payments",
+        posting: "posting",
+        status: "confirmed",
+        requestId: randomUUID(),
+        readStartedAt: new Date(),
+      });
+      return { id, userId };
+    };
+    const [hers, removed, his] = [
+      await jobOf(rowan.id),
+      await jobOf(rowan.id),
+      await jobOf(sam.id),
+    ];
+    const ask = async (name: string, ...askers: (typeof hers)[]) => {
+      const [row] = await db
+        .insert(skillRequests)
+        .values({ name: `${name} ${tag}`, key: `${name} ${tag}` })
+        .returning({ id: skillRequests.id });
+      await db.insert(skillRequestLinks).values(
+        askers.map((job) => ({
+          requestId: row?.id ?? "",
+          jobId: job.id,
+          userId: job.userId,
+          quote: `${name} ${tag}`,
+        })),
+      );
+    };
+    await ask("only rowan", hers);
+    await ask("rowan's removed job", removed);
+    await ask("both", hers, his);
+    await ask("only sam", his);
+    await db.delete(jobs).where(eq(jobs.id, removed.id));
+
+    const left = async () =>
+      (
+        await db
+          .select({ name: skillRequests.name })
+          .from(skillRequests)
+          .where(like(skillRequests.name, `%${tag}`))
+          .orderBy(skillRequests.name)
+      ).map((row) => row.name);
+    await deletion.delete(rowan.id);
+    expect(await left()).toEqual([`both ${tag}`, `only sam ${tag}`]);
+    await deletion.delete(sam.id);
+    expect(await left()).toEqual([]);
   });
 
   it("takes the account's address off the approved list, and leaves the others", async () => {

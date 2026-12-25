@@ -4,11 +4,10 @@
 # Not "meritory", which the local dev stack uses, so the two never share containers
 name: meritory-staging
 
+# The server's journal, which journald.conf limits to 30 days. Docker's own log
+# files can only be limited by size.
 x-logging: &logging
-  driver: json-file
-  options:
-    max-size: 10m
-    max-file: "3"
+  driver: journald
 
 services:
   postgres:
