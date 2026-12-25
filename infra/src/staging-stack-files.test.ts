@@ -23,6 +23,7 @@ interface Service {
   volumes?: (string | Mount)[];
   mem_limit?: string;
   restart?: string;
+  logging?: { driver: string; options?: Record<string, string> };
 }
 
 const compose = parse(read("compose.yml")) as {
@@ -141,11 +142,43 @@ describe("the staging compose file", () => {
     }
   });
 
+  it("sends every service's logs to the journal, where they expire", () => {
+    for (const service of Object.values(services)) {
+      expect(service.logging).toEqual({ driver: "journald" });
+    }
+  });
+
   it("leaves GitHub and Google sign-in off", () => {
     const keys = Object.values(services).flatMap((service) =>
       Object.keys(service.environment ?? {}),
     );
     expect(keys.filter((key) => /GITHUB|GOOGLE/.test(key))).toEqual([]);
+  });
+});
+
+describe("the journal's settings", () => {
+  const settings = Object.fromEntries(
+    [...read("journald.conf").matchAll(/^(\w+)=(.+)$/gm)].map((m) => [
+      m[1],
+      m[2],
+    ]),
+  );
+  const days = (value: string | undefined) =>
+    Number(/^(\d+)day$/.exec(value ?? "")?.[1]);
+
+  it("never keep an entry past 30 days", () => {
+    // A whole file goes at once, so its newest entry can wait one file longer
+    expect(
+      days(settings.MaxRetentionSec) + days(settings.MaxFileSec),
+    ).toBeLessThanOrEqual(30);
+  });
+
+  it("make no second copy in syslog, which keeps logs longer", () => {
+    expect(settings.ForwardToSyslog).toBe("no");
+    // Ubuntu's syslog.conf turns the copy on, and the last file read wins
+    const file = /journald\.conf\.d\/(\S+\.conf)/.exec(read("install.sh"))?.[1];
+    expect(file).toBeDefined();
+    expect(["syslog.conf", file].sort().at(-1)).toBe(file);
   });
 });
 
