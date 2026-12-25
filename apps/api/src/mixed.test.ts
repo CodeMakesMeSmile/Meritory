@@ -124,14 +124,26 @@ describe("mixedPool", () => {
 });
 
 const JOINED = [done("hashing", "h1"), done("pointers", "p1")];
+const NOW = new Date("2026-12-24T12:00:00Z");
+
+/** A decision scenario whose one fact was last checked on this day */
+const scenario = (id: string, checkedOn: string): ServedExercise => ({
+  ...exercise(id),
+  kind: "design",
+  brief: {
+    patterns: [{ id: "lend-a-tool" }],
+    facts: ["page-limit"],
+    known: [{ id: "page-limit", checkedOn }],
+  },
+});
 
 describe("pickMixed", () => {
   it("serves nothing until two look-alikes have joined", () => {
-    expect(pickMixed(CHAPTERS, [done("hashing", "h1")], [])).toBeNull();
+    expect(pickMixed(CHAPTERS, [done("hashing", "h1")], [], NOW)).toBeNull();
   });
 
   it("serves an unsolved exercise, in content order at first", () => {
-    expect(pickMixed(CHAPTERS, JOINED, [])).toEqual({
+    expect(pickMixed(CHAPTERS, JOINED, [], NOW)).toEqual({
       trackId: "dsa",
       chapterId: "hashing",
       exerciseId: "h2",
@@ -141,14 +153,14 @@ describe("pickMixed", () => {
 
   it("switches to the chapter mixed practice used longest ago", () => {
     const after = [...JOINED, done("hashing", "h2", { mixed: true, on: 3 })];
-    expect(pickMixed(CHAPTERS, after, [])?.exerciseId).toBe("p2");
+    expect(pickMixed(CHAPTERS, after, [], NOW)?.exerciseId).toBe("p2");
     const missed = [
       ...JOINED,
       done("pointers", "p2", { mixed: true, passed: false, on: 4 }),
       done("hashing", "h1", { mixed: true, on: 2 }),
     ];
     // A miss still counts as using the chapter, and p2 is still unsolved
-    expect(pickMixed(CHAPTERS, missed, [])?.exerciseId).toBe("h2");
+    expect(pickMixed(CHAPTERS, missed, [], NOW)?.exerciseId).toBe("h2");
   });
 
   it("serves the exercise solved longest ago once every one is solved", () => {
@@ -160,19 +172,65 @@ describe("pickMixed", () => {
       // Solved again since, so it isn't the oldest any more
       done("hashing", "h2", { mixed: true, on: 7 }),
     ];
-    expect(pickMixed(CHAPTERS, all, [])?.exerciseId).toBe("p2");
+    expect(pickMixed(CHAPTERS, all, [], NOW)?.exerciseId).toBe("p2");
   });
 
   it("resumes an open mixed session while its chapter is still served", () => {
     const open = [{ trackId: "dsa", chapterId: "pointers", exerciseId: "p2" }];
-    expect(pickMixed(CHAPTERS, JOINED, open)).toEqual({
+    expect(pickMixed(CHAPTERS, JOINED, open, NOW)).toEqual({
       trackId: "dsa",
       chapterId: "pointers",
       exerciseId: "p2",
       lookAlike: { trackId: "dsa", chapterId: "hashing" },
     });
     const gone = [{ trackId: "dsa", chapterId: "graphs", exerciseId: "g1" }];
-    expect(pickMixed(CHAPTERS, JOINED, gone)?.exerciseId).toBe("h2");
+    expect(pickMixed(CHAPTERS, JOINED, gone, NOW)?.exerciseId).toBe("h2");
+  });
+});
+
+describe("pickMixed with decision scenarios", () => {
+  const FRESH = "2026-12-01";
+  const OVERDUE = "2026-05-01";
+  const withScenarios = (hashing: ServedExercise[]): ServedChapter[] => [
+    { ...chapter("hashing", ["pointers"], []), exercises: hashing },
+    chapter("pointers", ["hashing"], ["p1"]),
+  ];
+  const joined = [done("hashing", "h1"), done("pointers", "p1")];
+
+  it("serves a scenario whose facts are fresh", () => {
+    const chapters = withScenarios([exercise("h1"), scenario("s1", FRESH)]);
+    expect(pickMixed(chapters, joined, [], NOW)?.exerciseId).toBe("s1");
+  });
+
+  it("passes over a paused scenario for the next unsolved exercise", () => {
+    const chapters = withScenarios([
+      exercise("h1"),
+      scenario("s1", OVERDUE),
+      scenario("s2", FRESH),
+    ]);
+    expect(pickMixed(chapters, joined, [], NOW)?.exerciseId).toBe("s2");
+  });
+
+  it("doesn't resume an open session on a scenario that has paused since", () => {
+    const chapters = withScenarios([exercise("h1"), scenario("s1", OVERDUE)]);
+    const open = [{ trackId: "dsa", chapterId: "hashing", exerciseId: "s1" }];
+    // Every hashing exercise left is solved, so the oldest solve is served
+    expect(pickMixed(chapters, joined, open, NOW)?.exerciseId).not.toBe("s1");
+  });
+
+  it("serves nothing when the only exercises left are paused", () => {
+    const chapters: ServedChapter[] = [
+      {
+        ...chapter("hashing", ["pointers"], []),
+        exercises: [scenario("s1", OVERDUE)],
+      },
+      {
+        ...chapter("pointers", ["hashing"], []),
+        exercises: [scenario("s2", OVERDUE)],
+      },
+    ];
+    const both = [done("hashing", "s1"), done("pointers", "s2")];
+    expect(pickMixed(chapters, both, [], NOW)).toBeNull();
   });
 });
 
