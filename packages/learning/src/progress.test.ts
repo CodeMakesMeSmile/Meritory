@@ -209,6 +209,45 @@ describe("firstTryPasses", () => {
     expect(passes(second, { ...first, passed: false })).toBe(0);
     expect(passes({ ...first, passed: false }, second)).toBe(0);
   });
+
+  it("doesn't count a practice pass that follows a rehearsal on the exercise", () => {
+    const rehearsed = session({
+      mode: "rehearsal",
+      finishedAt: at("2026-12-01T15:00:00Z"),
+    });
+    const practised = session({ finishedAt: at("2026-12-08T15:00:00Z") });
+    // The missed rehearsal showed which hidden cases failed
+    const missed = { ...rehearsed, passed: false, testsPassed: false };
+    expect(passes(missed, practised)).toBe(0);
+    expect(passes(practised, missed)).toBe(0);
+    // A passed rehearsal isn't a first try in practice either
+    expect(passes(rehearsed, practised)).toBe(0);
+    expect(passes(rehearsed)).toBe(0);
+  });
+
+  it("still counts a practice pass that came before the rehearsal, or on another exercise", () => {
+    const practised = session({ finishedAt: at("2026-12-01T15:00:00Z") });
+    const later = session({
+      mode: "rehearsal",
+      passed: false,
+      testsPassed: false,
+      finishedAt: at("2026-12-08T15:00:00Z"),
+    });
+    expect(passes(later, practised)).toBe(1);
+    const elsewhere = {
+      ...later,
+      exerciseId: "council-seats",
+      finishedAt: at("2026-11-20T15:00:00Z"),
+    };
+    expect(passes(elsewhere, practised)).toBe(1);
+    // The same exercise id in another track is another exercise
+    expect(
+      passes(
+        { ...elsewhere, trackId: "other", exerciseId: "share-the-bill" },
+        practised,
+      ),
+    ).toBe(1);
+  });
 });
 
 describe("rehearsalPasses", () => {

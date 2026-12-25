@@ -158,6 +158,7 @@ export const CODE_RUN_ERRORS = {
   runInProgress: "run_in_progress",
   sessionFinished: "practice_finished",
   runLimit: "practice_run_limit",
+  testsHidden: "practice_tests_hidden",
   noSession: "not_found",
 } as const;
 
@@ -191,6 +192,8 @@ export function runProblem(outcome: Exclude<RunOutcome, { ok: true }>): string {
       return "This practice session has ended. Run it again to start a new one.";
     case CODE_RUN_ERRORS.runLimit:
       return "This session has saved 100 runs, the most one session keeps.";
+    case CODE_RUN_ERRORS.testsHidden:
+      return "Tests stay hidden while your rehearsal is on the clock. They run when you submit it.";
     case TOO_MANY:
       return "That's a lot of runs in one minute. Wait a moment, then try again.";
     default:

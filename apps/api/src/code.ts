@@ -8,12 +8,20 @@ import {
   type ErrorResponse,
   MAX_CODE_BYTES,
   MAX_RUNS,
+  type NotRunReason,
   PRACTICE_ERRORS,
+  PracticeParams,
+  RehearsalCodeBody,
+  SubmitRehearsalResponse,
 } from "@meritory/contracts";
 import type { PracticeStore } from "@meritory/server";
 import type { FastifyInstance, FastifyReply } from "fastify";
-import type { ServedChapter } from "./content.ts";
-import { runJson } from "./practice.ts";
+import type { ExerciseKey, ServedChapter } from "./content.ts";
+import {
+  NOT_CODING_REHEARSAL,
+  REHEARSAL_CODE_TOO_LONG,
+  runJson,
+} from "./practice.ts";
 import type { CurrentSession } from "./session.ts";
 import type { View } from "./view.ts";
 
@@ -95,6 +103,26 @@ const OFFLINE =
   "The code runner isn't running. Start it in Ubuntu, then try again.";
 const TOO_LARGE = "Your code is over 64 KB. Shorten it, then run it again.";
 
+const TESTS_HIDDEN: ErrorResponse = {
+  code: PRACTICE_ERRORS.testsHidden,
+  message:
+    "A rehearsal's tests stay hidden. They run once, when you submit or when the clock ends.",
+};
+
+const NOT_RUN: Record<Exclude<RunnerAnswer["kind"], "ok">, NotRunReason> = {
+  busy: CODE_ERRORS.runnerBusy,
+  offline: CODE_ERRORS.runnerOffline,
+  failed: CODE_ERRORS.runnerFailed,
+};
+
+const codingExercise = (
+  chapters: ServedChapter[],
+  { trackId, chapterId, exerciseId }: ExerciseKey,
+) =>
+  chapters
+    .find((c) => c.trackId === trackId && c.chapterId === chapterId)
+    ?.coding?.find((e) => e.id === exerciseId);
+
 export async function registerCodeRoutes(
   scope: FastifyInstance,
   view: View<CodeDependencies>,
@@ -133,9 +161,7 @@ export async function registerCodeRoutes(
       const deps = view(request);
       const { sessionId, trackId, chapterId, exerciseId, language, code } =
         request.body;
-      const exercise = deps.chapters
-        .find((c) => c.trackId === trackId && c.chapterId === chapterId)
-        ?.coding?.find((e) => e.id === exerciseId);
+      const exercise = codingExercise(deps.chapters, request.body);
       if (!exercise) {
         return refuse(reply, 404, {
           code: "not_found",
@@ -173,6 +199,20 @@ export async function registerCodeRoutes(
           code: PRACTICE_ERRORS.finished,
           message: "This session is finished. Start a new one to run tests.",
         });
+      }
+      // Practice can't show the tests either while a rehearsal on the exercise is on the clock
+      if (
+        session.mode === "rehearsal" ||
+        (
+          await deps.practice.openRehearsal(
+            user.id,
+            trackId,
+            exerciseId,
+            deps.now(),
+          )
+        )?.running
+      ) {
+        return refuse(reply, 409, TESTS_HIDDEN);
       }
       if (session.runs.length >= MAX_RUNS) {
         return refuse(reply, 409, {
@@ -235,6 +275,125 @@ export async function registerCodeRoutes(
           return refuse(reply, 502, {
             code: CODE_ERRORS.runnerFailed,
             message: "The runner couldn't check that. Try again.",
+          });
+      }
+    },
+  );
+
+  scope.post<{ Params: PracticeParams; Body: RehearsalCodeBody }>(
+    "/code/rehearsals/:id/submit",
+    {
+      bodyLimit: 64 * 1024,
+      schema: {
+        summary:
+          "Lock a coding rehearsal's code, then run its hidden tests once",
+        tags: ["code"],
+        params: PracticeParams,
+        body: RehearsalCodeBody,
+        response: { 200: SubmitRehearsalResponse },
+      },
+      config: {
+        rateLimit: {
+          max: CODE_RUN_LIMIT,
+          timeWindow: "1 minute",
+          groupId: "code-runs",
+        },
+      },
+    },
+    async (request, reply) => {
+      const deps = view(request);
+      const { user } = request.current as CurrentSession;
+      const { id } = request.params;
+      // The lock decides which code counts, so nothing sent after it is ever run
+      const locked = await deps.practice.lockCode(
+        user.id,
+        id,
+        request.body,
+        deps.now(),
+      );
+      switch (locked.kind) {
+        case "locked":
+          break;
+        case "too_long":
+          return refuse(reply, 413, REHEARSAL_CODE_TOO_LONG);
+        case "no_approach":
+          return refuse(reply, 409, {
+            code: PRACTICE_ERRORS.approachNeeded,
+            message: "Give your approach before you submit code.",
+          });
+        case "not_coding_rehearsal":
+          return refuse(reply, 409, NOT_CODING_REHEARSAL);
+        case "already_finished":
+          return refuse(reply, 409, {
+            code: PRACTICE_ERRORS.finished,
+            message: "This rehearsal is finished, so it can't change.",
+          });
+        default:
+          return refuse(reply, 404, {
+            code: "not_found",
+            message: "That practice session doesn't exist.",
+          });
+      }
+      const { session, code } = locked;
+      const answer = (
+        run: (typeof session.runs)[number] | null,
+        result: CodeRunResponse | null,
+        notRun: NotRunReason | null,
+      ): SubmitRehearsalResponse => ({
+        lockedAt: (session.lockedAt as Date).toISOString(),
+        code: { language: code.language, text: code.code },
+        run: run && runJson(run),
+        result,
+        notRun,
+      });
+      const earlier = session.runs.at(0);
+      if (earlier) return answer(earlier, null, null);
+      const exercise = codingExercise(deps.chapters, session);
+      if (!exercise) {
+        return refuse(reply, 404, {
+          code: "not_found",
+          message: "That coding exercise doesn't exist.",
+        });
+      }
+      if (!deps.runner) return answer(null, null, CODE_ERRORS.runnerOffline);
+      if (running.has(user.id)) {
+        return answer(null, null, CODE_ERRORS.runInProgress);
+      }
+      running.add(user.id);
+      const started = deps.now();
+      let ran: RunnerAnswer;
+      try {
+        ran = await deps.runner.run({
+          language: code.language,
+          code: code.code,
+          signature: exercise.signature,
+          cases: exercise.cases,
+        });
+      } finally {
+        running.delete(user.id);
+      }
+      if (ran.kind !== "ok") return answer(null, null, NOT_RUN[ran.kind]);
+      const saved = await deps.practice.addHiddenRun(user.id, id, {
+        language: code.language,
+        status: ran.result.status,
+        tests: ran.result.tests.map((test) => ({
+          name: test.name.slice(0, MAX_TEST_NAME),
+          status: test.status,
+        })),
+        code: code.code,
+        durationMs: Math.max(0, deps.now().getTime() - started.getTime()),
+        ranAt: started,
+      });
+      switch (saved.kind) {
+        case "saved":
+          return answer(saved.run, ran.result, null);
+        // Another request ran them first, and its result is the one that counts
+        case "already_ran":
+          return answer(saved.run, null, null);
+        default:
+          return refuse(reply, 409, {
+            code: PRACTICE_ERRORS.finished,
+            message: "This rehearsal is finished, so it can't change.",
           });
       }
     },

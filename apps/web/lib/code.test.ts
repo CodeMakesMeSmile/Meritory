@@ -121,6 +121,16 @@ describe("runCode", () => {
     expect(runProblem((await runCode(body)) as never)).toBe(
       "Your code is over 64 KB. Shorten it, then run it again.",
     );
+    answer(409, { code: "practice_tests_hidden" });
+    const hidden = await runCode(body);
+    expect(hidden).toEqual({
+      ok: false,
+      reason: "failed",
+      code: "practice_tests_hidden",
+    });
+    expect(runProblem(hidden as never)).toBe(
+      "Tests stay hidden while your rehearsal is on the clock. They run when you submit it.",
+    );
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => {

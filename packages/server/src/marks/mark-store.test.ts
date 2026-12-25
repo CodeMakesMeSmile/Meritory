@@ -88,6 +88,8 @@ describe.skipIf(!url)("marks against Postgres", () => {
     exerciseId?: string;
     kind?: PracticeKind;
     rubricId?: string;
+    /** Minutes on the clock, which makes it a rehearsal */
+    rehearse?: number;
   }
 
   async function startSession(userId: string, on: SessionOptions = {}) {
@@ -104,9 +106,9 @@ describe.skipIf(!url)("marks against Postgres", () => {
         on.rubricId ??
         (kind === "coding" ? "coding-practice" : "design-review"),
       rubricVersion: 1,
-      mode: "practice",
+      mode: on.rehearse ? "rehearsal" : "practice",
       startedAt: START,
-      endsAt: null,
+      endsAt: on.rehearse ? later(on.rehearse * MINUTE) : null,
     });
     if (started.kind === "id_reused") throw new Error("The id was taken");
     return started.session.id;
@@ -311,6 +313,36 @@ describe.skipIf(!url)("marks against Postgres", () => {
       expect(revisions.map((mark) => mark.key)).toEqual([
         "dsa/share-the-bill/1",
         "dsa/share-the-bill/2",
+      ]);
+    });
+
+    it("never comes from a rehearsal, whose hidden tests run once", async () => {
+      const me = await users.create();
+      const id = await startSession(me, { rehearse: 30 });
+      expect((await practice.addRun(me, id, run(1))).kind).toBe("rehearsal");
+      await practice.saveApproach(
+        me,
+        id,
+        { plan: "One pass", cost: "O(n)" },
+        START,
+      );
+      await practice.lockCode(
+        me,
+        id,
+        { language: "typescript", code: "export {}" },
+        later(MINUTE),
+      );
+      expect((await practice.addHiddenRun(me, id, run(1))).kind).toBe("saved");
+      // A second run would be a revision, so there isn't one
+      expect(
+        (await practice.addHiddenRun(me, id, run(3, later(MINUTE)))).kind,
+      ).toBe("already_ran");
+      expect((await practice.addRun(me, id, run(3))).kind).toBe("rehearsal");
+      expect(await marksOf(me)).toEqual([]);
+      const session = await finish(me, id, { passed: false });
+      expect(session.runs).toMatchObject([{ passed: 1 }]);
+      expect(await marksOf(me)).toEqual([
+        { reason: "debrief", points: 5, key: "dsa/share-the-bill" },
       ]);
     });
 

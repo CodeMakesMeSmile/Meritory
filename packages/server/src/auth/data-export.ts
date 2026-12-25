@@ -78,7 +78,7 @@ export interface ExportedPracticeSession {
   finishedAt: Time | null;
   activeSeconds: number | null;
   firstPassSeconds: number | null;
-  /** The written answer, for design exercises */
+  /** The written answer for a design exercise, or a coding rehearsal's approach and code as JSON */
   answer: string | null;
   runs: ExportedRun[];
   /** Null until the session finishes */

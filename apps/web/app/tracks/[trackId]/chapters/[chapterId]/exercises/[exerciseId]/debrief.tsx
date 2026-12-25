@@ -19,6 +19,7 @@ import { Markdown } from "@/components/markdown";
 import { type ChapterLink, ReadChapter } from "@/components/read-chapter";
 import { useStampNames } from "@/components/stamp-names";
 import { StampSeal } from "@/components/stamp-seal";
+import type { Approach } from "@/lib/code-rehearsal";
 import {
   becomesMistake,
   CAUSES,
@@ -172,7 +173,7 @@ function Section({
 }
 
 /** The test results the Debrief leads with, since objective review works best */
-function RunResults({ run }: { run: DebriefRun }) {
+function RunResults({ run, note }: { run: DebriefRun; note?: string }) {
   const id = useId();
   const failed = run.tests.filter((t) => t.status !== "pass");
   const heading =
@@ -208,8 +209,31 @@ function RunResults({ run }: { run: DebriefRun }) {
         </ol>
       )}
       <p className="text-small text-secondary">
-        From your last run, at {clockTime(run.ranAt)}.
+        {note ?? `From your last run, at ${clockTime(run.ranAt)}.`}
       </p>
+    </Section>
+  );
+}
+
+/** What a coding rehearsal's learner planned, shown beside how the code did */
+function ApproachGiven({ approach }: { approach: Approach | null }) {
+  const id = useId();
+  return (
+    <Section id={id} heading="Your approach">
+      {approach ? (
+        <>
+          <p className="text-body whitespace-pre-wrap">{approach.plan}</p>
+          <p className="text-body">{approach.cost}</p>
+          <p className="text-small text-secondary">
+            Written before the editor opened.
+          </p>
+        </>
+      ) : (
+        <p className="text-small text-secondary">
+          The clock ran out before the editor opened, so there's no approach to
+          show.
+        </p>
+      )}
     </Section>
   );
 }
@@ -257,6 +281,14 @@ export interface DebriefProps {
   onScore?: (criterionId: string, level: number) => void;
   /** The last run, for coding */
   run?: DebriefRun;
+  /** Where the run came from, when it isn't the last of several */
+  runNote?: string;
+  /** A coding rehearsal's approach, empty when the editor never opened */
+  approach?: Approach | null;
+  /** On the clock, so the cause list explains its two rehearsal picks */
+  timed?: boolean;
+  /** Said under the result */
+  resultNote?: string;
   answers: DebriefAnswers;
   onAnswers: (answers: DebriefAnswers) => void;
   /** When the scores shown were given, for design and rehearsal */
@@ -605,7 +637,12 @@ export function Debrief(props: DebriefProps) {
         </p>
       )}
 
-      {kind === "coding" && run && <RunResults run={run} />}
+      {kind === "coding" && run && (
+        <RunResults run={run} note={props.runNote} />
+      )}
+      {props.approach !== undefined && (
+        <ApproachGiven approach={props.approach} />
+      )}
 
       {props.mixed && (
         <Section
@@ -697,6 +734,9 @@ export function Debrief(props: DebriefProps) {
               ))}
             </ul>
           )}
+          {props.resultNote && (
+            <p className="text-small text-secondary">{props.resultNote}</p>
+          )}
         </section>
       )}
 
@@ -740,7 +780,7 @@ export function Debrief(props: DebriefProps) {
         >
           <legend className="mb-1 text-h3">What mostly caused the miss?</legend>
           <p id={`${id}-cause-hint`} className="text-small text-secondary">
-            {kind === "rehearsal"
+            {kind === "rehearsal" || props.timed
               ? "Pick the one that mattered most. Didn't know the approach means it's one to study in the chapter. Knew it but froze means it's one to rehearse again."
               : "Pick the one that mattered most."}
           </p>

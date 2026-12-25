@@ -3,9 +3,6 @@
 import type { CodeLanguage, CodeRunResponse } from "@meritory/contracts";
 import { useRouter } from "next/navigation";
 import {
-  type ComponentProps,
-  type ComponentType,
-  type KeyboardEvent,
   type ReactNode,
   useEffect,
   useId,
@@ -15,14 +12,13 @@ import {
 } from "react";
 import { Alert } from "@/components/alert";
 import { Button } from "@/components/button";
-import type { CodeEditor, CodeEditorHandle } from "@/components/code-editor";
+import type { CodeEditorHandle } from "@/components/code-editor";
 import { CountSquares } from "@/components/count-squares";
 import type { ChapterLink } from "@/components/read-chapter";
 import { useActiveTime } from "@/lib/active-time";
 import {
   CODE_RUN_ERRORS,
   type CodingExercise,
-  INDENT,
   LANGUAGE_NAMES,
   MAX_CODE,
   readCode,
@@ -44,18 +40,8 @@ import {
 import type { Rubric, Scores } from "@/lib/practice";
 import { listPractice, startPractice } from "@/lib/practice-api";
 import { saveSettings } from "@/lib/recall-api";
+import { CodeBox, offeredLanguages } from "./code-box";
 import { Debrief, type DebriefRun, type MixedReveal } from "./debrief";
-
-const LANGUAGES = Object.keys(LANGUAGE_NAMES) as CodeLanguage[];
-
-/** The runner's languages the exercise ships, or all of them when it lists none it can run */
-export function offeredLanguages(
-  listed: readonly string[] | undefined,
-): CodeLanguage[] {
-  if (!listed) return LANGUAGES;
-  const offered = LANGUAGES.filter((language) => listed.includes(language));
-  return offered.length > 0 ? offered : LANGUAGES;
-}
 
 const STATUS = {
   pass: { label: "Passed", className: "text-success" },
@@ -111,7 +97,6 @@ export function CodePractice({
   const [runs] = useState(runCounter);
   // The session runs are saved to, started by the first run
   const session = useRef<string | null>(null);
-  const leaving = useRef(false);
   const resultRef = useRef<HTMLHeadingElement>(null);
   const [full, setFull] = useState(false);
   // The last saved run, which the Debrief leads with
@@ -121,7 +106,6 @@ export function CodePractice({
   const [scores, setScores] = useState<Scores>({});
   const [needsRun, setNeedsRun] = useState(false);
   const active = useActiveTime(trackId, exerciseId, local);
-  const editor = useEditor();
   const editorRef = useRef<CodeEditorHandle>(null);
   const plainRef = useRef<HTMLTextAreaElement>(null);
   const id = useId();
@@ -214,31 +198,6 @@ export function CodePractice({
   function edit(next: string) {
     setCode(next);
     if (next.length < MAX_CODE) setFull(false);
-  }
-
-  function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.key === "Escape") {
-      leaving.current = true;
-      return;
-    }
-    if (event.key !== "Tab" || leaving.current) {
-      leaving.current = false;
-      return;
-    }
-    if (event.shiftKey || event.ctrlKey || event.altKey || event.metaKey)
-      return;
-    event.preventDefault();
-    const editor = event.currentTarget;
-    const indent = INDENT[language];
-    // insertText keeps the browser's undo history
-    if (!document.execCommand("insertText", false, indent)) {
-      const { selectionStart: start, selectionEnd: end, value } = editor;
-      const next = value.slice(0, start) + indent + value.slice(end);
-      setCode(next);
-      requestAnimationFrame(() => {
-        editor.selectionStart = editor.selectionEnd = start + indent.length;
-      });
-    }
   }
 
   async function run() {
@@ -414,78 +373,25 @@ export function CodePractice({
         <h2 id={`${id}-heading`} className="text-h2">
           Your answer
         </h2>
-        <fieldset disabled={running} className="flex flex-wrap gap-3">
-          <legend className="mb-2 text-small text-secondary">Language</legend>
-          {offered.map((option) => (
-            <label
-              key={option}
-              className={`flex h-control cursor-pointer items-center has-disabled:cursor-progress has-disabled:text-secondary gap-3 border px-4 has-focus-visible:shadow-(--focus-ring) ${
-                language === option
-                  ? "border-accent bg-sunken"
-                  : "border-border"
-              }`}
-            >
-              <input
-                type="radio"
-                name={`${id}-language`}
-                checked={language === option}
-                onChange={() => pickLanguage(option)}
-                className="size-4 shrink-0 accent-(--color-accent-default)"
-              />
-              <span className="text-body">{LANGUAGE_NAMES[option]}</span>
-            </label>
-          ))}
-        </fieldset>
-        <p id={`${id}-label`} className="text-small text-secondary">
-          Fill in the {LANGUAGE_NAMES[language]} below. Your draft stays in this
-          browser, and each test run is saved to your account.
-        </p>
-        {editor.status === "ready" ? (
-          <editor.Editor
-            ref={editorRef}
-            code={code}
-            language={language}
-            nonce={nonce}
-            labelledBy={`${id}-label`}
-            describedBy={`${id}-keys`}
-            onChange={edit}
-            onFull={() => setFull(true)}
-          />
-        ) : editor.status === "loading" ? (
-          // The code as it will look, so nothing moves when the editor arrives
-          <pre
-            aria-busy="true"
-            className="max-h-[70vh] min-h-80 overflow-auto border border-border bg-card p-3 font-mono text-code whitespace-pre-wrap"
-          >
-            {code}
-          </pre>
-        ) : (
-          <textarea
-            id={`${id}-code`}
-            ref={plainRef}
-            aria-labelledby={`${id}-label`}
-            aria-describedby={`${id}-keys`}
-            value={code}
-            maxLength={MAX_CODE}
-            spellCheck={false}
-            autoCapitalize="off"
-            autoComplete="off"
-            autoCorrect="off"
-            wrap="off"
-            onKeyDown={onKeyDown}
-            onChange={(event) => edit(event.target.value)}
-            rows={16}
-            className="focus-ring min-h-80 resize-y border border-border bg-card p-3 font-mono text-code"
-          />
-        )}
-        {full && (
-          <p role="status" className="text-small">
-            Your code has reached the 64 KB limit, so the rest wasn't added.
-          </p>
-        )}
-        <p id={`${id}-keys`} className="text-small text-secondary">
-          Tab indents. To leave the box, press Esc, then Tab.
-        </p>
+        <CodeBox
+          id={id}
+          offered={offered}
+          language={language}
+          onLanguage={pickLanguage}
+          disabled={running}
+          note={`Fill in the ${LANGUAGE_NAMES[language]} below. Your draft stays in this browser, and each test run is saved to your account.`}
+          code={code}
+          onChange={edit}
+          nonce={nonce}
+          full={
+            full
+              ? "Your code has reached the 64 KB limit, so the rest wasn't added."
+              : null
+          }
+          onFull={() => setFull(true)}
+          editorRef={editorRef}
+          plainRef={plainRef}
+        />
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
           {confirmReset ? (
             <>
@@ -599,26 +505,4 @@ export function CodePractice({
       )}
     </div>
   );
-}
-
-type Editor = typeof CodeEditor;
-
-/** Loads CodeMirror after the page, and falls back to a plain box if it can't */
-function useEditor():
-  | { status: "loading" | "failed" }
-  | { status: "ready"; Editor: ComponentType<ComponentProps<Editor>> } {
-  const [loaded, setLoaded] = useState<Editor | "failed" | null>(null);
-  useEffect(() => {
-    let live = true;
-    import("@/components/code-editor").then(
-      (module) => live && setLoaded(() => module.CodeEditor),
-      () => live && setLoaded("failed"),
-    );
-    return () => {
-      live = false;
-    };
-  }, []);
-  if (loaded === "failed") return { status: "failed" };
-  if (!loaded) return { status: "loading" };
-  return { status: "ready", Editor: loaded };
 }

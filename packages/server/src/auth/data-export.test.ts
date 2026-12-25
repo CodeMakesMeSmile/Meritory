@@ -807,6 +807,36 @@ describe.skipIf(!url)("data export against Postgres", () => {
     expect(JSON.stringify(data)).not.toContain("bryn");
   });
 
+  it("has a coding rehearsal's approach and code as it's stored", async () => {
+    const anna = await people.create();
+    const answer = JSON.stringify({
+      plan: `One pass with a map ${ATTACKS[0]}`,
+      cost: "O(n) time",
+      language: "python",
+      code: "class Solution: pass",
+    });
+    await db.insert(practiceSessions).values({
+      id: randomUUID(),
+      userId: anna,
+      trackId: "dsa",
+      chapterId: "arrays",
+      exerciseId: "pair",
+      exerciseVersion: 1,
+      kind: "coding",
+      rubricId: "coding-practice",
+      rubricVersion: 1,
+      mode: "rehearsal",
+      startedAt: NOW,
+      endsAt: new Date(NOW.getTime() + 30 * 60_000),
+      lockedAt: new Date(NOW.getTime() + 20 * 60_000),
+      answer,
+    });
+    const data = await store.export(anna, NOW);
+    expect(data?.practiceSessions).toMatchObject([
+      { kind: "coding", mode: "rehearsal", answer },
+    ]);
+  });
+
   it("answers null for an account that's gone", async () => {
     expect(await store.export(randomUUID(), NOW)).toBeNull();
   });

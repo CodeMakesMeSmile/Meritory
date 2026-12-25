@@ -1,5 +1,6 @@
 "use client";
 
+import type { PracticeListResponse } from "@meritory/contracts";
 import {
   type ReactNode,
   type RefObject,
@@ -68,7 +69,7 @@ const DRAFT_EVERY_MS = 10_000;
 const DEADLINE_PASSED = "practice_deadline_passed";
 const FINISHED = "practice_finished";
 
-function savingProblem(
+export function savingProblem(
   outcome: Exclude<PracticeOutcome<unknown>, { ok: true }>,
 ) {
   if (outcome.reason === "signed_out") {
@@ -80,11 +81,11 @@ function savingProblem(
   return "Your rehearsal couldn't be saved. Try again.";
 }
 
-/** Finished rehearsals from the server, newest first */
-async function loadPast(trackId: string, exerciseId: string) {
-  const listed = await listPractice(trackId, exerciseId);
-  if (!listed.ok) return null;
-  return listed.value.finished.flatMap((s): PastRun[] =>
+/** The rehearsals among an exercise's finished sessions, in the order given */
+export function pastRuns(
+  finished: PracticeListResponse["finished"],
+): PastRun[] {
+  return finished.flatMap((s): PastRun[] =>
     s.mode === "rehearsal" && s.total !== null && s.max !== null
       ? [
           {
@@ -98,7 +99,13 @@ async function loadPast(trackId: string, exerciseId: string) {
   );
 }
 
-function focusSoon(ref: RefObject<HTMLElement | null>) {
+/** Finished rehearsals from the server, newest first */
+export async function loadPast(trackId: string, exerciseId: string) {
+  const listed = await listPractice(trackId, exerciseId);
+  return listed.ok ? pastRuns(listed.value.finished) : null;
+}
+
+export function focusSoon(ref: RefObject<HTMLElement | null>) {
   // After the next stage renders
   window.setTimeout(() => ref.current?.focus(), 0);
 }
@@ -721,7 +728,7 @@ function Debriefing(props: StageProps) {
   );
 }
 
-function PastRehearsals({
+export function PastRehearsals({
   rehearsals,
   now,
 }: {
