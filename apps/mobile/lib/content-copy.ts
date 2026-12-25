@@ -77,6 +77,8 @@ export async function loadContent(
       credentials: "omit",
       headers: {
         ...(await request.headers()),
+        // Sent as a header, since the phone's fetch drops the cache option
+        "Cache-Control": "no-store",
         ...(copy ? { "If-None-Match": `"${copy.hash}"` } : {}),
       },
     });

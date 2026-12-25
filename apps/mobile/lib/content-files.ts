@@ -1,4 +1,4 @@
-import { File, Paths } from "expo-file-system";
+import { Directory, File, Paths } from "expo-file-system";
 import { type ContentStore, forgetParsedCopy } from "./content-copy";
 
 // The document folder, because the system may empty the cache folder
@@ -18,5 +18,8 @@ export const contentFiles: ContentStore = {
     forgetParsedCopy(contentFiles);
     const copy = file();
     if (copy.exists) copy.delete();
+    // The HTTP cache can hold the same download, so it goes with the copy
+    const cached = new Directory(Paths.cache, "http-cache");
+    if (cached.exists) cached.delete();
   },
 };
