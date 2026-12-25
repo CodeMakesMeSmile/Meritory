@@ -30,5 +30,7 @@ export default defineConfig({
       "tools/**/*.test.ts",
     ],
     exclude: ["**/node_modules/**"],
+    // Database and git tests run many steps each, and a full parallel run slows them past the 5 second default
+    testTimeout: 20_000,
   },
 });
