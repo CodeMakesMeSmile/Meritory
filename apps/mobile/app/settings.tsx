@@ -30,8 +30,8 @@ import {
   wholeNumber,
 } from "@meritory/recall-client";
 import { useRouter } from "expo-router";
-import { type ReactNode, useCallback, useEffect, useState } from "react";
-import { Keyboard, Modal, Pressable, StyleSheet, View } from "react-native";
+import { useCallback, useEffect, useState } from "react";
+import { Keyboard, Pressable, StyleSheet, View } from "react-native";
 import { Alert } from "../components/alert";
 import { AppText } from "../components/app-text";
 import { Button } from "../components/button";
@@ -40,6 +40,14 @@ import { Heading } from "../components/heading";
 import { OptionSheet } from "../components/option-sheet";
 import { Screen } from "../components/screen";
 import { Segmented } from "../components/segmented";
+import {
+  Confirm,
+  type Notice,
+  NoticeLine,
+  Row,
+  Section,
+} from "../components/settings/parts";
+import { PracticeGoal } from "../components/settings/practice-goal";
 import { TextField } from "../components/text-field";
 import { TextLink } from "../components/text-link";
 import { fetchContent, recallApi } from "../lib/api";
@@ -58,7 +66,6 @@ const RESET_DESCRIPTION =
 const FOLLOW = "follow";
 
 type Load = "loading" | "failed" | "ready";
-type Notice = { tone: "success" | "danger"; text: string } | null;
 type Errors = Record<string, string>;
 type Track = { id: string; name: string };
 
@@ -75,61 +82,6 @@ function knownZones(): string[] {
 
 function byField(problems: SettingProblem[]): Errors {
   return Object.fromEntries(problems.map((p) => [p.field, p.message]));
-}
-
-/** A section under a strong rule, like the phone frames */
-function Section({
-  title,
-  description,
-  children,
-}: {
-  title: string;
-  description: string;
-  children: ReactNode;
-}) {
-  const theme = useTheme();
-  return (
-    <View style={[styles.section, { borderTopColor: theme.borderDefault }]}>
-      <View style={styles.tight}>
-        <AppText variant="heading3" accessibilityRole="header">
-          {title}
-        </AppText>
-        <AppText variant="small" color="textSecondary">
-          {description}
-        </AppText>
-      </View>
-      {children}
-    </View>
-  );
-}
-
-/** A row under a hairline inside a section */
-function Row({ children }: { children: ReactNode }) {
-  const theme = useTheme();
-  return (
-    <View style={[styles.row, { borderTopColor: theme.borderSubtle }]}>
-      {children}
-    </View>
-  );
-}
-
-function NoticeLine({ notice }: { notice: Notice }) {
-  const theme = useTheme();
-  if (!notice) return null;
-  return (
-    <AppText
-      variant="small"
-      color={notice.tone === "danger" ? "statusDanger" : undefined}
-      style={
-        notice.tone === "success" ? { color: theme.statusSuccess } : undefined
-      }
-      accessibilityLiveRegion={
-        notice.tone === "danger" ? "assertive" : "polite"
-      }
-    >
-      {notice.text}
-    </AppText>
-  );
 }
 
 /** A field that opens a sheet, like the day start and the interview date */
@@ -724,43 +676,32 @@ function ResetConfirm({
   onConfirm: () => void;
   onClose: () => void;
 }) {
-  const theme = useTheme();
   const { suggested } = data;
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-      <View style={styles.dialogBack}>
-        <View
-          accessibilityViewIsModal
-          style={[
-            styles.dialog,
-            { backgroundColor: theme.bgCard, borderColor: theme.borderDefault },
-          ]}
-        >
-          <AppText variant="heading3" accessibilityRole="header">
-            Reset all settings?
-          </AppText>
-          <AppText variant="small" color="textSecondary">
-            Every setting goes back to its suggested value, like{" "}
-            {suggested.newCardsPerDay} new cards a day and a{" "}
-            {suggested.recallTarget}% recall target. Your progress, interview
-            date, and account stay as they are.
-          </AppText>
-          <Button
-            label={pending ? "Resetting" : "Reset all settings"}
-            busy={pending}
-            onPress={onConfirm}
-          />
-          <Button label="Cancel" variant="secondary" onPress={onClose} />
-        </View>
-      </View>
-    </Modal>
+    <Confirm onClose={onClose}>
+      <AppText variant="heading3" accessibilityRole="header">
+        Reset all settings?
+      </AppText>
+      <AppText variant="small" color="textSecondary">
+        Every setting goes back to its suggested value, like{" "}
+        {suggested.newCardsPerDay} new cards a day and a{" "}
+        {suggested.recallTarget}% recall target. Your progress, interview date,
+        and account stay as they are.
+      </AppText>
+      <Button
+        label={pending ? "Resetting" : "Reset all settings"}
+        busy={pending}
+        onPress={onConfirm}
+      />
+      <Button label="Cancel" variant="secondary" onPress={onClose} />
+    </Confirm>
   );
 }
 
 export default function Settings() {
   const router = useRouter();
   const online = useOnline();
-  const { signOut } = useSession();
+  const { endSession } = useSession();
   const [load, setLoad] = useState<Load>("loading");
   const [data, setData] = useState<SettingsResponse | null>(null);
   const [tracks, setTracks] = useState<Track[]>([]);
@@ -796,11 +737,11 @@ export default function Settings() {
       }
       setLoad("ready");
     } else if (settings.reason === "signed_out") {
-      signOut();
+      endSession();
     } else {
       setLoad("failed");
     }
-  }, [signOut]);
+  }, [endSession]);
 
   useEffect(() => {
     void read();
@@ -822,7 +763,7 @@ export default function Settings() {
       setVersion((now) => now + 1);
       setResetNotice({ tone: "success", text: RESET_DONE });
     } else if (result.reason === "signed_out") {
-      signOut();
+      endSession();
     } else {
       setResetNotice({ tone: "danger", text: SAVE_FAILED });
     }
@@ -870,15 +811,16 @@ export default function Settings() {
             tracks={tracks}
             online={online}
             onSaved={setData}
-            onSignedOut={signOut}
+            onSignedOut={endSession}
           />
           <InterviewDate
             key={`interview-${version}`}
             data={data}
             online={online}
             onSaved={setData}
-            onSignedOut={signOut}
+            onSignedOut={endSession}
           />
+          <PracticeGoal online={online} onSignedOut={endSession} />
           <Section
             title="On this phone"
             description="These save as soon as you pick, and only for this phone."
@@ -923,8 +865,6 @@ export default function Settings() {
 const styles = StyleSheet.create({
   back: { minHeight: touchTarget, justifyContent: "center" },
   block: { gap: space[6] },
-  section: { gap: space[4], borderTopWidth: 1, paddingTop: space[5] },
-  row: { gap: space[3], borderTopWidth: 1, paddingTop: space[4] },
   tight: { gap: space[1] },
   field: { gap: space[2] },
   link: { alignItems: "flex-start" },
@@ -933,11 +873,4 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     paddingHorizontal: space[3],
   },
-  dialogBack: {
-    flex: 1,
-    justifyContent: "center",
-    padding: space[6],
-    backgroundColor: "rgba(0, 0, 0, 0.55)",
-  },
-  dialog: { gap: space[4], borderWidth: 1, padding: space[6] },
 });

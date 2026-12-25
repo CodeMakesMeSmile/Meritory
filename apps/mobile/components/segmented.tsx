@@ -8,6 +8,8 @@ export interface Segment<T extends string> {
   label: string;
   /** Marks the value we suggest */
   suggested?: boolean;
+  /** Read out in place of a label too short to stand alone */
+  spoken?: string;
 }
 
 /** Options in a row that work as radio buttons */
@@ -40,8 +42,8 @@ export function Segmented<T extends string>({
               accessibilityState={{ checked: picked }}
               accessibilityLabel={
                 segment.suggested
-                  ? `${segment.label}, suggested`
-                  : segment.label
+                  ? `${segment.spoken ?? segment.label}, suggested`
+                  : (segment.spoken ?? segment.label)
               }
               onPress={() => onChange(segment.value)}
               style={[

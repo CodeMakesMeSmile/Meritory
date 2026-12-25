@@ -5,6 +5,7 @@ import {
   lineAfterFailedUndo,
   lineAfterSave,
   longWait,
+  neverSaves,
   plural,
   RATING_LABELS,
   type RecallRating,
@@ -28,6 +29,8 @@ import { AccessibilityInfo, AppState, StyleSheet, View } from "react-native";
 import { recallApi } from "../../lib/api";
 import { clockMs, moveClock, startClock } from "../../lib/card-clock";
 import { useTheme } from "../../lib/theme";
+import { waitingReviews } from "../../lib/waiting-files";
+import { unsavedText } from "../../lib/waiting-reviews";
 import { AppText } from "../app-text";
 import { Button } from "../button";
 import { CountSquares } from "../count-squares";
@@ -42,7 +45,13 @@ import { PromptCard } from "./prompt-card";
 type Saving =
   | { state: "idle" }
   | { state: "saving" }
-  | { state: "failed"; review: ReviewToSave; refused: boolean };
+  | {
+      state: "failed";
+      review: ReviewToSave;
+      refused: boolean;
+      /** The phone holds it, so it can still be sent after this sitting */
+      kept: boolean;
+    };
 
 function UndoBar({
   line,
@@ -150,11 +159,14 @@ function Done({
 export function Sitting({
   items,
   loadedAt,
+  userId,
   onLeave,
   onSignedOut,
 }: {
   items: SittingCard[];
   loadedAt: Date;
+  /** The account a rating is held for until it saves */
+  userId: string;
   onLeave: () => void;
   onSignedOut: () => void;
 }) {
@@ -193,21 +205,21 @@ export function Sitting({
       if (inFlight.current) return;
       inFlight.current = true;
       setSaving({ state: "saving" });
-      const result = await recallApi.saveReview(review).finally(() => {
-        inFlight.current = false;
-      });
+      // On the phone before the request leaves, so closing the app mid-save doesn't lose it
+      const { result, kept } = await waitingReviews
+        .save(userId, review, recallApi.saveReview)
+        .finally(() => {
+          inFlight.current = false;
+        });
       if (!result.ok) {
         if (result.reason === "signed_out") {
           onSignedOut();
           return;
         }
-        setSaving({
-          state: "failed",
-          review,
-          refused: result.refused === true,
-        });
+        const refused = neverSaves(result);
+        setSaving({ state: "failed", review, refused, kept });
         // Nothing was scheduled, so the card can't say when it comes back
-        if (result.refused) setChecked((now) => now && { ...now, wait: null });
+        if (refused) setChecked((now) => now && { ...now, wait: null });
         return;
       }
       // Undone since it was sent, so it doesn't count and the sitting moves on
@@ -253,7 +265,7 @@ export function Sitting({
         );
       }
     },
-    [items, onSignedOut],
+    [items, userId, onSignedOut],
   );
 
   const review = (rating: RecallRating): ReviewToSave | null =>
@@ -377,6 +389,7 @@ export function Sitting({
   const busy = saving.state !== "idle" || (line?.kind === "offer" && line.busy);
   const failed = saving.state === "failed" ? saving.review : null;
   const refused = saving.state === "failed" && saving.refused;
+  const kept = saving.state === "failed" && saving.kept;
   const failedBox = (title: string, text: string, action: ReactNode) => (
     <View
       accessibilityRole="alert"
@@ -408,7 +421,7 @@ export function Sitting({
         !refused &&
         failedBox(
           "That rating didn't save",
-          `The connection dropped before ${RATING_LABELS[failed.rating]} reached us. Your answer is still here.`,
+          unsavedText(RATING_LABELS[failed.rating], kept),
           <Button
             label="Save again"
             variant="secondary"

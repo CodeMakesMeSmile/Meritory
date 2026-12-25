@@ -138,7 +138,7 @@ function Sitting({
 
 export default function MistakeRecall() {
   const router = useRouter();
-  const { signOut } = useSession();
+  const { endSession } = useSession();
   const [load, setLoad] = useState<Load>({ state: "loading" });
 
   const start = useCallback(async () => {
@@ -151,7 +151,7 @@ export default function MistakeRecall() {
       const signedOut =
         (!content.ok && content.reason === "signed_out") ||
         (!mistakes.ok && mistakes.reason === "signed_out");
-      if (signedOut) signOut();
+      if (signedOut) endSession();
       else setLoad({ state: "failed" });
       return;
     }
@@ -159,7 +159,7 @@ export default function MistakeRecall() {
       state: "ready",
       items: phoneRecallItems(content.content, mistakes.data.mistakes),
     });
-  }, [signOut]);
+  }, [endSession]);
 
   useEffect(() => {
     void start();
@@ -193,7 +193,7 @@ export default function MistakeRecall() {
         </View>
       )}
       {load.state === "ready" && (
-        <Sitting items={load.items} onLeave={back} onSignedOut={signOut} />
+        <Sitting items={load.items} onLeave={back} onSignedOut={endSession} />
       )}
     </Screen>
   );

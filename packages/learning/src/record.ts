@@ -1,3 +1,4 @@
+import { dayReader } from "./day.ts";
 import { addDays, isCalendarDate } from "./interview.ts";
 import { type ClockWeek, clockWeeks, weekPracticeDays } from "./week.ts";
 
@@ -124,7 +125,14 @@ export interface RecordInput {
 }
 
 export interface LearnerRecord extends RunTotals {
-  thisWeek: { date: string; practiceDays: number; goal: number; away: boolean };
+  thisWeek: {
+    date: string;
+    practiceDays: number;
+    goal: number;
+    away: boolean;
+    /** Whether a mark already falls on the learner's today */
+    todayCounts: boolean;
+  };
   /** The goal from next week on, when it differs from this week's */
   nextGoal: number | null;
   awayWeeksLeft: number;
@@ -169,6 +177,9 @@ export function learnerRecord(input: RecordInput): LearnerRecord {
   const takenThisQuarter = input.awayWeeks.filter(
     (week) => week >= from && week < to,
   ).length;
+  // Times come oldest first, so only the last can be from today
+  const dayOf = dayReader(input.current.timeZone, input.current.startHour);
+  const last = input.practiceTimes.at(-1);
   return {
     ...judgeRuns(judged),
     thisWeek: {
@@ -176,6 +187,7 @@ export function learnerRecord(input: RecordInput): LearnerRecord {
       practiceDays: thisWeek.practiceDays,
       goal: thisWeek.goal,
       away: thisWeek.away,
+      todayCounts: last !== undefined && dayOf(last) === dayOf(input.now),
     },
     nextGoal: input.current.goal === thisWeek.goal ? null : input.current.goal,
     awayWeeksLeft: Math.max(0, AWAY_WEEKS_PER_QUARTER - takenThisQuarter),

@@ -33,6 +33,8 @@ export const RecordResponse = Type.Object(
         practiceDays: Type.Integer({ minimum: 0, maximum: 7 }),
         goal: Goal,
         away: Type.Boolean(),
+        /** Whether today is already one of the practice days, so a client doesn't draw it twice */
+        todayCounts: Type.Optional(Type.Boolean()),
       },
       { additionalProperties: false },
     ),
