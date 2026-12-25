@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  clockAhead,
   finishPractice,
   getPractice,
   listPractice,
@@ -92,5 +93,46 @@ describe("practice api", () => {
       ok: false,
       reason: "offline",
     });
+  });
+});
+
+describe("clockAhead", () => {
+  const SENT = "Tue, 15 Dec 2026 15:00:00 GMT";
+  const at = (iso: string) => Date.parse(iso);
+
+  it("is how far the device's clock is ahead of the reply's Date", () => {
+    expect(clockAhead(SENT, at("2026-12-15T15:31:00Z"))).toBe(31 * 60_000);
+    expect(clockAhead(SENT, at("2026-12-15T14:57:00Z"))).toBe(-3 * 60_000);
+    expect(clockAhead(SENT, at("2026-12-15T15:00:00.400Z"))).toBe(400);
+  });
+
+  it("says nothing for a reply with no Date it can read", () => {
+    expect(clockAhead(null, 0)).toBeUndefined();
+    expect(clockAhead("", 0)).toBeUndefined();
+    expect(clockAhead("not a date", 0)).toBeUndefined();
+  });
+
+  it("comes with a reply, so a page can count down by the server's clock", async () => {
+    vi.useFakeTimers({ now: at("2026-12-15T15:31:00Z") });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ id: ID }), {
+            status: 200,
+            headers: { date: SENT },
+          }),
+      ),
+    );
+    try {
+      expect(await getPractice(ID)).toEqual({
+        ok: true,
+        value: { id: ID },
+        clockAhead: 31 * 60_000,
+      });
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
   });
 });
