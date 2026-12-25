@@ -7,6 +7,8 @@ import type {
   StartPracticeBody,
 } from "@meritory/contracts";
 
+import { hearServerClock } from "./server-clock";
+
 export type PracticeOutcome<T> =
   | { ok: true; value: T }
   | { ok: false; reason: "signed_out" | "offline" | "failed"; code?: string };
@@ -30,6 +32,8 @@ async function send<T>(
   } catch {
     return { ok: false, reason: "offline" };
   }
+  // Every reply says what the server's clock reads, which a rehearsal counts down by
+  hearServerClock(res.headers.get("date"));
   if (res.status === 401) return { ok: false, reason: "signed_out" };
   if (res.status === 204) return { ok: true, value: null as T };
   let data: unknown = null;
