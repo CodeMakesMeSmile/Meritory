@@ -49,6 +49,7 @@ export {
 } from "./practice-emails.ts";
 export {
   firstTryPasses,
+  MAX_REHEARSAL_RESULTS,
   PROGRESS_DAYS,
   type PracticeResult,
   type ProgressAnswer,
@@ -56,8 +57,11 @@ export {
   progressStart,
   READINESS_GOALS,
   type RecallResults,
+  type RehearsalResult,
+  type RehearsalSession,
   recallResults,
   rehearsalPasses,
+  rehearsalResults,
   type TrackResults,
 } from "./progress.ts";
 export {

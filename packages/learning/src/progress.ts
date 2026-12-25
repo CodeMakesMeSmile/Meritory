@@ -8,6 +8,9 @@ import {
 /** Recall days the Progress page looks back over, today included */
 export const PROGRESS_DAYS = 30;
 
+/** The most rehearsal results Progress lists, newest first */
+export const MAX_REHEARSAL_RESULTS = 50;
+
 /** Goals to aim for, which can't say how an interview will go */
 export const READINESS_GOALS = { firstTries: 8, rehearsals: 3 } as const;
 
@@ -168,4 +171,75 @@ export function rehearsalPasses(sessions: readonly PracticeResult[]): number {
       )
       .map(exerciseKey),
   ).size;
+}
+
+export interface RehearsalSession {
+  trackId: string;
+  chapterId: string;
+  exerciseId: string;
+  kind: "coding" | "design";
+  mode: "practice" | "rehearsal";
+  /** Whether the last run passed every test, always false for design */
+  testsPassed: boolean;
+  finishedAt: Date;
+  /** Null when the rubric changed during the session */
+  passed: boolean | null;
+  total: number | null;
+  max: number | null;
+  /** The deadline, null for untimed practice */
+  endsAt: Date | null;
+  /** When the answer locked, at the deadline or when finished early */
+  lockedAt: Date | null;
+}
+
+export interface RehearsalResult {
+  trackId: string;
+  chapterId: string;
+  exerciseId: string;
+  finishedAt: Date;
+  passed: boolean | null;
+  total: number;
+  max: number;
+  /** The answer locked at the deadline, not before it */
+  ranOut: boolean;
+  /** Whole seconds on the clock at the lock, rounded up so 0 means it ran out */
+  secondsLeft: number;
+}
+
+/**
+ * Rehearsals finished since then, newest first. A lock at or after the
+ * deadline ran out of time, which is the rule the rehearsal page's own clock
+ * follows.
+ */
+export function rehearsalResults(
+  sessions: readonly RehearsalSession[],
+  since: Date,
+): RehearsalResult[] {
+  return sessions
+    .flatMap((session) => {
+      const { mode, finishedAt, total, max, endsAt, lockedAt } = session;
+      if (mode !== "rehearsal" || finishedAt < since) return [];
+      // A rehearsal only finishes once it has locked and been scored
+      if (!endsAt || !lockedAt || total === null || max === null) return [];
+      const left = endsAt.getTime() - lockedAt.getTime();
+      return [
+        {
+          trackId: session.trackId,
+          chapterId: session.chapterId,
+          exerciseId: session.exerciseId,
+          finishedAt,
+          // A coding rehearsal passes only with its tests, whatever its Debrief scored
+          passed:
+            session.kind === "coding" && session.passed && !session.testsPassed
+              ? false
+              : session.passed,
+          total,
+          max,
+          ranOut: left <= 0,
+          secondsLeft: Math.max(0, Math.ceil(left / 1000)),
+        },
+      ];
+    })
+    .sort((a, b) => b.finishedAt.getTime() - a.finishedAt.getTime())
+    .slice(0, MAX_REHEARSAL_RESULTS);
 }

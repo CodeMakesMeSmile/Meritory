@@ -7,6 +7,7 @@ import {
   READINESS_GOALS,
   recallResults,
   rehearsalPasses,
+  rehearsalResults,
   weekStart,
 } from "@meritory/learning";
 import type { PracticeStore, RecallStore } from "@meritory/server";
@@ -66,7 +67,8 @@ export async function registerProgressRoutes(
     "/progress",
     {
       schema: {
-        summary: "Your recall and practice results, and the readiness goals",
+        summary:
+          "Your recall, practice, and rehearsal results, and the readiness goals",
         tags: ["progress"],
         response: { 200: ProgressResponse },
       },
@@ -119,6 +121,10 @@ export async function registerProgressRoutes(
           return results ? [{ trackId, ...results }] : [];
         }),
         ranks,
+        rehearsals: rehearsalResults(finished, since).map((rehearsal) => ({
+          ...rehearsal,
+          finishedAt: rehearsal.finishedAt.toISOString(),
+        })),
         gates: {
           firstTries: gate(
             firstTryPasses(finished, (trackId, exerciseId) =>
