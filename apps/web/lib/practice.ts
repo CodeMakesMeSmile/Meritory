@@ -98,6 +98,10 @@ function draftKey(trackId: string, exerciseId: string, version: number) {
 
 export const MAX_ANSWER = 20000;
 
+/** Said under an answer being written, where only the draft is the browser's */
+export const DRAFT_NOTE =
+  "Your draft stays in this browser. When you finish, your answer is saved to your account.";
+
 /** Keeps only whole-number levels from 1 to LEVELS */
 export function cleanScores(value: unknown): Scores {
   const scores: Scores = {};
