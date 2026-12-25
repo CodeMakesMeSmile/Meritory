@@ -35,6 +35,29 @@ export const URL_ATTACKS = [
   "x%0d%0aSet-Cookie:%20session=stolen",
 ] as const;
 
+/** Https addresses that don't go where they read, stay on this machine, or carry tracking in the path */
+export const MISLEADING_URLS = [
+  // A browser reads the backslash as a slash, so the host is evil.com
+  "https://evil.com\\.example.com/cert",
+  // A Cyrillic letter in place of the first e
+  "https://\u0435xample.com/cert",
+  "https://exa\u200Bmple.com/cert",
+  "https://example.com/ce\u200Brt",
+  "https://exa\u202Emple.com/cert",
+  "https://example.com/ce\u202Ert",
+  "https://example.com/a\u0001b",
+  "https://example.com/a\u007Fb",
+  "https://localhost/",
+  "https://app.localhost/",
+  "https://localhost./",
+  "https://127.0.0.1/",
+  // The same address as one number
+  "https://2130706433/",
+  "https://[::1]/",
+  "https://example.com/a;utm_source=x",
+  "https://example.com/a/utm_source=x&utm_medium=y",
+] as const;
+
 /** Characters no name or label needs, which databases and email headers mishandle */
 export const CONTROL_ATTACKS = [
   "a\u0000b",

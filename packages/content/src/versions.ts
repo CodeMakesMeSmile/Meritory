@@ -8,6 +8,7 @@ import type {
   Versioned,
 } from "./bundle.ts";
 import type { Card } from "./card.ts";
+import type { LoadedCertification } from "./certifications.ts";
 import type { TrackFile } from "./chapter.ts";
 import type { LoadedChapter } from "./chapters.ts";
 import type { LoadedExercise } from "./exercises.ts";
@@ -236,6 +237,7 @@ export function addVersions(
 /**
  * A track as learners get it, with each item's hash and version number.
  * Only called once the versions are checked, so every hash is the latest.
+ * Certifications have no versions, since nothing is scored against them.
  */
 export function bundleTrack(
   track: TrackFile,
@@ -243,6 +245,7 @@ export function bundleTrack(
   rubrics: LoadedRubric[],
   versions: Versions,
   facts: readonly CategorizedFact[] = [],
+  certifications: LoadedCertification[] = [],
 ): BundleTrack {
   const versioned = <T>(type: ItemType, id: string, content: T) => {
     const hash = itemHash(type, content);
@@ -272,5 +275,8 @@ export function bundleTrack(
         versioned("rubric", rubric.id, rubricContent(rubric)),
     ),
     ...(facts.length > 0 ? { facts: [...facts] } : {}),
+    ...(certifications.length > 0 && {
+      certifications: certifications.map(({ file, line, ...own }) => own),
+    }),
   };
 }

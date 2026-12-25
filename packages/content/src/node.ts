@@ -1,6 +1,12 @@
 // Reading and checking content files, which needs Node
 export { type BuildResult, buildBundle } from "./build.ts";
 export {
+  CERTIFICATIONS_FILE,
+  type LoadedCertification,
+  loadTrackCertifications,
+  type TrackCertifications,
+} from "./certifications.ts";
+export {
   type LoadedChapter,
   loadTrackChapters,
   type TrackChapters,

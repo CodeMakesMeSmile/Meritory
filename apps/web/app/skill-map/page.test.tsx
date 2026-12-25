@@ -1,5 +1,11 @@
+import { todayUtc } from "@meritory/content";
 import type { SkillProgress } from "@meritory/contracts";
-import { ATTACKS, escapeHtml } from "@meritory/security-testing";
+import { dayAndYear } from "@meritory/recall-client";
+import {
+  ATTACKS,
+  escapeHtml,
+  MISLEADING_URLS,
+} from "@meritory/security-testing";
 import { renderToStaticMarkup } from "react-dom/server";
 import { prerender } from "react-dom/static";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -34,13 +40,54 @@ vi.mock("@/lib/server-api", () => ({
 
 const { default: SkillMap } = await import("./page.tsx");
 
-function content(skillName = "Group items by a key you build") {
+// Checked today, so no entry is past its recheck date whenever the tests run
+const CHECKED = todayUtc();
+
+const badge = (change: Record<string, unknown> = {}) => ({
+  id: "grouping-badge",
+  name: "Grouping Badge",
+  provider: "Example Arrays Academy",
+  link: {
+    url: "https://www.example.com/badges/grouping",
+    text: "See the Example Arrays Academy badge page",
+  },
+  skills: ["group"],
+  time: "A 20-minute quiz. Free.",
+  retakes: "You can try again 7 days after your last attempt",
+  studyToo: "Sorting by a key",
+  sources: [
+    { url: "https://www.example.com/badges/grouping", title: "The badge" },
+  ],
+  checkedOn: CHECKED,
+  ...change,
+});
+
+const oneAttempt = (change: Record<string, unknown> = {}) =>
+  badge({
+    id: "arrays-test",
+    name: "Arrays Test",
+    link: {
+      url: "https://www.example.com/tests/arrays",
+      text: "See the Example Arrays Academy test page",
+    },
+    skills: ["group", "costs"],
+    retakes: undefined,
+    studyToo: undefined,
+    oneAttempt: true,
+    ...change,
+  });
+
+function content(
+  skillName = "Group items by a key you build",
+  certifications: unknown[] | undefined = undefined,
+) {
   return {
     hash: "h",
     tracks: [
       {
         id: "dsa",
         title: "Data structures and algorithms",
+        certifications,
         chapters: [
           {
             id: "arrays",
@@ -195,6 +242,201 @@ describe("Skill map", () => {
     api.content = content(attack);
     const html = await page();
     expect(html).toContain(escapeHtml(attack));
+    if (/[<>"']/.test(attack)) expect(html).not.toContain(attack);
+  });
+});
+
+describe("Take it further", () => {
+  const HIDDEN_LINE =
+    "Nothing to suggest for this track right now. Its certificates and badges are hidden until we check each provider&#x27;s page again.";
+
+  const withEntries = (...entries: unknown[]) => {
+    api.content = content(undefined, entries);
+  };
+
+  /** One entry's markup, from its name to the end of its list item */
+  function entry(html: string, name: string) {
+    const from = html.indexOf(`>${name}</h3>`);
+    expect(from, name).toBeGreaterThan(-1);
+    return html.slice(from, html.indexOf("</li>", html.indexOf("<a ", from)));
+  }
+
+  it("sits under the track's last chapter, with what ready means", async () => {
+    withEntries(badge());
+    const html = await page();
+    expect(html.indexOf("Take it further</h2>")).toBeGreaterThan(
+      html.indexOf("Arrays and hashing"),
+    );
+    expect(html).toContain(
+      "One is ready when every skill it matches is Independent or Retained.",
+    );
+    expect(html).toContain(
+      "Each provider runs its own test and sets its own rules. Meritory isn&#x27;t connected to any of them.",
+    );
+  });
+
+  it("marks an entry ready in words, and keeps the others with their count", async () => {
+    withEntries(badge(), oneAttempt());
+    const html = await page();
+    const ready = entry(html, "Grouping Badge");
+    expect(ready).toContain("Run by Example Arrays Academy");
+    expect(ready).toMatch(/>Ready<\/span>/);
+    expect(ready).toContain("1 of 1 skill ready");
+    expect(ready).toContain("Arrays and hashing:");
+    expect(ready).toContain("<li>Group items by a key you build</li>");
+    const waiting = entry(html, "Arrays Test");
+    expect(waiting).not.toMatch(/>Ready<\/span>/);
+    expect(waiting).toContain("1 of 2 skills ready");
+    expect(waiting).toContain("Arrays and hashing, both skills");
+  });
+
+  it("shows each row the entry has, and leaves out the ones it doesn't", async () => {
+    withEntries(badge(), oneAttempt());
+    const html = await page();
+    const full = entry(html, "Grouping Badge");
+    for (const text of [
+      '<dt class="text-secondary">Takes</dt>',
+      "A 20-minute quiz. Free.",
+      '<dt class="text-secondary">Retakes</dt>',
+      "You can try again 7 days after your last attempt",
+      '<dt class="text-secondary">Study too</dt>',
+      "Sorting by a key",
+      `${dayAndYear(CHECKED)}`,
+    ]) {
+      expect(full).toContain(text);
+    }
+    expect(entry(html, "Arrays Test")).not.toContain("Study too");
+  });
+
+  it("says a test allows one attempt before its link", async () => {
+    withEntries(oneAttempt());
+    const waiting = entry(await page(), "Arrays Test");
+    expect(waiting).toContain('<span class="font-semibold">One attempt only');
+    expect(waiting).toContain(
+      "Wait until both skills are ready.</strong> You can&#x27;t retake this test after you submit it.",
+    );
+    expect(waiting.indexOf("One attempt only")).toBeLessThan(
+      waiting.indexOf("<a "),
+    );
+    expect(waiting.indexOf("retake this test")).toBeLessThan(
+      waiting.indexOf("<a "),
+    );
+  });
+
+  it("still says so once every skill is ready", async () => {
+    withEntries(oneAttempt({ skills: ["group"] }));
+    const ready = entry(await page(), "Arrays Test");
+    expect(ready).toMatch(/>Ready<\/span>/);
+    expect(ready).not.toContain("Wait until");
+    expect(ready.indexOf("You can&#x27;t retake this test")).toBeLessThan(
+      ready.indexOf("<a "),
+    );
+  });
+
+  it("links straight to the provider in a new tab, and sends nothing along", async () => {
+    withEntries(badge());
+    const html = await page();
+    const [link] = html.match(/<a [^>]*example\.com[^>]*>/) ?? [];
+    expect(link).toContain('href="https://www.example.com/badges/grouping"');
+    expect(link).toContain('target="_blank"');
+    expect(link).toContain('rel="noopener noreferrer"');
+    expect(link).toContain('referrerPolicy="no-referrer"');
+    expect(html).toContain(
+      'See the Example Arrays Academy badge page<span class="sr-only"> (opens in a new tab)</span>',
+    );
+    expect(html).not.toMatch(/example\.com[^"]*[?#]/);
+  });
+
+  it.each([
+    "http://www.example.com/badges/grouping",
+    "https://www.example.com/badges/grouping?ref=meritory",
+    "javascript:alert(1)",
+    ...MISLEADING_URLS,
+  ])("leaves out an entry whose link is %j", async (url) => {
+    withEntries(badge({ link: { url, text: "See the badge page" } }));
+    const html = await page();
+    expect(html).not.toContain("Grouping Badge");
+    expect(html).not.toContain(escapeHtml(url));
+    expect(html).not.toContain('target="_blank"');
+    expect(html).toContain(HIDDEN_LINE);
+  });
+
+  it("hides an entry 6 months after it was checked", async () => {
+    withEntries(
+      badge(),
+      oneAttempt({
+        checkedOn: `${Number(CHECKED.slice(0, 4)) - 1}${CHECKED.slice(4, 8)}01`,
+      }),
+    );
+    const html = await page();
+    expect(html).toContain("Grouping Badge");
+    expect(html).not.toContain("Arrays Test");
+  });
+
+  it("says so when a track has nothing to suggest", async () => {
+    const html = await page({ track: "system-design" });
+    expect(html).toContain("Take it further</h2>");
+    expect(html).toContain(
+      "Nothing to suggest for this track yet. We haven&#x27;t found a free certificate or badge from another provider that tests what it covers. We look again when we recheck the list.",
+    );
+    expect(html).not.toContain("Each provider runs its own test");
+    expect(html).not.toContain("example.com");
+  });
+
+  it("says its entries are hidden when every one is past its recheck date", async () => {
+    withEntries(
+      badge({ checkedOn: "2020-01-01" }),
+      oneAttempt({ checkedOn: "2020-01-01" }),
+    );
+    const html = await page();
+    expect(html).toContain("Take it further</h2>");
+    expect(html).toContain(HIDDEN_LINE);
+    expect(html).not.toContain("Nothing to suggest for this track yet.");
+    expect(html).not.toContain("We haven&#x27;t found");
+    expect(html).not.toContain("Grouping Badge");
+    expect(html).not.toContain("Arrays Test");
+    expect(html).not.toContain("Each provider runs its own test");
+    expect(html).not.toContain("example.com");
+  });
+
+  it("keeps the usual line for a track whose list is empty", async () => {
+    withEntries();
+    const html = await page();
+    expect(html).toContain("Nothing to suggest for this track yet.");
+    expect(html).not.toContain(HIDDEN_LINE);
+  });
+
+  it("waits for the levels, and stays away when they don't load", async () => {
+    withEntries(badge());
+    api.skills = "down";
+    expect(await page()).not.toContain("Take it further");
+  });
+
+  it("never promises a job or says a provider backs Meritory", async () => {
+    withEntries(badge(), oneAttempt());
+    const html = await page();
+    const section = html.slice(html.indexOf("Take it further</h2>"));
+    expect(section).not.toMatch(
+      /\bjobs?\b|hired|career|guarantee|endorse|partner|official/i,
+    );
+  });
+
+  it.each(ATTACKS)("an entry written as %j renders as text", async (attack) => {
+    withEntries(
+      badge({
+        name: attack,
+        provider: attack,
+        time: attack,
+        retakes: attack,
+        studyToo: attack,
+        link: {
+          url: "https://www.example.com/badges/grouping",
+          text: attack,
+        },
+      }),
+    );
+    const html = await page();
+    expect(html).toContain(`>${escapeHtml(attack)}</h3>`);
     if (/[<>"']/.test(attack)) expect(html).not.toContain(attack);
   });
 });

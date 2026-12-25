@@ -19,6 +19,7 @@ Paths below start at `content/`. Git ignores every folder there except `sample/`
 - [Exercises](#exercises)
 - [Coding exercises](#coding-exercises)
 - [Design exercises](#design-exercises)
+- [Certifications](#certifications)
 - [Versions](#versions)
 - [Sample track](#sample-track)
 - [Private tracks](#private-tracks)
@@ -48,6 +49,7 @@ content/
   dsa/
     track.yaml
     versions.json
+    certifications.yaml
     rubrics/
       coding-practice.yaml
       design-review.yaml
@@ -764,6 +766,60 @@ Store a running total of steps per user per day next to the daily count. Any ran
 If a past day's steps are corrected, every running total after it changes, so recompute from that day on.
 ```
 
+## Certifications
+
+A track can list free certificates and badges from other providers that its skills prepare a learner for. The Skill map shows them under the track as "Take it further", and marks one ready once every skill it lists is Independent or Retained. The file is optional, and a track without one says it has nothing to suggest.
+
+The provider below is made up.
+
+`content/dsa/certifications.yaml`
+
+```yaml
+- id: range-queries-badge
+  name: Range Queries Badge
+  provider: Example Algorithms Academy
+  link:
+    url: https://www.example.com/badges/range-queries
+    text: See the Example Algorithms Academy badge page
+  skills:
+    - build-prefix-sums
+    - answer-range-sums
+  time: A timed test of 45 minutes with 3 questions. Free.
+  retakes: You can try again 14 days after your last attempt
+  studyToo: Prefix sums over a grid, which the test also asks about
+  sources:
+    - url: https://www.example.com/badges/range-queries
+      title: Range Queries Badge
+    - url: https://www.example.com/help/retakes
+      title: Retake rules
+  checkedOn: 2026-12-23
+```
+
+| Field | Rule |
+|---|---|
+| `id` | Unique in the file |
+| `name` | Text, up to 120 characters, with at least one letter or digit |
+| `provider` | Who runs it, up to 80 characters, with at least one letter or digit. The page shows it after "Run by". |
+| `link` | Where the learner goes: a `url`, and the link's `text` of up to 80 characters, with at least one letter or digit. The `url` starts with `https://` and has no user name, query string, or fragment. |
+| `skills` | At least one skill from this track, each listed once |
+| `time` | How long it takes and what it costs, up to 200 characters |
+| `retakes` | Optional. The provider's rule for trying again, up to 200 characters |
+| `oneAttempt` | Optional. `true` when the test can never be taken again. The page then says so before the link. It can't be used with `retakes`. |
+| `studyToo` | Optional. What it covers that the track doesn't, up to 300 characters |
+| `sources` | At least one, each with an `https://` `url` and a `title`. List every page the entry's details came from. |
+| `checkedOn` | The day the link and every source were last read, as YYYY-MM-DD, and not after today |
+
+- List only what's free, and say so in `time`.
+- Write down only what the provider's own pages say. Leave an optional field out when they give nothing for it, and the page leaves that row out.
+- The link goes straight to the provider's page. A query string or a fragment is refused, since that's where tracking and referral codes go, so use the page's plain address. A semicolon, an equals sign, or an ampersand in the path is refused for the same reason.
+- Write the `url` the way a browser reads it, with the host in lowercase ASCII letters. The host is a name with a dot in it, not an IP address or `localhost`. When the build refuses an address for how it's written, it prints the form to use.
+- `name`, `provider`, and the link's `text` can't hold zero width or text direction characters.
+- The file must be named `certifications.yaml`. One that ends in `.yml` isn't read, and the build says so.
+- Don't promise a job or a result, and don't suggest the provider has any tie to the app.
+- Every field is plain text, not Markdown.
+
+An entry is due for a recheck 6 calendar months after `checkedOn`, the same as a [fact](#stack-decisions-facts). From that day it's hidden from learners until it's checked again, and it stays in the bundle so that a rebuild isn't needed to hide it. Certifications have no versions.
+
 ## Versions
 
 Every chapter, card, exercise, and rubric has a version, so a practice session is scored against exactly what the learner saw. `pnpm content:lock` writes them to the track's `versions.json`, which maps each item to the list of hashes it has had. The version number is the length of that list.
@@ -894,4 +950,4 @@ Checks every track and writes the bundle to `packages/content/dist/bundle.json`,
 pnpm content:recheck
 ```
 
-Lists the facts in every track that are due for a recheck, or will be within 30 days, after a line saying how many facts and tracks it read. It fails when it finds no tracks. Add `--strict` to fail on an overdue fact too.
+Lists the facts and certifications in every track that are due for a recheck, or will be within 30 days, after a line saying how many of each it read and in how many tracks. It fails when it finds no tracks. Add `--strict` to fail on an overdue fact or certification too.

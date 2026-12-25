@@ -1,7 +1,9 @@
+import { createHash } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { canonicalJson } from "@meritory/content";
+import { MISLEADING_URLS } from "@meritory/security-testing";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { ifNoneMatchHits, loadContent } from "./content.ts";
 import { builtContent } from "./test-content.ts";
@@ -47,6 +49,79 @@ describe("loadContent", () => {
     await writeFile(file, canonicalJson(bundle));
     await expect(loadContent(file)).rejects.toThrow(
       /doesn't fit its schema[\s\S]*\/tracks\/0\/chapters\/0\/cards\/0/,
+    );
+  });
+
+  it("loads a bundle built before tracks had certifications", async () => {
+    const { tracks } = JSON.parse((await builtContent()).text);
+    for (const track of tracks) delete track.certifications;
+    const hash = createHash("sha256")
+      .update(canonicalJson(tracks))
+      .digest("hex");
+    await writeFile(file, canonicalJson({ hash, tracks }));
+    expect((await loadContent(file)).hash).toBe(hash);
+  });
+
+  it.each([
+    "http://www.example.com/badges",
+    "https://www.example.com/badges?ref=meritory",
+    "https://www.example.com/badges#ref",
+    "javascript:alert(1)",
+    ...MISLEADING_URLS,
+  ])("refuses a bundle whose certification links to %j", async (url) => {
+    const { tracks } = JSON.parse((await builtContent()).text);
+    tracks[0].certifications[0].link.url = url;
+    const hash = createHash("sha256")
+      .update(canonicalJson(tracks))
+      .digest("hex");
+    await writeFile(file, canonicalJson({ hash, tracks }));
+    await expect(loadContent(file)).rejects.toThrow(
+      /doesn't fit its schema[\s\S]*\/tracks\/0\/certifications\/0\/link\/url/,
+    );
+  });
+
+  it("says why it refuses a link that doesn't go where it reads", async () => {
+    const { tracks } = JSON.parse((await builtContent()).text);
+    tracks[0].certifications[0].link.url =
+      "https://evil.com\\.example.com/cert";
+    const hash = createHash("sha256")
+      .update(canonicalJson(tracks))
+      .digest("hex");
+    await writeFile(file, canonicalJson({ hash, tracks }));
+    await expect(loadContent(file)).rejects.toThrow(
+      "/tracks/0/certifications/0/link/url must be written the way a browser reads it, which is https://evil.com/.example.com/cert",
+    );
+  });
+
+  it.each([
+    ["name", "   "],
+    ["provider", "Example \u202ELedger School"],
+  ])(
+    "refuses a bundle whose certification has the %s %j",
+    async (field, text) => {
+      const { tracks } = JSON.parse((await builtContent()).text);
+      tracks[0].certifications[0][field] = text;
+      const hash = createHash("sha256")
+        .update(canonicalJson(tracks))
+        .digest("hex");
+      await writeFile(file, canonicalJson({ hash, tracks }));
+      await expect(loadContent(file)).rejects.toThrow(
+        new RegExp(
+          `doesn't fit its schema[\\s\\S]*/tracks/0/certifications/0/${field} must `,
+        ),
+      );
+    },
+  );
+
+  it("refuses a bundle whose certification has link text with nothing to read", async () => {
+    const { tracks } = JSON.parse((await builtContent()).text);
+    tracks[0].certifications[0].link.text = " ";
+    const hash = createHash("sha256")
+      .update(canonicalJson(tracks))
+      .digest("hex");
+    await writeFile(file, canonicalJson({ hash, tracks }));
+    await expect(loadContent(file)).rejects.toThrow(
+      "/tracks/0/certifications/0/link/text must have at least one letter or digit",
     );
   });
 
