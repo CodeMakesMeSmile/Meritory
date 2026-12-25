@@ -375,17 +375,16 @@ describe("waiting reviews", () => {
     expect(await waiting.markedAt(ME)).toBeNull();
   });
 
-  it("forgets everything for the next account, and says how many reviews went", async () => {
+  it("forgets everything on a sign-out", async () => {
     const store = memory();
     const waiting = createWaitingReviews(store);
     await waiting.hold(ME, review("r1", TODAY));
     await waiting.hold(ME, review("r2", TODAY, { cardId: "c2" }));
     await waiting.settle(ME, review("r3", TODAY, { cardId: "c3" }), true);
-    expect(await waiting.clear()).toBe(2);
+    await waiting.clear();
     expect(store.text).toBeNull();
     expect(await waiting.list(ME)).toEqual([]);
     expect(await waiting.markedAt(ME)).toBeNull();
-    expect(await waiting.clear()).toBe(0);
   });
 });
 
@@ -478,8 +477,8 @@ describe("a rating saved from the sitting", () => {
   });
 });
 
-describe("a session that ends with reviews held", () => {
-  it("leaves a rating whose save met a 401 for the notice to count", async () => {
+describe("a session that ends without the person asking", () => {
+  it("keeps what's held, with a rating whose save met a 401, and counts it", async () => {
     const store = memory();
     const waiting = createWaitingReviews(store);
     await waiting.hold(ME, review("r0", YESTERDAY, { cardId: "c2" }));
@@ -489,14 +488,71 @@ describe("a session that ends with reviews held", () => {
       async () => signedOut,
     );
     expect(ended.result).toBe(signedOut);
-    const removed = await waiting.clear();
-    expect(removed).toBe(2);
-    expect(store.text).toBeNull();
-    expect(signedOutNotice({ endedElsewhere: true, removed })).toBe(
-      "You were signed out. 2 reviews that hadn't synced were removed from this phone. Sign in to continue.",
+    const kept = await waiting.pause();
+    expect(kept).toBe(2);
+    expect(signedOutNotice({ endedElsewhere: true, kept })).toBe(
+      "You were signed out. 2 reviews are waiting to sync on this phone. Sign in to the same account to save them.",
     );
+    // The same account is back, in a later run of the app
+    const save = vi.fn<Save>(async () => saved);
+    const later = createWaitingReviews(store);
+    expect((await later.send(ME, save)).state).toBe("sent");
+    expect(save.mock.calls.map(([sent]) => sent.id)).toEqual(["r0", "r1"]);
+    expect(await later.list(ME)).toEqual([]);
   });
 
+  it("counts none when nothing is held or the file can't be read", async () => {
+    expect(await createWaitingReviews(memory()).pause()).toBe(0);
+    expect(await createWaitingReviews(memory("{not json")).pause()).toBe(0);
+  });
+
+  it("never sends what's held for another account, and removes it when they sign in", async () => {
+    const store = memory();
+    const waiting = createWaitingReviews(store);
+    await waiting.hold(ME, review("r1", TODAY));
+    await waiting.pause();
+    const save = vi.fn<Save>(async () => saved);
+    await waiting.send(OTHER, save);
+    expect(save).not.toHaveBeenCalled();
+    expect(store.text).toBeNull();
+  });
+
+  it("stops a pass it interrupts, so nothing more goes out under the next session", async () => {
+    const waiting = createWaitingReviews(memory());
+    await waiting.hold(ME, review("r1", YESTERDAY, { cardId: "c1" }));
+    await waiting.hold(ME, review("r2", TODAY, { cardId: "c2" }));
+    const request = stalled();
+    const save = vi.fn<Save>(() => request.result);
+    const pass = waiting.send(ME, save);
+    await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(await waiting.pause()).toBe(2);
+    request.answer(saved);
+    expect((await pass).state).toBe("waiting");
+    expect(save).toHaveBeenCalledTimes(1);
+    // Both go again later, and the API stores each id once
+    expect((await waiting.list(ME)).map((r) => r.id)).toEqual(["r1", "r2"]);
+  });
+
+  it("keeps a rating whose hold was still queued when it ended", async () => {
+    const waiting = createWaitingReviews(memory());
+    const done = waiting.save(ME, review("r1", TODAY), async () => offline);
+    const paused = waiting.pause();
+    await done;
+    expect(await paused).toBe(1);
+    expect((await waiting.list(ME)).map((r) => r.id)).toEqual(["r1"]);
+  });
+
+  it("never lets a late hold replace the next account's file", async () => {
+    const waiting = createWaitingReviews(memory());
+    const before = waiting.generation();
+    await waiting.pause();
+    await waiting.hold(OTHER, review("theirs", TODAY));
+    expect(await waiting.hold(ME, review("r1", TODAY), before)).toBe(false);
+    expect((await waiting.list(OTHER)).map((r) => r.id)).toEqual(["theirs"]);
+  });
+});
+
+describe("a sign-out with reviews held", () => {
   it("ignores a hold and a settle that arrive after it", async () => {
     const store = memory();
     const waiting = createWaitingReviews(store);
@@ -516,7 +572,7 @@ describe("a session that ends with reviews held", () => {
     const request = stalled();
     const done = waiting.save(ME, review("r1", TODAY), () => request.result);
     await vi.waitFor(() => expect(store.text).not.toBeNull());
-    expect(await waiting.clear()).toBe(1);
+    await waiting.clear();
     request.answer(offline);
     expect((await done).kept).toBe(false);
     expect(store.text).toBeNull();
@@ -548,7 +604,7 @@ describe("a session that ends with reviews held", () => {
     const save = vi.fn<Save>(() => request.result);
     const pass = waiting.send(ME, save);
     await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(1));
-    expect(await waiting.clear()).toBe(2);
+    await waiting.clear();
     // The next account holds one of its own before the old request answers
     await waiting.hold(OTHER, review("theirs", TODAY));
     request.answer(saved);
@@ -696,7 +752,7 @@ describe("a file that can't be used", () => {
     const waiting = createWaitingReviews(store);
     await waiting.hold(ME, review("r1", TODAY));
     expect(store.aside).not.toBeNull();
-    expect(await waiting.clear()).toBe(1);
+    await waiting.clear();
     expect(store.aside).toBeNull();
     expect(store.text).toBeNull();
     // The next account isn't told about this one's files
@@ -783,7 +839,7 @@ describe("the files on the phone", () => {
     expect([...files.files]).toEqual([[aside, "{not json"]]);
     await waiting.hold(ME, review("r1", TODAY));
     expect([...files.files.keys()].sort()).toEqual([aside, main].sort());
-    expect(await waiting.clear()).toBe(1);
+    await waiting.clear();
     expect(files.files.size).toBe(0);
   });
 });

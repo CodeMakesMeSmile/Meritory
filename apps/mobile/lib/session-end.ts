@@ -9,37 +9,40 @@ export interface SessionCheck {
 }
 
 /**
- * A phone with no session keeps nothing of an account. That includes files an
- * earlier run left behind, so the next account never reads or sends them.
+ * A phone with no session keeps no lessons, including a copy an earlier run
+ * left behind. Reviews that haven't synced stay for the same account's next
+ * sign-in, and only a chosen sign-out removes them.
  */
 export function sessionEnd(check: SessionCheck): {
   forget: boolean;
+  removeHeld: boolean;
   endedElsewhere: boolean;
 } {
   if (check.signedIn || check.pending) {
-    return { forget: false, endedElsewhere: false };
+    return { forget: false, removeHeld: false, endedElsewhere: false };
   }
   return {
     forget: true,
+    removeHeld: check.choseSignOut,
     endedElsewhere: check.hadSession && !check.choseSignOut,
   };
 }
 
 /**
  * What Sign in says after a session ended without this phone asking, with any
- * answers that went with it. A chosen sign-out was already asked about them.
+ * reviews still waiting for that account
  */
 export function signedOutNotice(end: {
   endedElsewhere: boolean;
-  /** Held reviews removed when the account's files were cleared */
-  removed: number;
+  /** Reviews kept on the phone until the same account signs in */
+  kept: number;
 }): string | null {
-  if (end.removed > 0) {
-    const gone =
-      end.removed === 1
-        ? "1 review that hadn't synced was"
-        : `${end.removed} reviews that hadn't synced were`;
-    return `You were signed out. ${gone} removed from this phone. Sign in to continue.`;
+  if (end.kept > 0) {
+    const [held, them] =
+      end.kept === 1
+        ? ["1 review is", "it"]
+        : [`${end.kept} reviews are`, "them"];
+    return `You were signed out. ${held} waiting to sync on this phone. Sign in to the same account to save ${them}.`;
   }
   return end.endedElsewhere
     ? "You were signed out. Sign in to continue."

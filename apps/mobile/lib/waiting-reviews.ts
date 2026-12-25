@@ -223,8 +223,10 @@ type Loaded =
 export function createWaitingReviews(store: WaitingStore) {
   // Reads and changes take turns, so two saves can't both write over the same old list
   let turn: Promise<unknown> = Promise.resolve();
-  // Goes up when the session ends, so work that began before can't write after
+  // Goes up when the session ends, so a pass that began before sends nothing after
   let generation = 0;
+  // The generation the last sign-out began, and nothing from before it may write
+  let clearedAt = 0;
   let sending: { at: number; pass: Promise<SendResult> } | null = null;
   let dropped = nothingDropped();
   // Reviews whose own request is out right now, which aren't waiting yet
@@ -284,11 +286,14 @@ export function createWaitingReviews(store: WaitingStore) {
     startOver = false,
   ): Promise<boolean> {
     return inTurn(async () => {
-      // The session ended since this began, so it's no longer this phone's to keep
-      if (at !== generation) return false;
+      // The person signed out since this began, so it's no longer this phone's to keep
+      if (at < clearedAt) return false;
       const loaded = await load(userId);
       if (loaded.state === "failed") return false;
-      if (loaded.state === "other" && !startOver) return false;
+      // A late write from a session that ended never replaces the next account's file
+      if (loaded.state === "other" && (!startOver || at !== generation)) {
+        return false;
+      }
       const ours = loaded.state === "ours";
       await put(edit(ours ? loaded.saved : empty(userId)));
       if (ours) dropped.unreadable += loaded.bad;
@@ -463,23 +468,25 @@ export function createWaitingReviews(store: WaitingStore) {
     },
 
     /**
-     * After the session ends, so no account sends or reads another's answers.
-     * Answers with how many reviews it removed.
+     * When a session ends without the person asking. What's held stays for the
+     * same account's next sign-in, and any pass stops, since a later request
+     * would carry the next account's session. Answers with how many are kept.
      */
-    clear(): Promise<number> {
+    pause(): Promise<number> {
       generation += 1;
       dropped = nothingDropped();
       return inTurn(async () => {
-        let held = 0;
-        try {
-          const text = await store.read();
-          held = text === null ? 0 : (parse(text)?.saved.reviews.length ?? 0);
-        } catch {
-          // Still removed below, without a count
-        }
-        await store.remove();
-        return held;
+        const text = await store.read();
+        return text === null ? 0 : (parse(text)?.saved.reviews.length ?? 0);
       }, 0);
+    },
+
+    /** When the person signs out, which leaves nothing of theirs on the phone */
+    async clear(): Promise<void> {
+      generation += 1;
+      clearedAt = generation;
+      dropped = nothingDropped();
+      await inTurn(() => store.remove(), undefined);
     },
   };
 }
