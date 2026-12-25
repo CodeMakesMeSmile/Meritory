@@ -4,6 +4,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { createDatabase } from "../db/client.ts";
 import {
   accounts,
+  jobs,
   rateLimits,
   recallCards,
   sessions,
@@ -155,6 +156,17 @@ describe.skipIf(!url)("purge against Postgres", () => {
     const fromGoogle = await account(week + DAY);
     const signedIn = await account(week + DAY);
     const studied = await account(week + DAY);
+    const withJob = await account(week + DAY);
+    await db.insert(jobs).values({
+      id: randomUUID(),
+      userId: withJob,
+      title: "Backend Developer",
+      company: "Larkspur Payments",
+      posting: "Design REST APIs",
+      status: "confirmed",
+      requestId: randomUUID(),
+      readStartedAt: now,
+    });
     await db
       .insert(accounts)
       .values([
@@ -217,6 +229,7 @@ describe.skipIf(!url)("purge against Postgres", () => {
       fromGoogle,
       signedIn,
       studied,
+      withJob,
     ];
     const left = await db
       .select({ id: userRows.id })
@@ -231,6 +244,7 @@ describe.skipIf(!url)("purge against Postgres", () => {
         fromGoogle,
         signedIn,
         studied,
+        withJob,
       ].sort(),
     );
     // Its password went with it
@@ -264,6 +278,6 @@ describe.skipIf(!url)("purge against Postgres", () => {
         .select({ id: userRows.id })
         .from(userRows)
         .where(inArray(userRows.id, everyone)),
-    ).toHaveLength(7);
+    ).toHaveLength(8);
   });
 });

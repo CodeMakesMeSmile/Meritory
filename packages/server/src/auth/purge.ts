@@ -13,6 +13,7 @@ import {
 import type { Database } from "../db/client.ts";
 import {
   accounts,
+  jobs,
   practiceSessions,
   rateLimits,
   recallCards,
@@ -45,7 +46,7 @@ const PASSWORD_PROVIDER = "credential";
 /**
  * Removes accounts that signed up and never confirmed their email. Nobody can
  * sign in to one, and it holds a name and an address. One with a sign-in from
- * GitHub or Google, with any sign-in open, or with any study is never touched.
+ * GitHub or Google, any sign-in open, any study, or a saved job is never touched.
  */
 async function purgeUnconfirmed(db: Database["db"], now: Date) {
   const before = new Date(
@@ -94,6 +95,15 @@ async function purgeUnconfirmed(db: Database["db"], now: Date) {
                 .select({ id: practiceSessions.id })
                 .from(practiceSessions)
                 .where(eq(practiceSessions.userId, users.id)),
+            ),
+          ),
+          // Also means no requested skill name can lose its last link here
+          not(
+            exists(
+              tx
+                .select({ id: jobs.id })
+                .from(jobs)
+                .where(eq(jobs.userId, users.id)),
             ),
           ),
         ),

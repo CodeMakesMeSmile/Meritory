@@ -54,7 +54,7 @@ React escapes every value it renders as text or as an attribute. Keep it that wa
 - Recall routes have a per-user rate limit from `@fastify/rate-limit`. It counts in memory, which only works while one API server runs.
 - Session cookies stay HttpOnly, SameSite=Lax, and Secure on https.
 - A sign-in that has expired is removed within the hour, with the IP address and user agent it held.
-- An account that never confirms its email is removed 7 days after it was made, with its name and address. One with a GitHub or Google sign-in, an open sign-in, or any study is never removed this way.
+- An account that never confirms its email is removed 7 days after it was made, with its name and address. One with a GitHub or Google sign-in, an open sign-in, any study, or a saved job posting is never removed this way.
 - Better Auth refuses requests from other sites on its own routes. Its check is set on explicitly, because Better Auth turns it off under tests by default.
 - The API passes on only the Better Auth routes our apps use, from a fixed list. A route that a library update adds stays closed until it's added to that list.
 
