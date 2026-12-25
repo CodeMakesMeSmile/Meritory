@@ -214,6 +214,11 @@ describe("exercise page", () => {
     expect(html).toContain("Design an app that splits costs.");
     expect(html).toContain("Your answer");
     expect(html).toContain("Score my answer");
+    // Only the draft is the browser's, since a finished answer goes to the account
+    expect(html).toContain(
+      "Your draft stays in this browser. When you finish, your answer is saved to your account.",
+    );
+    expect(html).not.toContain("browser only");
     expect(html).not.toContain("THE MODEL ANSWER");
     expect(html).not.toContain("<script>");
     expect(html).toContain(

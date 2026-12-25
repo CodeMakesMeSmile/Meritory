@@ -57,6 +57,7 @@ import {
   timeMark,
   writeRehearsals,
 } from "@/lib/rehearsal";
+import { serverNow } from "@/lib/server-clock";
 import { Debrief, passRule } from "./debrief";
 import { ScoreCriteria } from "./score-criteria";
 
@@ -169,7 +170,7 @@ export function Rehearsal({
     } else if (open) {
       writeOpenDebrief(trackId, exerciseId, "rehearsal", null);
     }
-    setNow(Date.now());
+    setNow(serverNow());
     setLoaded(true);
     void loadPast(trackId, exerciseId).then((past) => {
       if (live && past) setRehearsals((s) => ({ ...s, past }));
@@ -241,7 +242,7 @@ export function Rehearsal({
 
   useEffect(() => {
     if (!running) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 500);
+    const timer = window.setInterval(() => setNow(serverNow()), 500);
     return () => window.clearInterval(timer);
   }, [running]);
 
@@ -310,7 +311,7 @@ export function Rehearsal({
       return;
     }
     const session = started.value;
-    setNow(Date.now());
+    setNow(serverNow());
     lastLeft.current = minutes * 60;
     // An open rehearsal from another visit keeps its own clock
     const fresh = startRun({
@@ -348,7 +349,7 @@ export function Rehearsal({
   }
 
   function finish() {
-    const at = Date.now();
+    const at = serverNow();
     setNow(at);
     lastLeft.current = null;
     setRehearsals((s) =>
@@ -444,7 +445,7 @@ export function Rehearsal({
         notice={notice}
         onStart={() => void start()}
         onEdit={(text) => {
-          const at = Date.now();
+          const at = serverNow();
           setRehearsals((s) =>
             s.current ? { ...s, current: editAnswer(s.current, text, at) } : s,
           );
