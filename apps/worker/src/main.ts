@@ -48,7 +48,7 @@ const database = createDatabase(databaseUrl);
 // Counts only, since the rows hold hashed emails and user ids
 const purge = () =>
   purgeExpired(database.db)
-    .then((removed) => log.info(removed, "expired sign-in rows removed"))
+    .then((removed) => log.info(removed, "expired rows removed"))
     .catch((err: unknown) => log.error({ err }, "purge failed"));
 
 let stopPracticeEmails = async () => {};
