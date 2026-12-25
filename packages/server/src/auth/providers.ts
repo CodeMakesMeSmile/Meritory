@@ -77,7 +77,6 @@ export async function githubUserInfo(
       name: providerName(profile.name, profile.login),
       email: primary?.email ?? null,
       emailVerified: primary !== undefined,
-      image: profile.avatar_url,
     },
     data: profile,
   };
@@ -116,6 +115,11 @@ export function withoutTokens<T extends object>(account: T): T {
     accessTokenExpiresAt: null,
     refreshTokenExpiresAt: null,
   };
+}
+
+/** Sign-in never keeps a profile picture address, since nothing shows one */
+export function withoutPicture<T extends object>(user: T): T & { image: null } {
+  return { ...user, image: null };
 }
 
 const ORIGINLESS = "http://origin.invalid";
