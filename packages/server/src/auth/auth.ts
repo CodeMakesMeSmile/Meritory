@@ -56,6 +56,7 @@ import {
   providerRedirects,
   socialProviders,
   withLinked,
+  withoutPicture,
   withoutTokens,
 } from "./providers.ts";
 import {
@@ -846,6 +847,11 @@ export function createAuth(config: AuthConfig) {
       },
     },
     databaseHooks: {
+      // Google's default mapping would keep its picture address
+      user: {
+        create: { before: async (user) => ({ data: withoutPicture(user) }) },
+        update: { before: async (user) => ({ data: withoutPicture(user) }) },
+      },
       account: {
         create: {
           before: async (account) => ({ data: withoutTokens(account) }),
