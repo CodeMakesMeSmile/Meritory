@@ -130,7 +130,7 @@ describe("pickRehearsal", () => {
     ).toBe("order-queue");
   });
 
-  it("takes one not passed yet before one that was, among the never rehearsed", () => {
+  it("never picks one already passed, in practice or in a rehearsal", () => {
     const passed = session(
       "caching",
       "feed-cache",
@@ -143,20 +143,21 @@ describe("pickRehearsal", () => {
     expect(
       id([session("caching", "feed-cache", "practice", "2026-12-01", null)]),
     ).toBe("feed-cache");
-    // With every one passed, content order decides
+    // Nothing is new once every one is passed, whichever way it was
     expect(
       id([
         passed,
-        session("caching", "image-cache", "practice", "2026-12-02", true),
+        session("caching", "image-cache", "rehearsal", "2026-12-02", true),
       ]),
-    ).toBe("feed-cache");
-    // Never rehearsed still comes before not passed
+    ).toBeNull();
+    // A missed rehearsal can come back, and a later miss doesn't undo a pass
     expect(
       id([
         passed,
+        session("caching", "feed-cache", "practice", "2026-12-04"),
         session("caching", "image-cache", "rehearsal", "2026-12-03"),
       ]),
-    ).toBe("feed-cache");
+    ).toBe("image-cache");
   });
 
   it("picks only from chapters with a finished session", () => {

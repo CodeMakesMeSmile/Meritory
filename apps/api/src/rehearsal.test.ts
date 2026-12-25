@@ -113,18 +113,28 @@ describe("suggestRehearsal", () => {
     expect(suggest({ chapters })?.exerciseId).toBe("cache-classes");
   });
 
-  it("prefers an exercise the learner hasn't passed yet", () => {
-    const finished = [
+  it("never suggests an exercise the learner has passed", () => {
+    const pass = (exerciseId: string) =>
       session(
         "caching",
-        "feed-cache",
+        exerciseId,
         "practice",
         "2026-12-16T15:00:00Z",
         "design",
         true,
-      ),
-    ];
+      );
+    const finished = [pass("feed-cache")];
     expect(suggest({ finished })?.exerciseId).toBe("cache-classes");
+    // The usual case after one pass: the other exercise is held for its check
+    const check = {
+      trackId: "design",
+      chapterId: "caching",
+      exerciseId: "cache-classes",
+    };
+    expect(suggest({ finished, owed: [check] })).toBeNull();
+    expect(
+      suggest({ finished: [...finished, pass("cache-classes")] }),
+    ).toBeNull();
   });
 
   it("doesn't open a chapter from a rehearsal alone", () => {

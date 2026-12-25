@@ -72,9 +72,9 @@ const chapterKey = (at: RehearsalExercise) => `${at.trackId}/${at.chapterId}`;
 const exerciseKey = (at: RehearsalExercise) => `${at.trackId}/${at.exerciseId}`;
 
 /**
- * The exercise to rehearse, out of the ones in chapters with a finished
- * practice session: one never rehearsed, then the one rehearsed longest ago.
- * Between two of those, one not passed yet comes first, since it's still new.
+ * The exercise to rehearse, out of the ones not passed yet in chapters with a
+ * finished practice session: one never rehearsed, then the one rehearsed
+ * longest ago. A passed one isn't new, so with nothing else there's no pick.
  */
 export function pickRehearsal<T extends RehearsalExercise>(
   /** Exercises that have a rehearsal, in content order */
@@ -95,14 +95,17 @@ export function pickRehearsal<T extends RehearsalExercise>(
     const at = session.finishedAt.getTime();
     rehearsedAt.set(key, Math.max(at, rehearsedAt.get(key) ?? at));
   }
-  // Never rehearsed first, and content order breaks the last tie, since the sort is stable
+  // Never rehearsed first, and content order breaks a tie, since the sort is stable
   const [pick] = exercises
-    .filter((exercise) => practised.has(chapterKey(exercise)))
+    .filter(
+      (exercise) =>
+        practised.has(chapterKey(exercise)) &&
+        !solved.has(exerciseKey(exercise)),
+    )
     .sort(
       (a, b) =>
         (rehearsedAt.get(exerciseKey(a)) ?? -1) -
-          (rehearsedAt.get(exerciseKey(b)) ?? -1) ||
-        Number(solved.has(exerciseKey(a))) - Number(solved.has(exerciseKey(b))),
+        (rehearsedAt.get(exerciseKey(b)) ?? -1),
     );
   return pick ?? null;
 }

@@ -626,13 +626,12 @@ describe.skipIf(!url)("the Today route against Postgres", () => {
           ({ skillId, level }: { skillId: string; level: string }) =>
             `${skillId}: ${level}`,
         );
-    const passed = {
-      scores: debrief(3).scores,
-      lookedUp: false,
-      explained: true,
-    };
-    /** Starts and finishes a session on the first design exercise, with a pass */
-    const finish = async (learner: 0 | 1, mode: "practice" | "rehearsal") => {
+    /** Starts and finishes a session on the first design exercise */
+    const finish = async (
+      learner: 0 | 1,
+      mode: "practice" | "rehearsal",
+      pass: boolean,
+    ) => {
       const timed = mode === "rehearsal";
       const started = await send(learner, "POST", "/v1/practice/sessions", {
         id: randomUUID(),
@@ -649,19 +648,24 @@ describe.skipIf(!url)("the Today route against Postgres", () => {
         });
         expect(locked.statusCode, locked.body).toBe(200);
       }
-      const finished = await send(learner, "POST", `${base}/finish`, passed);
+      const finished = await send(learner, "POST", `${base}/finish`, {
+        scores: debrief(pass ? 3 : 1).scores,
+        lookedUp: false,
+        explained: true,
+        // Not a gap in what they know, so it sets no mistake
+        ...(!pass && { cause: "froze" }),
+      });
       expect(finished.statusCode, finished.body).toBe(200);
-      expect(finished.json().passed).toBe(true);
+      expect(finished.json().passed).toBe(pass);
     };
 
     // 12 days before the interview, and inside its 4 weeks
     await recall.saveSettings(ids[0], { interviewDate: "2026-12-14" });
     expect((await listed(0)).rehearsal).toBeNull();
 
-    await finish(0, "practice");
-    await finish(1, "practice");
+    await finish(0, "practice", false);
+    await finish(1, "practice", false);
     const { items, rehearsal } = await listed(0);
-    // The other exercise is new, but its check is set for 3 days on, so it's kept for that
     expect(rehearsal).toEqual({
       kind: "rehearsal",
       ...CHAPTER,
@@ -688,9 +692,7 @@ describe.skipIf(!url)("the Today route against Postgres", () => {
     expect((await listed(0)).rehearsal).toBeNull();
     await recall.saveSettings(ids[0], { interviewDate: "2026-12-14" });
 
-    const before = await levels();
-    await finish(0, "rehearsal");
-    expect(await levels()).toEqual(before);
+    await finish(0, "rehearsal", false);
     expect((await listed(0)).rehearsal).toBeNull();
 
     // Sunday is still the same week, and Monday starts the next one
@@ -707,9 +709,13 @@ describe.skipIf(!url)("the Today route against Postgres", () => {
       daysLeft: 7,
     });
 
+    // Its first pass is under the clock, which raises no skill level
+    const before = await levels();
+    await finish(0, "rehearsal", true);
+    expect(await levels()).toEqual(before);
+
+    // A new week, but one exercise is passed and the other is held for its check
     on("2026-12-14");
-    expect((await listed(0)).rehearsal).toMatchObject({ daysLeft: 0 });
-    on("2026-12-15");
     expect((await listed(0)).rehearsal).toBeNull();
   });
 
