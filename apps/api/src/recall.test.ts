@@ -386,6 +386,62 @@ describe.skipIf(!url)("recall routes against Postgres", () => {
     });
   }
 
+  it("leaves a card out while a fact it leans on is due, and brings it back", async () => {
+    const me = await person();
+    const { chapter, startUrl } = ownChapter();
+    const [first, ...rest] = chapter.cards;
+    if (!first) throw new Error("no cards");
+    // The test's clock is 19 November 2026, so a fact checked on 19 May is due that day
+    const leaning = (checkedOn: string | null): ServedChapter => ({
+      ...chapter,
+      cards: [
+        {
+          ...first,
+          facts: {
+            facts: ["page-limit"],
+            known: checkedOn ? [{ id: "page-limit", checkedOn }] : [],
+          },
+        },
+        ...rest,
+      ],
+    });
+    const cardIds = async (served: ServedChapter) => {
+      const api = await reopen(me, withChapters(served));
+      await api.inject({ method: "POST", url: startUrl, headers: me.headers });
+      const session = await api.inject({
+        url: "/v1/recall/session",
+        headers: me.headers,
+      });
+      const due = await api.inject({
+        url: "/v1/recall/due",
+        headers: me.headers,
+      });
+      const mine = (
+        due.json().chapters as { chapterId: string; new: number }[]
+      ).find((c) => c.chapterId === chapter.chapterId);
+      return {
+        ids: (session.json().cards as { chapterId: string; cardId: string }[])
+          .filter((card) => card.chapterId === chapter.chapterId)
+          .map((card) => card.cardId),
+        counted: mine?.new,
+      };
+    };
+
+    const fresh = await cardIds(leaning("2026-11-01"));
+    expect(fresh.ids).toContain(first.id);
+    expect(fresh.counted).toBe(chapter.cards.length);
+
+    for (const stale of [leaning("2026-05-19"), leaning(null)]) {
+      const paused = await cardIds(stale);
+      expect(paused.ids).not.toContain(first.id);
+      expect(paused.counted).toBe(rest.length);
+    }
+
+    // The day before it's due, and again once the fact is checked
+    expect((await cardIds(leaning("2026-05-20"))).ids).toContain(first.id);
+    expect((await cardIds(leaning("2026-11-19"))).ids).toContain(first.id);
+  });
+
   it("starts a chapter once and lists its cards as new", async () => {
     const me = await person();
     const api = await signedIn([me]);

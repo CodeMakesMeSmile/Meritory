@@ -1,5 +1,10 @@
 import type { FinishedPractice } from "@meritory/server";
-import type { ChapterKey, ExerciseKey, ServedChapter } from "./content.ts";
+import {
+  briefPaused,
+  type ChapterKey,
+  type ExerciseKey,
+  type ServedChapter,
+} from "./content.ts";
 
 type Finished = Pick<
   FinishedPractice,
@@ -40,14 +45,21 @@ export function mixedPool(
 /**
  * The exercise mixed practice serves: the open one, then an unsolved one
  * from the chapter mixed practice used longest ago, then the one solved
- * longest ago
+ * longest ago. A scenario whose brief is paused can't be started, so it's
+ * never the one served.
  */
 export function pickMixed(
   chapters: readonly ServedChapter[],
   finished: readonly Finished[],
   open: readonly ExerciseKey[],
+  now: Date,
 ): MixedPick | null {
-  const pool = mixedPool(chapters, finished);
+  const pool = mixedPool(chapters, finished).map((served) => ({
+    ...served,
+    exercises: (served.chapter.exercises ?? []).filter(
+      ({ brief }) => !brief || !briefPaused(brief, now),
+    ),
+  }));
   const pick = (
     { chapter, lookAlike }: (typeof pool)[number],
     exerciseId: string,
@@ -64,7 +76,7 @@ export function pickMixed(
         chapter.trackId === session.trackId &&
         chapter.chapterId === session.chapterId,
     );
-    if (served?.chapter.exercises?.some(({ id }) => id === session.exerciseId))
+    if (served?.exercises.some(({ id }) => id === session.exerciseId))
       return pick(served, session.exerciseId);
   }
 
@@ -89,7 +101,7 @@ export function pickMixed(
       (mixedAt.get(key(b.chapter.trackId, b.chapter.chapterId)) ?? -1),
   );
   for (const served of byLastUse) {
-    const unsolved = served.chapter.exercises?.find(
+    const unsolved = served.exercises.find(
       ({ id }) => !solvedAt.has(key(served.chapter.trackId, id)),
     );
     if (unsolved) return pick(served, unsolved.id);
@@ -98,7 +110,7 @@ export function pickMixed(
   let oldest: { served: (typeof pool)[number]; id: string; at: number } | null =
     null;
   for (const served of pool) {
-    for (const { id } of served.chapter.exercises ?? []) {
+    for (const { id } of served.exercises) {
       const at = solvedAt.get(key(served.chapter.trackId, id)) ?? 0;
       if (!oldest || at < oldest.at) oldest = { served, id, at };
     }
