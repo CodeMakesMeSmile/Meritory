@@ -250,7 +250,9 @@ describe("rehearsalResults", () => {
     trackId: "system-design",
     chapterId: "webhooks",
     exerciseId: "webhook-service",
+    kind: "design",
     mode: "rehearsal",
+    testsPassed: false,
     finishedAt: at("2026-12-15T15:50:00Z"),
     passed: true,
     total: 7,
@@ -293,6 +295,19 @@ describe("rehearsalResults", () => {
       "2026-12-09",
       "2026-12-01",
     ]);
+  });
+
+  it("calls a coding rehearsal a pass only when its tests passed too", () => {
+    const coding = (testsPassed: boolean, passed: boolean | null = true) =>
+      results(rehearsal({ kind: "coding", testsPassed, passed }))[0]?.passed;
+    expect(coding(true)).toBe(true);
+    // The Debrief scored a pass, but the tests didn't
+    expect(coding(false)).toBe(false);
+    expect(coding(true, false)).toBe(false);
+    // A rubric that changed still has no result
+    expect(coding(false, null)).toBeNull();
+    // A design rehearsal has no tests to pass
+    expect(results(rehearsal())[0]?.passed).toBe(true);
   });
 
   it("lists the newest 50 at most", () => {

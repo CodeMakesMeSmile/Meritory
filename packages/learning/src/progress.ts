@@ -177,7 +177,10 @@ export interface RehearsalSession {
   trackId: string;
   chapterId: string;
   exerciseId: string;
+  kind: "coding" | "design";
   mode: "practice" | "rehearsal";
+  /** Whether the last run passed every test, always false for design */
+  testsPassed: boolean;
   finishedAt: Date;
   /** Null when the rubric changed during the session */
   passed: boolean | null;
@@ -225,7 +228,11 @@ export function rehearsalResults(
           chapterId: session.chapterId,
           exerciseId: session.exerciseId,
           finishedAt,
-          passed: session.passed,
+          // A coding rehearsal passes only with its tests, whatever its Debrief scored
+          passed:
+            session.kind === "coding" && session.passed && !session.testsPassed
+              ? false
+              : session.passed,
           total,
           max,
           ranOut: left <= 0,
