@@ -31,7 +31,7 @@ export function deleteText(sessions: number | null, methods: number) {
   const ended =
     sessions === null ? "sessions" : count(sessions, "session", "sessions");
   const unlinked = count(methods, "sign-in method", "sign-in methods");
-  return `Your practice history, ${ended}, and ${unlinked} will be removed for good. This can't be undone.`;
+  return `Your practice history, saved jobs and postings, ${ended}, and ${unlinked} will be removed for good. This can't be undone.`;
 }
 
 /** Deletes the account, then the drafts in this browser, as the dialog promises */
@@ -105,7 +105,7 @@ export function DeleteCard({
   return (
     <Card
       title="Delete account"
-      description="This removes your practice history, sessions, and sign-in methods. It can't be undone."
+      description="This removes your practice history, saved jobs and postings, sessions, and sign-in methods. It can't be undone."
     >
       {error && <Alert tone="danger">{error}</Alert>}
       <Row className="flex justify-end">
