@@ -14,16 +14,18 @@ import { authClient } from "./auth-client";
 import { contentFiles } from "./content-files";
 import { recordingFiles } from "./recording-files";
 import { forgetRecordings } from "./recordings";
+import { savedWeek } from "./saved-week-files";
 import { sessionEnd, signedOutNotice } from "./session-end";
 import { createTimeZoneSync, deviceTimeZone } from "./time-zone";
 import { waitingReviews } from "./waiting-files";
 
 const timeZones = createTimeZoneSync(recallApi.saveTimeZone);
 
-/** The content copy and any recording left behind belong to the account that made them */
+/** The content copy, the saved week, and any recording left behind belong to the account that made them */
 function forgetAccount() {
   timeZones.reset();
   contentFiles.clear().catch(() => {});
+  void savedWeek.clear();
   forgetRecordings(recordingFiles);
 }
 
@@ -96,6 +98,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     choseSignOut.current = true;
     // First, so an app closed right after a sign-out leaves nothing held
     void waitingReviews.clear();
+    void savedWeek.clear();
     // The stored session is gone before this request is sent, so offline is fine
     authClient.signOut().catch(() => {});
   }, []);

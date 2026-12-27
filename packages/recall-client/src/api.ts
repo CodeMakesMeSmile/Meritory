@@ -8,6 +8,7 @@ import type {
   MistakesResponse,
   PlanResponse,
   ProgressResponse,
+  RecallAheadResponse,
   RecallDueResponse,
   RecallRating,
   RecallSessionResponse,
@@ -118,6 +119,9 @@ export function neverSaves(result: RecallResult<unknown>): boolean {
 
 const DEFAULT_BASE = "/api/v1";
 
+/** Asks for the company cards too, with their words */
+const COMPANY = "company=true";
+
 export function createRecallApi(options: RecallApiOptions = {}) {
   const base = options.baseUrl ?? DEFAULT_BASE;
 
@@ -165,8 +169,13 @@ export function createRecallApi(options: RecallApiOptions = {}) {
     /** With company, cards from the learner's jobs come too, for a client that can show them */
     loadSession(options: { company?: boolean } = {}) {
       return call<RecallSessionResponse>(
-        options.company ? "/recall/session?company=true" : "/recall/session",
+        `/recall/session${options.company ? `?${COMPANY}` : ""}`,
       );
+    },
+
+    /** The next 7 days of recall, for a phone to keep in case it goes offline */
+    loadAhead() {
+      return call<RecallAheadResponse>(`/recall/ahead?${COMPANY}`);
     },
 
     /** The account, with whether it gets the lessons */

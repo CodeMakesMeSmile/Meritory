@@ -35,8 +35,11 @@ export const WAITING_FILES = {
 } as const;
 
 /** Writes go to a second file that is then moved over the first, so the first is never half written */
-export function createWaitingStore(disk: WaitingDisk): WaitingStore {
-  const { kept, next, aside } = WAITING_FILES;
+export function createWaitingStore(
+  disk: WaitingDisk,
+  files: Record<keyof typeof WAITING_FILES, string> = WAITING_FILES,
+): WaitingStore {
+  const { kept, next, aside } = files;
   return {
     async read() {
       if (disk.exists(kept)) return disk.text(kept);
@@ -198,12 +201,16 @@ async function timed(save: Save, review: ReviewToSave): Promise<SaveResult> {
   }
 }
 
-/** Waits for work only so long, so a slow send can't hold up a screen */
-export function within<T>(work: Promise<T>, ms: number, late: T): Promise<T> {
+/** Waits for work only so long, so a slow send can't hold up a screen. Null waits for as long as it takes. */
+export function within<T, L>(
+  work: Promise<T>,
+  ms: number | null,
+  late: L,
+): Promise<T | L> {
   return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve(late), ms);
-    const settle = (value: T) => {
-      clearTimeout(timer);
+    const timer = ms === null ? null : setTimeout(() => resolve(late), ms);
+    const settle = (value: T | L) => {
+      if (timer !== null) clearTimeout(timer);
       resolve(value);
     };
     work.then(settle, () => settle(late));
