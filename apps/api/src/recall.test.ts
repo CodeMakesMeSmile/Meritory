@@ -640,6 +640,7 @@ describe.skipIf(!url)("recall routes against Postgres", () => {
       headers: me.headers,
     });
     expect(undo.statusCode).toBe(404);
+    expect(undo.json().code).toBe(RECALL_ERRORS.reviewNotFound);
     const due = await api.inject({
       url: "/v1/recall/due",
       headers: me.headers,

@@ -35,6 +35,7 @@ afterEach(() => {
 describe("recall api", () => {
   it("uses the same undo error codes as the API contract", () => {
     expect(UNDO_ERRORS).toEqual({
+      notFound: RECALL_ERRORS.reviewNotFound,
       notLatest: RECALL_ERRORS.notLatest,
       undoExpired: RECALL_ERRORS.undoExpired,
     });

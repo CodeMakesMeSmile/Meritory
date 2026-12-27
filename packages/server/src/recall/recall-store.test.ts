@@ -330,6 +330,31 @@ describe.skipIf(!url)("recall store against Postgres", () => {
       expect(states).toEqual([0, 1]);
     });
 
+    it("keeps both when a phone's older rating arrives after the website's, and schedules from it", async () => {
+      const me = await user();
+      const web = await user();
+      await store.start(me, CHAPTER, start);
+      await store.start(web, CHAPTER, start);
+      const website = () =>
+        input({ rating: "easy", answeredAt: later(10 * MINUTE) });
+      await store.review(web, website(), later(10 * MINUTE));
+      await store.review(me, website(), later(10 * MINUTE));
+      const phone = input({ rating: "again", answeredAt: later(MINUTE) });
+      const arrived = later(60 * MINUTE);
+      expect((await store.review(me, phone, arrived)).kind).toBe("saved");
+      await store.review(me, phone, arrived);
+
+      const rows = await reviewsOf(me);
+      // Missed is 1 and Easy is 4
+      expect(rows.map((row) => row.rating).sort()).toEqual([1, 4]);
+      const both = await card(me);
+      expect(both?.card.reps).toBe(2);
+      // Missed on the phone brings it back sooner than Easy alone would
+      expect(both?.card.dueAt.getTime()).toBeLessThan(
+        (await card(web))?.card.dueAt.getTime() ?? 0,
+      );
+    });
+
     it("stores a retry sent at the same moment once", async () => {
       const me = await user();
       await store.start(me, CHAPTER, start);

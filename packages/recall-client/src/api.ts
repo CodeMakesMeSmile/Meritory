@@ -233,10 +233,13 @@ export function createRecallApi(options: RecallApiOptions = {}) {
       return result;
     },
 
-    undoReview(id: string) {
+    undoReview(id: string, options: { signal?: AbortSignal } = {}) {
       return call<UndoReviewResponse>(
         `/recall/reviews/${encodeURIComponent(id)}/undo`,
-        { method: "POST" },
+        {
+          method: "POST",
+          ...(options.signal ? { signal: options.signal } : {}),
+        },
       );
     },
 

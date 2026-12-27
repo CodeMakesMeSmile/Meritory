@@ -478,7 +478,7 @@ export async function registerRecallRoutes(
       );
       if (result.kind === "not_found") {
         return refuse(reply, 404, {
-          code: "not_found",
+          code: RECALL_ERRORS.reviewNotFound,
           message: "That rating doesn't exist.",
         });
       }

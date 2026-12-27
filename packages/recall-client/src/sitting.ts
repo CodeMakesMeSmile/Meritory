@@ -170,6 +170,7 @@ export function tomorrowLine(
 
 // Copied so the page doesn't bundle the schema library. A test keeps them equal.
 export const UNDO_ERRORS = {
+  notFound: "review_not_found",
   notLatest: "not_latest_review",
   undoExpired: "undo_expired",
 } as const;
