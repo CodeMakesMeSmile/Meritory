@@ -1,3 +1,4 @@
+import { rehearsalLength } from "@meritory/learning";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readDraft, writeDraft } from "./practice";
 import {
@@ -50,6 +51,18 @@ describe("rehearsalMinutes", () => {
   it("has no rehearsal for other rubrics", () => {
     expect(rehearsalMinutes("coding-practice")).toBeNull();
     expect(rehearsalMinutes("toString")).toBeNull();
+  });
+
+  it("times each rubric the way Today's suggestion does", () => {
+    const own = { designReview: 30, classDesign: 60, storyAnswer: 3 };
+    for (const rubric of [
+      "design-review",
+      "class-design",
+      "story-review",
+      "coding-practice",
+    ]) {
+      expect(rehearsalMinutes(rubric, own)).toBe(rehearsalLength(rubric, own));
+    }
   });
 });
 

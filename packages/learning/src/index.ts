@@ -94,6 +94,14 @@ export {
   runStart,
   settingsReader,
 } from "./record.ts";
+export {
+  daysUntil,
+  type FinishedSession,
+  pickRehearsal,
+  type RehearsalExercise,
+  rehearsalDue,
+  rehearsalLength,
+} from "./rehearsal.ts";
 export { effectiveReviewTime } from "./review-time.ts";
 export {
   DEFAULT_RECALL_TARGET,

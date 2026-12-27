@@ -29,6 +29,12 @@ function missedDay(day: string, today: string): string {
   return `on ${dayName(day)}`;
 }
 
+/** "today", "tomorrow", or "in 12 days" */
+function interviewDay(daysLeft: number): string {
+  if (daysLeft <= 0) return "today";
+  return daysLeft === 1 ? "tomorrow" : `in ${daysLeft} days`;
+}
+
 /** The one plain reason an item is on Today's list */
 export function todayReason(item: TodayItem, today: string): string {
   switch (item.kind) {
@@ -55,6 +61,8 @@ export function todayReason(item: TodayItem, today: string): string {
       const due = `${plural(item.due, "company card")} due today`;
       return item.offered > 0 ? `${due} and ${item.offered} new` : due;
     }
+    case "rehearsal":
+      return `Your interview is ${interviewDay(item.daysLeft)}.`;
     case "mixed":
       return `Mixes ${plural(item.patterns, "pattern")} you've practised on their own`;
     case "priority":
@@ -62,7 +70,7 @@ export function todayReason(item: TodayItem, today: string): string {
   }
 }
 
-/** The short note beside an item's title, such as "Coding" or "2 mistakes" */
+/** The short note beside an item's title, such as "Coding", "2 mistakes", or "45 minutes" */
 export function todayMeta(item: TodayItem): string | null {
   switch (item.kind) {
     case "check":
@@ -73,6 +81,8 @@ export function todayMeta(item: TodayItem): string | null {
     case "recall":
     case "company":
       return plural(item.due + item.offered, "card");
+    case "rehearsal":
+      return plural(item.minutes, "minute");
     case "mixed":
       return null;
   }
@@ -128,6 +138,11 @@ export function todayTitle(
     }
     case "company":
       return { title: item.company };
+    case "rehearsal":
+      return {
+        title: "Timed rehearsal",
+        track: find(item.trackId, item.chapterId)?.track,
+      };
     case "mixed":
       return { title: "Mixed practice" };
     case "priority": {

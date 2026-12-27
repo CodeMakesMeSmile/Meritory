@@ -12,16 +12,19 @@ import { AppState } from "react-native";
 import { recallApi } from "./api";
 import { authClient } from "./auth-client";
 import { contentFiles } from "./content-files";
+import { recordingFiles } from "./recording-files";
+import { forgetRecordings } from "./recordings";
 import { sessionEnd, signedOutNotice } from "./session-end";
 import { createTimeZoneSync, deviceTimeZone } from "./time-zone";
 import { waitingReviews } from "./waiting-files";
 
 const timeZones = createTimeZoneSync(recallApi.saveTimeZone);
 
-/** The content copy belongs to the account that downloaded it */
+/** The content copy and any recording left behind belong to the account that made them */
 function forgetAccount() {
   timeZones.reset();
   contentFiles.clear().catch(() => {});
+  forgetRecordings(recordingFiles);
 }
 
 interface Session {
