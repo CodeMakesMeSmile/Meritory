@@ -73,14 +73,14 @@ function liveCards(
         : cards.get(`${key}/${row.cardId}`);
       const chapterOrder = extra ? chapters.length : order.get(key);
       if (card === undefined || chapterOrder === undefined) return [];
-      if ("facts" in card && card.facts && factsPaused(card.facts, now)) {
-        return [];
-      }
+      const facts = "facts" in card ? card.facts : undefined;
+      if (facts && factsPaused(facts, now)) return [];
       return [
         {
           ...row,
           version: card.version,
           place: card.place,
+          facts,
           chapterOrder,
           chapterStartedAt: startedAt.get(key) ?? 0,
         },
@@ -92,6 +92,13 @@ function liveCards(
         a.chapterOrder - b.chapterOrder ||
         a.place - b.place,
     );
+}
+
+/** A company card's words, which the lessons don't have */
+export function companyText(card: LiveCompanyCard | undefined) {
+  if (!card) return {};
+  const { company, question, answer, url, foundOn } = card;
+  return { company: { company, question, answer, url, foundOn } };
 }
 
 /** The queue a sitting would serve today, without the session's length limit. Company cards join only when their store is given. */

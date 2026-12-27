@@ -5,6 +5,7 @@ import {
   briefStanding,
   canonicalJson,
   certificationProblems,
+  dueOn,
   todayUtc,
 } from "@meritory/content";
 import { markdownText } from "@meritory/content/markdown";
@@ -78,6 +79,11 @@ export interface ServedFacts {
 /** Whether one of the facts is due for a recheck, or gone from the track */
 export function factsPaused(served: ServedFacts, now: Date): boolean {
   return briefStanding(served, served.known, todayUtc(now)).paused;
+}
+
+/** The UTC day the first of its facts is due for a recheck, or null when it leans on none */
+export function pausesOn(served: ServedFacts): string | null {
+  return served.known.map((fact) => dueOn(fact.checkedOn)).sort()[0] ?? null;
 }
 
 /** A chapter's cards, which recall needs to start and check reviews */

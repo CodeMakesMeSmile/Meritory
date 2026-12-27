@@ -104,6 +104,67 @@ export const RecallSessionResponse = Type.Object(
 );
 export type RecallSessionResponse = Static<typeof RecallSessionResponse>;
 
+/** Recall days one sync covers, today included */
+export const RECALL_AHEAD_DAYS = 7;
+
+/** Where a card stands with the scheduler, so a phone with no connection can work out what a rating does */
+export const RecallSchedule = Type.Object({
+  stability: Type.Number(),
+  stabilityFast: Type.Number(),
+  difficulty: Type.Number(),
+  state: Type.Integer(),
+  scheduleStatus: Type.String(),
+  reps: Count,
+  lapses: Count,
+  scheduledDays: Type.Number(),
+  learningStep: Type.Integer(),
+  dueAt: Time,
+  lastReviewAt: Type.Union([Time, Type.Null()]),
+});
+export type RecallSchedule = Static<typeof RecallSchedule>;
+
+/** One of the learner's recall days, with the rules that apply on it */
+export const RecallAheadDay = Type.Object({
+  /** The calendar date the day is named for */
+  date: Type.String(),
+  startsAt: Time,
+  endsAt: Time,
+  /** The recall target for ratings given that day, which an interview date can raise */
+  target: Type.Number(),
+  /** Reviews allowed that day, less the ones already done today, or null with no cap */
+  reviewsLeft: Type.Union([Count, Type.Null()]),
+});
+export type RecallAheadDay = Static<typeof RecallAheadDay>;
+
+export const RecallAheadCard = Type.Object({
+  trackId: Type.String(),
+  chapterId: Type.String(),
+  cardId: Type.String(),
+  version: Type.Integer({ minimum: 1 }),
+  /** The latest rating was Missed */
+  retry: Type.Boolean(),
+  schedule: RecallSchedule,
+  /** When the card is left out until a fact it leans on is checked again, or null when nothing sets one */
+  pausesAt: Type.Union([Time, Type.Null()]),
+  company: Type.Optional(CompanyCardText),
+});
+export type RecallAheadCard = Static<typeof RecallAheadCard>;
+
+export const RecallAheadResponse = Type.Object(
+  {
+    /** The server's time when this was put together */
+    madeAt: Time,
+    /** The scheduler these schedules came from. A phone with another one can't work ahead from them. */
+    schedulerVersion: Type.String(),
+    /** Today first */
+    days: Type.Array(RecallAheadDay),
+    /** Cards that come due in those days, soonest first, then the new cards today still allows */
+    cards: Type.Array(RecallAheadCard),
+  },
+  { $id: "RecallAheadResponse" },
+);
+export type RecallAheadResponse = Static<typeof RecallAheadResponse>;
+
 export const RecordReviewBody = Type.Object(
   {
     /** A UUID the app makes, so a retry is stored once */
