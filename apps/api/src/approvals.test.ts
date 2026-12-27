@@ -26,7 +26,12 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "./app.ts";
 import type { ServedContent } from "./content.ts";
 import type { CurrentSession } from "./session.ts";
-import { builtContent, LESSON_TRACK, lessonContent } from "./test-content.ts";
+import {
+  builtContent,
+  LESSON_CERTIFICATION,
+  LESSON_TRACK,
+  lessonContent,
+} from "./test-content.ts";
 
 const url = process.env.TEST_DATABASE_URL;
 const ORIGIN = "https://meritory.test";
@@ -175,6 +180,10 @@ describe.skipIf(!url)("lessons for approved accounts", () => {
     expect(
       (content.json() as ContentResponse).tracks.map((track) => track.id),
     ).toEqual(["sample"]);
+    // The sample's own certifications, and none from the lessons
+    expect(lessons.text).toContain(LESSON_CERTIFICATION);
+    expect(content.body).toContain('"certifications"');
+    expect(content.body).not.toContain(LESSON_CERTIFICATION);
     // Knowing the lessons' tag gets nothing more than the sample
     const guessed = await api.inject({
       method: "GET",
@@ -280,6 +289,7 @@ describe.skipIf(!url)("lessons for approved accounts", () => {
       );
       const content = await get(api, who, "/content");
       expect(content.headers.etag, who).toBe(`"${lessons.hash}"`);
+      expect(content.body, who).toContain(LESSON_CERTIFICATION);
       expect(
         (await get(api, who, `/tracks/${LESSON_TRACK}/skills`)).statusCode,
       ).toBe(200);

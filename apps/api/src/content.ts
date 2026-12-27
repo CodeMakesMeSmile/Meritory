@@ -4,6 +4,7 @@ import {
   type Bundle,
   briefStanding,
   canonicalJson,
+  certificationProblems,
   todayUtc,
 } from "@meritory/content";
 import { markdownText } from "@meritory/content/markdown";
@@ -266,6 +267,21 @@ export async function loadContent(file: string): Promise<ServedContent> {
     );
   }
 
+  // The build's own check of each link and name, which the schema can't make
+  const refused = data.tracks.flatMap((track, at) =>
+    (track.certifications ?? []).flatMap((entry, index) =>
+      certificationProblems(entry).map(
+        ({ field, message }) =>
+          `  /tracks/${at}/certifications/${index}/${field} ${message}`,
+      ),
+    ),
+  );
+  if (refused.length > 0) {
+    throw new Error(
+      `The content bundle at ${file} doesn't fit its schema. ${REBUILD}\n${refused.slice(0, SHOWN_ERRORS).join("\n")}`,
+    );
+  }
+
   // The same hash the build makes, so an edited or stale file is caught
   const hash = createHash("sha256")
     .update(canonicalJson(data.tracks))
@@ -304,7 +320,7 @@ export function registerContentRoutes(
     {
       schema: {
         summary:
-          "Every track's chapters, cards, exercises, and rubrics. Where lessons are for approved accounts, the others get the sample track.",
+          "Every track's chapters, cards, exercises, rubrics, and certifications. Where lessons are for approved accounts, the others get the sample track.",
         tags: ["content"],
         response: {
           200: ContentResponse,

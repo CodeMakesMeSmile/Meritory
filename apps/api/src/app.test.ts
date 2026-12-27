@@ -774,6 +774,9 @@ describe("content", () => {
     const [sample] = res.json().tracks;
     expect(sample.id).toBe("sample");
     expect(sample.chapters[0].id).toBe("splitting-amounts");
+    expect(
+      sample.certifications.map((entry: { id: string }) => entry.id),
+    ).toEqual(["ledger-basics-badge", "split-audit-test"]);
   });
 
   it("returns 401 without a session and lets no cache keep it", async () => {
