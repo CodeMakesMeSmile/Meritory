@@ -4,6 +4,7 @@ import {
   type RecallApi,
   type RecallResult,
   type ReviewToSave,
+  UNDO_ERRORS,
 } from "@meritory/recall-client";
 
 /** Where the phone keeps reviews that didn't reach the API yet */
@@ -76,6 +77,8 @@ interface Saved {
   /** The account these answers belong to, so no other account sends them */
   userId: string;
   reviews: Kept[];
+  /** Answers taken back here that the API may already have, so it's told too */
+  undos: string[];
   /** The latest answer this phone saved that earned a mark */
   markedAt: string | null;
 }
@@ -84,6 +87,7 @@ const empty = (userId: string): Saved => ({
   version: VERSION,
   userId,
   reviews: [],
+  undos: [],
   markedAt: null,
 });
 
@@ -144,6 +148,10 @@ function parse(text: string): { saved: Saved; bad: number } | null {
       version: VERSION,
       userId: file.userId,
       reviews,
+      // A file from before Undo worked offline has none
+      undos: Array.isArray(file.undos)
+        ? file.undos.filter((id) => typeof id === "string" && id !== "")
+        : [],
       markedAt: isTime(file.markedAt) ? file.markedAt : null,
     },
     bad: file.reviews.length - reviews.length,
@@ -187,21 +195,27 @@ const nothingDropped = (): Dropped => ({
 
 type Save = RecallApi["saveReview"];
 type SaveResult = Awaited<ReturnType<Save>>;
+type Undo = RecallApi["undoReview"];
 
 const FAILED: RecallResult<never> = { ok: false, reason: "failed" };
 
-/** One send that gives up after the limit, whatever the request itself does */
-async function timed(save: Save, review: ReviewToSave): Promise<SaveResult> {
+/** The API's own answers that settle an undo, so it isn't sent again */
+const UNDO_SETTLED: readonly string[] = Object.values(UNDO_ERRORS);
+
+/** One request that gives up after the limit, whatever the request itself does */
+async function timed<T>(
+  request: (signal: AbortSignal) => Promise<RecallResult<T>>,
+): Promise<RecallResult<T>> {
   const stop = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<SaveResult>((resolve) => {
+  const late = new Promise<RecallResult<T>>((resolve) => {
     timer = setTimeout(() => {
       stop.abort();
       resolve(FAILED);
     }, SEND_TIMEOUT_MS);
   });
   try {
-    return await Promise.race([save(review, { signal: stop.signal }), late]);
+    return await Promise.race([request(stop.signal), late]);
   } finally {
     clearTimeout(timer);
   }
@@ -249,6 +263,10 @@ export function createWaitingReviews(
   let dropped = nothingDropped();
   // Reviews whose own request is out right now, which aren't waiting yet
   const live = new Set<string>();
+  // Reviews a request has left with, so the API may have them even with no answer back
+  const tried = new Set<string>();
+  // Reviews taken back since a pass read its list, which it must not send or count
+  const takenBack = new Set<string>();
 
   function inTurn<T>(work: () => Promise<T>, failed: T): Promise<T> {
     const next = turn.then(work).catch(() => failed);
@@ -344,7 +362,8 @@ export function createWaitingReviews(
     saved: boolean,
     at = generation,
   ): Promise<boolean> {
-    if (saved) await onSaved(userId, review);
+    const counts = saved && !takenBack.has(review.id);
+    if (counts) await onSaved(userId, review);
     return change(userId, at, (file) => ({
       ...file,
       // A newer answer to the same card wins, so the older one isn't sent after it
@@ -352,21 +371,78 @@ export function createWaitingReviews(
         (kept) =>
           kept.id !== review.id &&
           !(
-            saved &&
+            counts &&
             sameCard(revive(kept), review) &&
             kept.answeredAt <= review.answeredAt.toISOString()
           ),
       ),
       markedAt:
-        saved && earnsMark(review)
+        counts && earnsMark(review)
           ? later(file.markedAt, review.answeredAt)
           : file.markedAt,
     }));
   }
 
+  /**
+   * Takes back an answer that's still held. One a request already left with may
+   * be saved with its reply lost, so its undo is kept to send as well. "sent"
+   * means it stopped waiting before this, and "failed" that nothing changed.
+   */
+  async function takeBack(
+    userId: string,
+    id: string,
+    at = generation,
+  ): Promise<"undone" | "sent" | "failed"> {
+    let held = false;
+    const written = await change(userId, at, (file) => {
+      held = file.reviews.some((kept) => kept.id === id);
+      if (!held) return file;
+      takenBack.add(id);
+      return {
+        ...file,
+        reviews: file.reviews.filter((kept) => kept.id !== id),
+        undos: tried.has(id) ? [...file.undos, id] : file.undos,
+      };
+    });
+    if (written) return held ? "undone" : "sent";
+    takenBack.delete(id);
+    return "failed";
+  }
+
+  /** Tells the API about answers taken back, and stops at the first that can't go */
+  async function sendUndos(
+    userId: string,
+    undo: Undo,
+    at: number,
+  ): Promise<SendResult["state"]> {
+    const { undos } = await view(userId);
+    for (const id of undos) {
+      if (at !== generation) return "waiting";
+      let result: Awaited<ReturnType<Undo>>;
+      try {
+        result = await timed((signal) => undo(id, { signal }));
+      } catch {
+        return "waiting";
+      }
+      if (at !== generation) return "waiting";
+      if (!result.ok) {
+        if (result.reason === "signed_out") return "signed_out";
+        if (!result.code || !UNDO_SETTLED.includes(result.code)) {
+          return "waiting";
+        }
+      }
+      await change(userId, at, (file) => ({
+        ...file,
+        undos: file.undos.filter((one) => one !== id),
+      }));
+    }
+    return "sent";
+  }
+
   async function sendAll(
     userId: string,
     save: Save,
+    undo: Undo,
     at: number,
   ): Promise<SendResult> {
     let refused = 0;
@@ -375,16 +451,20 @@ export function createWaitingReviews(
       dropped: refused,
     });
     const { reviews } = await view(userId, true);
+    // First, since only a card's latest rating can be undone and one here may be newer
+    const undone = await sendUndos(userId, undo, at);
+    if (undone !== "sent") return end(undone);
     const oldest = reviews
       .map(revive)
       .sort((a, b) => a.answeredAt.getTime() - b.answeredAt.getTime());
     for (const review of oldest) {
       if (at !== generation) return end("waiting");
       // Its own request is still out, so a second one would be wasted
-      if (live.has(review.id)) continue;
+      if (live.has(review.id) || takenBack.has(review.id)) continue;
+      tried.add(review.id);
       let result: SaveResult;
       try {
-        result = await timed(save, review);
+        result = await timed((signal) => save(review, { signal }));
       } catch {
         return end("waiting");
       }
@@ -404,7 +484,8 @@ export function createWaitingReviews(
         return end("waiting");
       }
     }
-    return end("sent");
+    // One may have been taken back while its request was out
+    return end(await sendUndos(userId, undo, at));
   }
 
   return {
@@ -430,6 +511,8 @@ export function createWaitingReviews(
     /** It reached the API, or won't ever, so it stops waiting */
     settle,
 
+    takeBack,
+
     /**
      * Keeps a review on the phone before its request leaves, and takes it off
      * once the API has answered for good. Kept says it's still on the phone.
@@ -443,9 +526,10 @@ export function createWaitingReviews(
       live.add(review.id);
       try {
         const held = await hold(userId, review, at);
+        tried.add(review.id);
         let result: SaveResult;
         try {
-          result = await send(review);
+          result = await timed((signal) => send(review, { signal }));
         } catch {
           result = FAILED;
         }
@@ -466,10 +550,14 @@ export function createWaitingReviews(
     },
 
     /** Sends what's waiting, oldest first, and stops at the first that can't go */
-    send(userId: string, save: Save): Promise<SendResult> {
+    send(
+      userId: string,
+      save: Save,
+      undo: Undo = async () => FAILED,
+    ): Promise<SendResult> {
       if (sending?.at === generation) return sending.pass;
       const at = generation;
-      const pass = sendAll(userId, save, at)
+      const pass = sendAll(userId, save, undo, at)
         // A screen waits on this, so nothing thrown may leave it hanging
         .catch((): SendResult => ({ state: "waiting", dropped: 0 }))
         .finally(() => {
@@ -574,9 +662,6 @@ export function droppedLine(dropped: Dropped): string | null {
   return lines.length > 0 ? lines.join(" ") : null;
 }
 
-/** What the sitting says under a rating that didn't save, by whether the phone kept it */
-export function unsavedText(rating: string, kept: boolean): string {
-  return kept
-    ? `The connection dropped before ${rating} reached us. Your answer is kept on this phone until it saves.`
-    : `The connection dropped before ${rating} reached us, and this phone couldn't keep your answer. Save again to record it.`;
-}
+/** What the sitting says under a rating that neither the API nor the phone has */
+export const unsavedText = (rating: string) =>
+  `The connection dropped before ${rating} reached us, and this phone couldn't keep your answer. Save again to record it.`;

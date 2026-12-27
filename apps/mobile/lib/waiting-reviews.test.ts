@@ -1,8 +1,9 @@
 import type { RecordResponse } from "@meritory/contracts";
-import type {
-  RecallApi,
-  RecallResult,
-  ReviewToSave,
+import {
+  type RecallApi,
+  type RecallResult,
+  type ReviewToSave,
+  UNDO_ERRORS,
 } from "@meritory/recall-client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { todayRecordLine, weekWithPending } from "./record";
@@ -126,6 +127,17 @@ const kept = (held: ReviewToSave) => ({
   ...held,
   answeredAt: held.answeredAt.toISOString(),
 });
+
+type Undo = RecallApi["undoReview"];
+const undone: Awaited<ReturnType<Undo>> = {
+  ok: true,
+  data: {
+    trackId: "sample",
+    chapterId: "splitting-amounts",
+    cardId: "c1",
+    dueAt: "2026-12-20T09:00:00Z",
+  },
+};
 
 type Save = RecallApi["saveReview"];
 type Saved = Awaited<ReturnType<Save>>;
@@ -484,13 +496,195 @@ describe("a rating saved from the sitting", () => {
     expect(sent.result).toBe(saved);
   });
 
-  it("words the failed save by whether the phone kept it", () => {
-    expect(unsavedText("Good", true)).toBe(
-      "The connection dropped before Good reached us. Your answer is kept on this phone until it saves.",
+  it("is kept when the connection stalls for 10 seconds", async () => {
+    vi.useFakeTimers();
+    const waiting = createWaitingReviews(memory());
+    const done = waiting.save(
+      ME,
+      review("r1", TODAY),
+      () => new Promise<Saved>(() => {}),
     );
-    expect(unsavedText("Good", false)).toBe(
+    await vi.advanceTimersByTimeAsync(SEND_TIMEOUT_MS);
+    expect(await done).toEqual({ result: offline, kept: true });
+  });
+
+  it("words a rating that neither the API nor the phone has", () => {
+    expect(unsavedText("Good")).toBe(
       "The connection dropped before Good reached us, and this phone couldn't keep your answer. Save again to record it.",
     );
+  });
+});
+
+describe("a rating taken back", () => {
+  /** Stores each rating once, as the API does, and can lose its reply on the way back */
+  const api = () => {
+    const state = {
+      saved: [] as string[],
+      undone: [] as string[],
+      /** Every request, in order */
+      heard: [] as string[],
+      loseReply: false,
+      cutOff: false,
+    };
+    const save: Save = async ({ id }) => {
+      if (state.cutOff) return offline;
+      state.heard.push(`save ${id}`);
+      if (state.undone.includes(id)) return { ok: true, data: null };
+      if (!state.saved.includes(id)) state.saved.push(id);
+      return state.loseReply ? offline : saved;
+    };
+    const undo: Undo = async (id) => {
+      if (state.cutOff) return offline;
+      state.heard.push(`undo ${id}`);
+      if (!state.saved.includes(id)) return turnedDown(UNDO_ERRORS.notFound);
+      state.saved = state.saved.filter((one) => one !== id);
+      state.undone.push(id);
+      return undone;
+    };
+    return Object.assign(state, { save, undo });
+  };
+
+  it("is gone from the phone, and the API never hears of it", async () => {
+    const server = api();
+    const waiting = createWaitingReviews(memory());
+    await waiting.hold(ME, review("r1", YESTERDAY, { cardId: "c2" }));
+    await waiting.hold(ME, review("r2", TODAY));
+    expect(await waiting.takeBack(ME, "r2")).toBe("undone");
+    expect((await waiting.list(ME)).map(({ id }) => id)).toEqual(["r1"]);
+    expect(await waiting.send(ME, server.save, server.undo)).toEqual({
+      state: "sent",
+      dropped: 0,
+    });
+    expect(server.heard).toEqual(["save r1"]);
+  });
+
+  it("is undone on the API too when its reply was lost, before the card's next rating", async () => {
+    const server = api();
+    const store = memory();
+    const waiting = createWaitingReviews(store);
+    server.loseReply = true;
+    const first = await waiting.save(ME, review("r1", TODAY), server.save);
+    expect(first.kept).toBe(true);
+    expect(server.saved).toEqual(["r1"]);
+
+    server.cutOff = true;
+    expect(await waiting.takeBack(ME, "r1")).toBe("undone");
+    expect(await waiting.list(ME, true)).toEqual([]);
+    await waiting.hold(ME, review("r2", new Date(TODAY.getTime() + 60_000)));
+    expect((await waiting.send(ME, server.save, server.undo)).state).toBe(
+      "waiting",
+    );
+
+    // The app closed and opened again before the connection came back
+    server.cutOff = false;
+    server.loseReply = false;
+    const later = createWaitingReviews(store);
+    expect((await later.send(ME, server.save, server.undo)).state).toBe("sent");
+    expect(server.heard).toEqual(["save r1", "undo r1", "save r2"]);
+    expect(server.saved).toEqual(["r2"]);
+    await later.send(ME, server.save, server.undo);
+    expect(server.heard).toHaveLength(3);
+  });
+
+  it("stops waiting when its request never arrived", async () => {
+    const server = api();
+    const waiting = createWaitingReviews(memory());
+    server.cutOff = true;
+    await waiting.save(ME, review("r1", TODAY), server.save);
+    await waiting.takeBack(ME, "r1");
+    server.cutOff = false;
+    await waiting.send(ME, server.save, server.undo);
+    await waiting.send(ME, server.save, server.undo);
+    expect(server.heard).toEqual(["undo r1"]);
+    expect(server.saved).toEqual([]);
+  });
+
+  it("doesn't count when it's taken back while a pass sends it", async () => {
+    const server = api();
+    const told: string[] = [];
+    const waiting = createWaitingReviews(memory(), async (_, { id }) => {
+      told.push(id);
+    });
+    await waiting.hold(ME, review("r1", YESTERDAY));
+    await waiting.hold(ME, review("r2", TODAY, { cardId: "c2" }));
+    const request = stalled();
+    const save = vi.fn<Save>(async (sent, options) => {
+      const answer = await server.save(sent, options);
+      return sent.id === "r1" ? request.result : answer;
+    });
+    const pass = waiting.send(ME, save, server.undo);
+    await vi.waitFor(() => expect(save).toHaveBeenCalled());
+    expect(await waiting.takeBack(ME, "r1")).toBe("undone");
+    // Read by the pass already, and not sent yet
+    expect(await waiting.takeBack(ME, "r2")).toBe("undone");
+    request.answer(saved);
+    expect(await pass).toEqual({ state: "sent", dropped: 0 });
+    expect(server.heard).toEqual(["save r1", "undo r1"]);
+    expect(told).toEqual([]);
+    expect(await waiting.markedAt(ME)).toBeNull();
+  });
+
+  it("is left to the API once it was sent", async () => {
+    const server = api();
+    const waiting = createWaitingReviews(memory());
+    await waiting.hold(ME, review("r1", TODAY));
+    await waiting.send(ME, server.save, server.undo);
+    expect(await waiting.takeBack(ME, "r1")).toBe("sent");
+    await waiting.send(ME, server.save, server.undo);
+    expect(server.heard).toEqual(["save r1"]);
+  });
+
+  it("still waits and still counts when the phone can't write", async () => {
+    const server = api();
+    const store = memory();
+    const waiting = createWaitingReviews(store);
+    await waiting.hold(ME, review("r1", TODAY));
+    store.failWrite = true;
+    expect(await waiting.takeBack(ME, "r1")).toBe("failed");
+    store.failWrite = false;
+    expect(await waiting.list(ME)).toHaveLength(1);
+    await waiting.send(ME, server.save, server.undo);
+    expect(server.saved).toEqual(["r1"]);
+    expect(await waiting.markedAt(ME)).toEqual(TODAY);
+  });
+
+  it("writes nothing back after a sign-out", async () => {
+    const store = memory();
+    const waiting = createWaitingReviews(store);
+    await waiting.hold(ME, review("r1", TODAY));
+    const before = waiting.generation();
+    await waiting.clear();
+    expect(await waiting.takeBack(ME, "r1", before)).toBe("failed");
+    expect(store.text).toBeNull();
+  });
+
+  it("asks once more only when the API might still take the undo", async () => {
+    const waitingFor = async (answer: Awaited<ReturnType<Undo>>) => {
+      const waiting = createWaitingReviews(
+        memory(
+          fileOf(ME, [kept(review("r2", TODAY))], { undos: ["r1", "", 5] }),
+        ),
+      );
+      const save = vi.fn<Save>(async () => saved);
+      const undo = vi.fn<Undo>(async () => answer);
+      const { state } = await waiting.send(ME, save, undo);
+      expect(undo.mock.calls.map(([id]) => id)).toEqual(["r1"]);
+      return { state, saves: save.mock.calls.length };
+    };
+    for (const code of Object.values(UNDO_ERRORS)) {
+      expect(await waitingFor(turnedDown(code))).toEqual({
+        state: "sent",
+        saves: 1,
+      });
+    }
+    // An address that doesn't exist answers this too, so it settles nothing
+    for (const answer of [offline, turnedDown("not_found")]) {
+      expect(await waitingFor(answer)).toEqual({ state: "waiting", saves: 0 });
+    }
+    expect(await waitingFor({ ok: false, reason: "signed_out" })).toEqual({
+      state: "signed_out",
+      saves: 0,
+    });
   });
 });
 

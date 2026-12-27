@@ -23,7 +23,7 @@ const STILL_WAITING: SendResult = { state: "waiting", dropped: 0 };
 /** Sends what's held, and stops waiting after the limit while the send carries on */
 export function sendHeld(userId: string): Promise<SendResult> {
   return within(
-    waitingReviews.send(userId, recallApi.saveReview),
+    waitingReviews.send(userId, recallApi.saveReview, recallApi.undoReview),
     SCREEN_WAIT_MS,
     STILL_WAITING,
   );
