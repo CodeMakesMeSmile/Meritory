@@ -44,6 +44,8 @@ export const RecallDueResponse = Type.Object(
     dueTomorrow: Count,
     /** Due cards that were already due before today's recall day began */
     overdue: Count,
+    /** When today's recall day began, which is 23 or 25 hours before its end when the clocks change */
+    dayStartedAt: Type.Optional(Time),
     /** When today's recall day ends, at 4 a.m. local time */
     dayEndsAt: Time,
     chapters: Type.Array(
@@ -189,6 +191,10 @@ export type InterviewDateResponse = Static<typeof InterviewDateResponse>;
 
 /** Error codes the recall routes answer with */
 export const RECALL_ERRORS = {
+  /** The card left the lessons, or the answer is for a version the server doesn't have */
+  cardGone: "recall_card_gone",
+  /** The card's chapter was never started for this learner */
+  notStarted: "recall_not_started",
   idReused: "review_id_reused",
   reviewUndone: "review_undone",
   notLatest: "not_latest_review",

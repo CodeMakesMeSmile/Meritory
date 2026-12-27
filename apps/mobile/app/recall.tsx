@@ -8,6 +8,7 @@ import { Sitting } from "../components/recall/sitting";
 import { Screen } from "../components/screen";
 import { fetchContent, recallApi } from "../lib/api";
 import { useSession } from "../lib/session";
+import { sendHeld } from "../lib/waiting-files";
 
 type Load =
   | { state: "loading" }
@@ -16,11 +17,18 @@ type Load =
 
 export default function Recall() {
   const router = useRouter();
-  const { signOut } = useSession();
+  const { user, endSession } = useSession();
+  const userId = user?.id ?? null;
   const [load, setLoad] = useState<Load>({ state: "loading" });
 
   const start = useCallback(async () => {
+    if (userId === null) return;
     setLoad({ state: "loading" });
+    // Answers held from before go first, so the cards they rated aren't served again
+    if ((await sendHeld(userId)).state === "signed_out") {
+      endSession();
+      return;
+    }
     const [content, session] = await Promise.all([
       fetchContent(),
       recallApi.loadSession({ company: true }),
@@ -29,7 +37,7 @@ export default function Recall() {
       const signedOut =
         (!content.ok && content.reason === "signed_out") ||
         (!session.ok && session.reason === "signed_out");
-      if (signedOut) signOut();
+      if (signedOut) endSession();
       else setLoad({ state: "failed" });
       return;
     }
@@ -38,7 +46,7 @@ export default function Recall() {
       items: sittingCards(content.content, session.data),
       loadedAt: new Date(),
     });
-  }, [signOut]);
+  }, [userId, endSession]);
 
   useEffect(() => {
     void start();
@@ -80,12 +88,13 @@ export default function Recall() {
           <Button label="Back to Home" onPress={home} />
         </View>
       )}
-      {load.state === "ready" && load.items.length > 0 && (
+      {load.state === "ready" && load.items.length > 0 && userId !== null && (
         <Sitting
           items={load.items}
           loadedAt={load.loadedAt}
+          userId={userId}
           onLeave={home}
-          onSignedOut={signOut}
+          onSignedOut={endSession}
         />
       )}
     </Screen>

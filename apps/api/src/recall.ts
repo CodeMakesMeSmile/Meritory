@@ -145,6 +145,7 @@ export async function recallDue(
     reviewsLeftToday: day.limits.reviewsLeft ?? null,
     dueTomorrow,
     overdue,
+    dayStartedAt: day.start.toISOString(),
     dayEndsAt: tomorrow.toISOString(),
     chapters: [...counts]
       .filter(([key]) => started.has(key))
@@ -388,8 +389,9 @@ export async function registerRecallRoutes(
               .findChapter(body.trackId, body.chapterId)
               ?.cards.find((card) => card.id === body.cardId)?.version;
       if (version === undefined || body.cardVersion > version) {
+        // Its own code, so a client can tell it from an address that doesn't exist
         return refuse(reply, 404, {
-          code: "not_found",
+          code: RECALL_ERRORS.cardGone,
           message: "That card doesn't exist.",
         });
       }
@@ -411,7 +413,7 @@ export async function registerRecallRoutes(
       );
       if (result.kind === "not_found") {
         return refuse(reply, 404, {
-          code: "not_found",
+          code: RECALL_ERRORS.notStarted,
           message: "Start recall on this card's chapter first.",
         });
       }

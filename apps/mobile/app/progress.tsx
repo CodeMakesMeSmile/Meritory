@@ -1,12 +1,21 @@
-import type { ProgressResponse } from "@meritory/contracts";
+import type {
+  MarksResponse,
+  ProgressResponse,
+  RecordResponse,
+  Stamp,
+} from "@meritory/contracts";
 import { space, touchTarget } from "@meritory/design-tokens";
 import {
   dueLine,
   evidenceLine,
   missedLine,
+  type NamedTrack,
+  namedTracks,
   PRACTICE_COLUMNS,
   type PracticeRow,
   practiceRows,
+  type RankRow,
+  rankRows,
   recalledPercent,
 } from "@meritory/recall-client";
 import { useFocusEffect, useRouter } from "expo-router";
@@ -16,20 +25,38 @@ import { AppText } from "../components/app-text";
 import { Button } from "../components/button";
 import { CountSquares } from "../components/count-squares";
 import { Heading } from "../components/heading";
+import {
+  RanksSection,
+  RecordSection,
+  StampsSection,
+} from "../components/progress/record-sections";
 import { Scale } from "../components/scale";
 import { Screen } from "../components/screen";
 import { TextLink } from "../components/text-link";
-import { fetchContent, recallApi } from "../lib/api";
+import { fetchContent, recallApi, recordApi } from "../lib/api";
 import { useSession } from "../lib/session";
 import { useTheme } from "../lib/theme";
+import { deviceTimeZone, shownTimeZone } from "../lib/time-zone";
+import { heldReviews, sendHeld, waitingReviews } from "../lib/waiting-files";
+import { droppedLine, waitingLine } from "../lib/waiting-reviews";
 
 type Load =
   | { state: "loading" }
-  | { state: "failed" }
-  | ({ state: "ready"; rows: PracticeRow[] } & Pick<
-      ProgressResponse,
-      "recall" | "gates"
-    >);
+  | { state: "failed"; waiting: number }
+  | ({
+      state: "ready";
+      rows: PracticeRow[];
+      ranks: RankRow[];
+      tracks: NamedTrack[];
+      /** Each of these says in its own section when it didn't load */
+      record: RecordResponse | null;
+      marks: MarksResponse | null;
+      stamps: Stamp[] | null;
+      /** The account's zone, or null when it didn't load */
+      timeZone: string | null;
+      pending: boolean;
+      waiting: number;
+    } & Pick<ProgressResponse, "recall" | "gates">);
 
 function Recall({ recall }: { recall: ProgressResponse["recall"] }) {
   const percent = recalledPercent(recall);
@@ -154,30 +181,60 @@ function Gates({ gates }: { gates: ProgressResponse["gates"] }) {
 
 export default function Progress() {
   const router = useRouter();
-  const { signOut } = useSession();
+  const { user, endSession } = useSession();
+  const userId = user?.id ?? null;
   const [load, setLoad] = useState<Load>({ state: "loading" });
+  /** Held answers that stopped waiting unsaved, said until the next clean send */
+  const [dropped, setDropped] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
-    const [content, progress] = await Promise.all([
-      fetchContent(),
-      recallApi.loadProgress(),
-    ]);
+    if (userId === null) return;
+    // Sent before the reads, so the record has every review that could be saved
+    if ((await sendHeld(userId)).state === "signed_out") {
+      endSession();
+      return;
+    }
+    setDropped(droppedLine(waitingReviews.takeDropped()));
+    const [content, progress, record, marks, stamps, me, held] =
+      await Promise.all([
+        fetchContent(),
+        recallApi.loadProgress(),
+        recordApi.readRecord(),
+        recordApi.readMarks(),
+        recordApi.readStamps(),
+        recallApi.loadMe(),
+        waitingReviews.list(userId),
+      ]);
     if (!content.ok || !progress.ok) {
       const signedOut =
         (!content.ok && content.reason === "signed_out") ||
         (!progress.ok && progress.reason === "signed_out");
-      if (signedOut) signOut();
-      else setLoad({ state: "failed" });
+      if (signedOut) endSession();
+      else setLoad({ state: "failed", waiting: held.length });
       return;
     }
-    const { recall, tracks, gates } = progress.data;
+    // Only a held review needs to know where today ends
+    const due = held.length > 0 ? await recallApi.loadDue() : null;
+    const { waiting, pending } = await heldReviews(
+      userId,
+      due?.ok ? due.data : null,
+    );
+    const { recall, tracks, gates, ranks } = progress.data;
     setLoad({
       state: "ready",
       recall,
       gates,
       rows: practiceRows(content.content.tracks, tracks),
+      ranks: rankRows(content.content.tracks, ranks),
+      tracks: namedTracks(content.content.tracks),
+      record: record.ok ? record.data : null,
+      marks: marks.ok ? marks.data : null,
+      stamps: stamps.ok ? stamps.data.stamps : null,
+      timeZone: me.ok ? me.data.timeZone : null,
+      pending,
+      waiting,
     });
-  }, [signOut]);
+  }, [userId, endSession]);
 
   useFocusEffect(
     useCallback(() => {
@@ -195,6 +252,15 @@ export default function Progress() {
           Recall and practice from the last 30 days
         </AppText>
       </Heading>
+      {dropped && (
+        <AppText
+          variant="small"
+          color="textSecondary"
+          accessibilityLiveRegion="polite"
+        >
+          {dropped}
+        </AppText>
+      )}
 
       {load.state === "loading" && (
         <AppText
@@ -212,6 +278,11 @@ export default function Progress() {
           <AppText variant="small" color="textSecondary">
             Check your connection, then try again. Nothing you've done is lost.
           </AppText>
+          {load.waiting > 0 && (
+            <AppText variant="small" color="textSecondary">
+              {waitingLine(load.waiting)}
+            </AppText>
+          )}
           <Button
             label="Try again"
             variant="secondary"
@@ -225,9 +296,21 @@ export default function Progress() {
 
       {load.state === "ready" && (
         <>
+          <RecordSection
+            record={load.record}
+            marks={load.marks}
+            pending={load.pending}
+            waiting={load.waiting}
+          />
           <Recall recall={load.recall} />
           <Practice rows={load.rows} />
           <Gates gates={load.gates} />
+          <RanksSection rows={load.ranks} />
+          <StampsSection
+            stamps={load.stamps}
+            tracks={load.tracks}
+            timeZone={shownTimeZone(load.timeZone, deviceTimeZone())}
+          />
         </>
       )}
 

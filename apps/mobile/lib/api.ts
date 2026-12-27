@@ -2,6 +2,7 @@ import { createRecallApi } from "@meritory/recall-client";
 import { authClient, webOrigin } from "./auth-client";
 import { loadContent } from "./content-copy";
 import { contentFiles } from "./content-files";
+import { createRecordApi } from "./record-api";
 
 const base = () => `${webOrigin()}/api/v1`;
 
@@ -15,6 +16,11 @@ export const recallApi = createRecallApi({
   baseUrl: base(),
   headers: sessionHeaders,
   credentials: "omit",
+});
+
+export const recordApi = createRecordApi({
+  baseUrl: base(),
+  headers: sessionHeaders,
 });
 
 export const fetchContent = () =>

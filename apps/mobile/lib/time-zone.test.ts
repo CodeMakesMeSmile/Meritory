@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createTimeZoneSync } from "./time-zone";
+import { createTimeZoneSync, shownTimeZone } from "./time-zone";
 
 const saved = { ok: true as const, data: undefined };
 
@@ -50,5 +50,18 @@ describe("phone time zone", () => {
     const save = vi.fn(async (_zone: string) => saved);
     await createTimeZoneSync(save).sync(null);
     expect(save).not.toHaveBeenCalled();
+  });
+});
+
+describe("the zone dates show in", () => {
+  it("is the account's, like on the website", () => {
+    expect(shownTimeZone("America/Toronto", "Europe/Paris")).toBe(
+      "America/Toronto",
+    );
+  });
+
+  it("is the phone's only while the account's hasn't loaded", () => {
+    expect(shownTimeZone(null, "Europe/Paris")).toBe("Europe/Paris");
+    expect(shownTimeZone(null, null)).toBe("UTC");
   });
 });

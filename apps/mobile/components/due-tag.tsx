@@ -3,16 +3,22 @@ import { StyleSheet, View } from "react-native";
 import { useTheme } from "../lib/theme";
 import { AppText } from "./app-text";
 
-/** The ruled tag on anything due, like the website's */
-export function DueTag() {
+/** The ruled tag on anything due, such as a card or a rank to recheck */
+export function DueTag({
+  label = "DUE",
+  spoken = "Due today",
+}: {
+  label?: string;
+  spoken?: string;
+}) {
   const theme = useTheme();
   return (
     <View
-      accessibilityLabel="Due today"
+      accessibilityLabel={spoken}
       style={[styles.tag, { borderColor: theme.borderDefault }]}
     >
       <View style={[styles.square, { backgroundColor: theme.textSecondary }]} />
-      <AppText variant="numeric">DUE</AppText>
+      <AppText variant="numeric">{label.toUpperCase()}</AppText>
     </View>
   );
 }

@@ -208,7 +208,7 @@ function ChapterRow({ chapter }: { chapter: ChapterView }) {
 
 export default function SkillMap() {
   const router = useRouter();
-  const { signOut } = useSession();
+  const { endSession } = useSession();
   const [tracks, setTracks] = useState<Track[] | null>(null);
   const [track, setTrack] = useState<Track | null>(null);
   const [levels, setLevels] = useState<Levels>({ state: "loading" });
@@ -220,7 +220,7 @@ export default function SkillMap() {
       setLevels({ state: "loading" });
       const skills = await recallApi.loadSkills(picked.id);
       if (!skills.ok) {
-        if (skills.reason === "signed_out") signOut();
+        if (skills.reason === "signed_out") endSession();
         else setLevels({ state: "failed" });
         return;
       }
@@ -229,13 +229,13 @@ export default function SkillMap() {
         chapters: phoneChapters(picked, skills.data),
       });
     },
-    [signOut],
+    [endSession],
   );
 
   const refresh = useCallback(async () => {
     const content = await fetchContent();
     if (!content.ok) {
-      if (content.reason === "signed_out") signOut();
+      if (content.reason === "signed_out") endSession();
       else setLevels({ state: "failed" });
       return;
     }
@@ -245,7 +245,7 @@ export default function SkillMap() {
       list.find((item) => item.id === pickedId.current) ?? list[0] ?? null;
     setTrack(picked);
     if (picked) await loadLevels(picked);
-  }, [signOut, loadLevels]);
+  }, [endSession, loadLevels]);
 
   useFocusEffect(
     useCallback(() => {
