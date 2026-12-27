@@ -1,11 +1,16 @@
 import type {
+  ApproachBody,
   FinishPracticeBody,
   PracticeListResponse,
   PracticeSession,
   PracticeTimeBody,
   PracticeTimeResponse,
+  RehearsalCodeBody,
   StartPracticeBody,
+  SubmitRehearsalResponse,
 } from "@meritory/contracts";
+
+import { hearServerClock } from "./server-clock";
 
 export type PracticeOutcome<T> =
   | { ok: true; value: T }
@@ -14,10 +19,11 @@ export type PracticeOutcome<T> =
 async function send<T>(
   path: string,
   init: { method: "GET" | "POST"; body?: unknown; keepalive?: boolean },
+  area: "practice" | "code" = "practice",
 ): Promise<PracticeOutcome<T>> {
   let res: Response;
   try {
-    res = await fetch(`/api/v1/practice/${path}`, {
+    res = await fetch(`/api/v1/${area}/${path}`, {
       method: init.method,
       cache: "no-store",
       headers:
@@ -30,6 +36,8 @@ async function send<T>(
   } catch {
     return { ok: false, reason: "offline" };
   }
+  // Every reply says what the server's clock reads, which a rehearsal counts down by
+  hearServerClock(res.headers.get("date"));
   if (res.status === 401) return { ok: false, reason: "signed_out" };
   if (res.status === 204) return { ok: true, value: null as T };
   let data: unknown = null;
@@ -79,6 +87,32 @@ export function draftPractice(id: string, answer: string) {
     body: { answer },
     keepalive: true,
   });
+}
+
+/** Keeps a coding rehearsal's plan and cost, which opens its editor */
+export function saveApproach(id: string, body: ApproachBody) {
+  return send<PracticeSession>(`sessions/${encodeURIComponent(id)}/approach`, {
+    method: "POST",
+    body,
+  });
+}
+
+/** Keeps a coding rehearsal's code as written so far, also while the page is closing */
+export function draftCode(id: string, body: RehearsalCodeBody) {
+  return send<null>(`sessions/${encodeURIComponent(id)}/code`, {
+    method: "POST",
+    body,
+    keepalive: true,
+  });
+}
+
+/** Locks a coding rehearsal's code, which runs its hidden tests once */
+export function submitRehearsal(id: string, body: RehearsalCodeBody) {
+  return send<SubmitRehearsalResponse>(
+    `rehearsals/${encodeURIComponent(id)}/submit`,
+    { method: "POST", body },
+    "code",
+  );
 }
 
 export function finishPractice(id: string, body: FinishPracticeBody) {

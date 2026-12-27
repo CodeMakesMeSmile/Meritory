@@ -1,7 +1,7 @@
-/** Calendar months a fact stays current after its sources were checked */
+/** Calendar months a fact or a certification stays current after its sources were checked */
 export const RECHECK_MONTHS = 6;
 
-/** How far ahead the recheck report looks for facts coming due */
+/** How far ahead the recheck report looks for what's coming due */
 export const DUE_SOON_DAYS = 30;
 
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;

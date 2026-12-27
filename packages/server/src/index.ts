@@ -62,7 +62,11 @@ export {
   PROVIDERS,
   type ProviderConfig,
 } from "./auth/providers.ts";
-export { PURGE_INTERVAL_MS, purgeExpired } from "./auth/purge.ts";
+export {
+  PURGE_INTERVAL_MS,
+  purgeExpired,
+  UNCONFIRMED_ACCOUNT_DAYS,
+} from "./auth/purge.ts";
 export {
   createSignInMethods,
   type SignInMethodStore,
@@ -143,6 +147,9 @@ export {
   type NewRun,
   type PracticeLimits,
   type PracticeStore,
+  type RehearsalCode,
+  type RehearsalWork,
+  rehearsalWork,
   type ScheduledCheck,
   type StoredPracticeSession,
   type StoredPracticeSummary,

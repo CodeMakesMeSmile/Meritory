@@ -1,5 +1,10 @@
 import { access, appendFile } from "node:fs/promises";
 import path from "node:path";
+import {
+  type LoadedCertification,
+  loadTrackCertifications,
+} from "./certifications.ts";
+import type { Source } from "./fact.ts";
 import { formatProblem, type LoadedFact, loadTrackFacts } from "./load.ts";
 import {
   DUE_SOON_DAYS,
@@ -10,8 +15,50 @@ import {
 } from "./recheck.ts";
 import type { Problem } from "./yaml-file.ts";
 
-type Report = RecheckReport<LoadedFact>;
-type Item = Due<LoadedFact>;
+/** Anything with a checked date and a place in a file */
+type Dated = {
+  id: string;
+  checkedOn: string;
+  file: string;
+  line: number | null;
+};
+
+/** How the report names one kind of dated item */
+export type Kind<T extends Dated> = {
+  one: string;
+  many: string;
+  /** The heading of the column that holds its group */
+  groupHeading: string;
+  /** Its category, or who runs it */
+  group: (item: T) => string;
+  /** Every page to read again */
+  sources: (item: T) => Source[];
+};
+
+export const FACTS: Kind<LoadedFact> = {
+  one: "fact",
+  many: "facts",
+  groupHeading: "Category",
+  group: (fact) => fact.category,
+  sources: (fact) => fact.sources,
+};
+
+export const CERTIFICATIONS: Kind<LoadedCertification> = {
+  one: "certification",
+  many: "certifications",
+  groupHeading: "Provider",
+  group: (certification) => certification.provider,
+  sources: ({ link, name, sources }) =>
+    sources.some((source) => source.url === link.url)
+      ? sources
+      : [{ url: link.url, title: name }, ...sources],
+};
+
+type Report<T extends Dated> = RecheckReport<T>;
+type Item<T extends Dated> = Due<T>;
+
+const capital = (text: string) =>
+  `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 
 // GitHub's own escaping for workflow commands, so text can't end a command or start a new one
 export function escapeData(text: string): string {
@@ -29,48 +76,53 @@ function relativeFile(file: string, root: string): string {
   return path.relative(root, file).replaceAll(path.sep, "/");
 }
 
-function where(item: Item, root: string): string {
+function where<T extends Dated>(item: Item<T>, root: string): string {
   const file = relativeFile(item.fact.file, root);
   return item.fact.line === null ? file : `${file}:${item.fact.line}`;
 }
 
-const facts = (count: number) =>
-  count === 1 ? "1 fact is" : `${count} facts are`;
-
 /** The report as plain text for a terminal */
-export function formatText(report: Report, root: string): string {
+export function formatText<T extends Dated>(
+  report: Report<T>,
+  root: string,
+  kind: Kind<T>,
+): string {
   if (report.overdue.length === 0 && report.dueSoon.length === 0) {
-    return `No facts are due for a recheck in the next ${DUE_SOON_DAYS} days.`;
+    return `No ${kind.many} are due for a recheck in the next ${DUE_SOON_DAYS} days.`;
   }
+  const count = (items: Item<T>[]) =>
+    items.length === 1
+      ? `1 ${kind.one} is`
+      : `${items.length} ${kind.many} are`;
   const lines: string[] = [];
-  const section = (heading: string, items: Item[]) => {
+  const section = (heading: string, items: Item<T>[]) => {
     if (items.length === 0) return;
     if (lines.length > 0) lines.push("");
     lines.push(heading);
     for (const item of items) {
       lines.push(
-        `  ${item.fact.id} (${item.fact.category}), due ${item.dueOn}`,
+        `  ${item.fact.id} (${kind.group(item.fact)}), due ${item.dueOn}`,
         `    checked on ${item.fact.checkedOn} in ${where(item, root)}`,
-        ...item.fact.sources.map((source) => `    ${source.url}`),
+        ...kind.sources(item.fact).map((source) => `    ${source.url}`),
       );
     }
   };
   section(
-    `${facts(report.overdue.length)} past the recheck date and hidden from learners:`,
+    `${count(report.overdue)} past the recheck date and hidden from learners:`,
     report.overdue,
   );
   section(
-    `${facts(report.dueSoon.length)} due within ${DUE_SOON_DAYS} days:`,
+    `${count(report.dueSoon)} due within ${DUE_SOON_DAYS} days:`,
     report.dueSoon,
   );
   return lines.join("\n");
 }
 
-function annotation(
+function annotation<T extends Dated>(
   level: "warning" | "notice",
   title: string,
   message: string,
-  item: Item,
+  item: Item<T>,
   root: string,
 ): string {
   const properties = [
@@ -81,16 +133,22 @@ function annotation(
   return `::${level} ${properties.join(",")}::${escapeData(message)}`;
 }
 
-const sources = (item: Item) =>
-  item.fact.sources.map((source) => source.url).join(", ");
-
-/** Warnings for overdue facts and notices for facts due soon */
-export function formatAnnotations(report: Report, root: string): string[] {
+/** Warnings for overdue items and notices for items due soon */
+export function formatAnnotations<T extends Dated>(
+  report: Report<T>,
+  root: string,
+  kind: Kind<T>,
+): string[] {
+  const sources = (item: Item<T>) =>
+    kind
+      .sources(item.fact)
+      .map((source) => source.url)
+      .join(", ");
   return [
     ...report.overdue.map((item) =>
       annotation(
         "warning",
-        "Fact past its recheck date",
+        `${capital(kind.one)} past its recheck date`,
         `${item.fact.id} was due on ${item.dueOn} and is hidden from learners. Checked on ${item.fact.checkedOn}. Sources: ${sources(item)}`,
         item,
         root,
@@ -99,7 +157,7 @@ export function formatAnnotations(report: Report, root: string): string[] {
     ...report.dueSoon.map((item) =>
       annotation(
         "notice",
-        "Fact due for a recheck",
+        `${capital(kind.one)} due for a recheck`,
         `${item.fact.id} is due on ${item.dueOn}. Checked on ${item.fact.checkedOn}. Sources: ${sources(item)}`,
         item,
         root,
@@ -129,13 +187,14 @@ function link(title: string, url: string): string {
 }
 
 /** The report as Markdown for a CI job summary */
-export function formatSummary(
-  report: Report,
+export function formatSummary<T extends Dated>(
+  report: Report<T>,
   root: string,
   today: string,
+  kind: Kind<T>,
 ): string {
   const lines = [
-    "## Facts due for a recheck",
+    `## ${capital(kind.many)} due for a recheck`,
     "",
     `Report for ${today} (UTC), looking ${DUE_SOON_DAYS} days ahead.`,
     "",
@@ -149,15 +208,16 @@ export function formatSummary(
     return `${lines.join("\n")}\n`;
   }
   lines.push(
-    "| Status | Due on | Fact | Category | Checked on | Where | Sources |",
+    `| Status | Due on | ${capital(kind.one)} | ${kind.groupHeading} | Checked on | Where | Sources |`,
     "| --- | --- | --- | --- | --- | --- | --- |",
   );
   for (const [status, item] of rows) {
-    const links = item.fact.sources
+    const links = kind
+      .sources(item.fact)
       .map((source) => link(source.title, source.url))
       .join("<br>");
     lines.push(
-      `| ${status} | ${item.dueOn} | \`${cell(item.fact.id)}\` | ${cell(item.fact.category)} | ${item.fact.checkedOn} | ${cell(where(item, root))} | ${links} |`,
+      `| ${status} | ${item.dueOn} | \`${cell(item.fact.id)}\` | ${cell(kind.group(item.fact))} | ${item.fact.checkedOn} | ${cell(where(item, root))} | ${links} |`,
     );
   }
   return `${lines.join("\n")}\n`;
@@ -200,10 +260,11 @@ async function withTrackFiles(folders: string[]): Promise<string[]> {
 const tracks = (count: number) => (count === 1 ? "1 track" : `${count} tracks`);
 
 /**
- * Prints the recheck report for every track and returns the exit code. Overdue
- * facts only fail a strict run, since learners already can't see them. Content
- * with problems always fails, so the report never runs on half-loaded files,
- * and so does finding no tracks, so a wrong folder can't pass by checking nothing.
+ * Prints the recheck report for every track's facts and certifications, and
+ * returns the exit code. Overdue ones only fail a strict run, since learners
+ * already can't see them. Content with problems always fails, so the report
+ * never runs on half-loaded files, and so does finding no tracks, so a wrong
+ * folder can't pass by checking nothing.
  */
 export async function runRecheck({
   trackDirs,
@@ -221,11 +282,16 @@ export async function runRecheck({
     return 1;
   }
   const facts: LoadedFact[] = [];
+  const certifications: LoadedCertification[] = [];
   const problems: Problem[] = [];
   for (const trackDir of checked) {
     const loaded = await loadTrackFacts(trackDir, today);
     facts.push(...loaded.facts);
     problems.push(...loaded.problems);
+    // The build checks their skills, which needs every chapter read
+    const listed = await loadTrackCertifications(trackDir, { today });
+    certifications.push(...listed.certifications);
+    problems.push(...listed.problems);
   }
   if (problems.length > 0) {
     for (const problem of problems) {
@@ -242,14 +308,26 @@ export async function runRecheck({
   }
 
   const report = recheckReport(facts, today);
-  const read = facts.length === 1 ? "1 fact" : `${facts.length} facts`;
-  out(`Checked ${read} in ${tracks(checked.length)}.`);
-  out(formatText(report, root));
+  const listed = recheckReport(certifications, today);
+  const read = (count: number, kind: { one: string; many: string }) =>
+    count === 1 ? `1 ${kind.one}` : `${count} ${kind.many}`;
+  out(
+    `Checked ${read(facts.length, FACTS)} and ${read(certifications.length, CERTIFICATIONS)} in ${tracks(checked.length)}.`,
+  );
+  out(formatText(report, root, FACTS));
+  out(formatText(listed, root, CERTIFICATIONS));
   if (github) {
-    for (const line of formatAnnotations(report, root)) out(line);
+    for (const line of formatAnnotations(report, root, FACTS)) out(line);
+    for (const line of formatAnnotations(listed, root, CERTIFICATIONS)) {
+      out(line);
+    }
     if (summaryFile) {
-      await appendFile(summaryFile, formatSummary(report, root, today));
+      await appendFile(
+        summaryFile,
+        `${formatSummary(report, root, today, FACTS)}\n${formatSummary(listed, root, today, CERTIFICATIONS)}`,
+      );
     }
   }
-  return strict && report.overdue.length > 0 ? 1 : 0;
+  const overdue = report.overdue.length + listed.overdue.length;
+  return strict && overdue > 0 ? 1 : 0;
 }

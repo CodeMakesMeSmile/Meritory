@@ -81,6 +81,7 @@ export async function registerRecordRoutes(
         practiceDays: record.thisWeek.practiceDays,
         goal: record.thisWeek.goal,
         away: record.thisWeek.away,
+        todayCounts: record.thisWeek.todayCounts,
       },
       awayWeeksLeft: record.awayWeeksLeft,
       awayWeeks: record.upcomingAway,

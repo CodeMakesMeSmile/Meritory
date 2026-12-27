@@ -7,6 +7,7 @@ import {
   savePracticeTime,
   startPractice,
 } from "./practice-api";
+import { forgetServerClock, serverNow } from "./server-clock";
 
 const ID = "6eb9b581-dd5d-4009-9975-04eccd55e61a";
 
@@ -92,5 +93,47 @@ describe("practice api", () => {
       ok: false,
       reason: "offline",
     });
+  });
+});
+
+describe("the server's clock", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+    forgetServerClock();
+  });
+
+  it("is taken from each reply, whatever the reply says", async () => {
+    // The device's clock is 5 minutes fast
+    vi.useFakeTimers({ now: Date.parse("2026-12-15T15:05:00Z") });
+    for (const status of [200, 404, 401]) {
+      forgetServerClock();
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(
+          async () =>
+            new Response(JSON.stringify({ id: ID }), {
+              status,
+              headers: { date: "Tue, 15 Dec 2026 15:00:00 GMT" },
+            }),
+        ),
+      );
+      await getPractice(ID);
+      expect(serverNow(), String(status)).toBe(
+        Date.parse("2026-12-15T15:00:00Z"),
+      );
+    }
+  });
+
+  it("stays the device's own when a request never arrives", async () => {
+    vi.useFakeTimers({ now: Date.parse("2026-12-15T15:05:00Z") });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new TypeError("offline");
+      }),
+    );
+    await getPractice(ID);
+    expect(serverNow()).toBe(Date.parse("2026-12-15T15:05:00Z"));
   });
 });

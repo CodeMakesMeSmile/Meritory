@@ -36,7 +36,7 @@ import {
 } from "@/lib/content";
 import { hoursText, weekMinutes } from "@/lib/hours";
 import { dayName } from "@/lib/interview";
-import { exercisePath } from "@/lib/practice";
+import { exercisePath, rehearsePath } from "@/lib/practice";
 import {
   getContent,
   getDue,
@@ -66,6 +66,8 @@ function hrefOf(item: TodayItem): string | undefined {
     case "check":
     case "priority":
       return exercisePath(item.trackId, item.chapterId, item.exerciseId);
+    case "rehearsal":
+      return rehearsePath(item.trackId, item.chapterId, item.exerciseId);
     case "mistakes":
       return "/mistakes/recall";
     case "mixed":

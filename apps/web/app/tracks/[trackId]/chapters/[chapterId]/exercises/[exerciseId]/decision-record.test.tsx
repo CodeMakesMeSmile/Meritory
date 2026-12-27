@@ -52,6 +52,14 @@ describe("RecordEditor", () => {
       />,
     );
 
+  it("says the draft is the browser's and the finished record is the account's", () => {
+    const html = editor(emptyRecord());
+    expect(html).toContain(
+      "Your draft stays in this browser. When you finish, your answer is saved to your account.",
+    );
+    expect(html).not.toContain("browser only");
+  });
+
   it("names every field for a screen reader", () => {
     const html = editor(emptyRecord());
     expect(html).toContain("Option 1");

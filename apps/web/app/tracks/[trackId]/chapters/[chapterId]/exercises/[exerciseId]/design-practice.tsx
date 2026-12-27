@@ -31,6 +31,7 @@ import {
 import { readRecord, reviewChecks, scoringGaps } from "@/lib/decision-record";
 import {
   clock,
+  DRAFT_NOTE,
   type Draft,
   EMPTY_DRAFT,
   MAX_ANSWER,
@@ -329,8 +330,7 @@ export function DesignPractice({
           <>
             <label htmlFor={answerId} className="text-small text-secondary">
               Write it the way you'd talk it through: what you'd ask, the
-              numbers, the design, and what you'd trade off. It's saved in this
-              browser only.
+              numbers, the design, and what you'd trade off. {DRAFT_NOTE}
             </label>
             <textarea
               id={answerId}

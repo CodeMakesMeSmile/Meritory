@@ -12,7 +12,7 @@ import { linkClass } from "@/components/button";
 import { CountSquares } from "@/components/count-squares";
 import { Markdown } from "@/components/markdown";
 import { factDay, metLine, type ReviewCheck } from "@/lib/decision-record";
-import type { DesignExercise } from "@/lib/practice";
+import { type DesignExercise, DRAFT_NOTE } from "@/lib/practice";
 
 export type Brief = NonNullable<DesignExercise["brief"]>;
 
@@ -241,7 +241,7 @@ export function RecordEditor({
         </div>
         <p className="text-small text-secondary">
           Name two options or more, then fill every cell against the brief, even
-          the ones that rule an option out. It's saved in this browser only.
+          the ones that rule an option out. {DRAFT_NOTE}
         </p>
       </section>
       <section

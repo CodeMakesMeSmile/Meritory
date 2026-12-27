@@ -77,11 +77,18 @@ const OPEN: StoredPracticeSession = {
 };
 
 /** The signed-in learner's one session, and the runs saved to it */
-function practiceStore(session: StoredPracticeSession = OPEN, marked = false) {
+function practiceStore(
+  session: StoredPracticeSession = OPEN,
+  marked = false,
+  rehearsal: { id: string; running: boolean } | null = null,
+) {
   const saved: NewRun[] = [];
   const store = {
     async session(userId: string, id: string) {
       return userId === SIGNED_IN.user.id && id === session.id ? session : null;
+    },
+    async openRehearsal() {
+      return rehearsal;
     },
     async addRun(_userId: string, _id: string, run: NewRun) {
       saved.push(run);
@@ -383,6 +390,39 @@ describe("saved runs", () => {
     expect(full.statusCode).toBe(409);
     expect(full.json().code).toBe("practice_run_limit");
     expect(seen).toEqual([]);
+  });
+
+  it("keeps a rehearsal's tests hidden from every run", async () => {
+    const seen: unknown[] = [];
+    const timed = {
+      ...OPEN,
+      mode: "rehearsal" as const,
+      endsAt: new Date(Date.now() + 60_000),
+    };
+    const running = { id: randomUUID(), running: true };
+    for (const practice of [
+      // The rehearsal's own session
+      practiceStore(timed),
+      // A practice session on the exercise while its rehearsal is on the clock
+      practiceStore(OPEN, false, running),
+    ]) {
+      const api = await start(
+        runner({ kind: "ok", result: PASSED }, seen),
+        practice.store,
+      );
+      const res = await post(api, body());
+      expect(res.statusCode).toBe(409);
+      expect(res.json().code).toBe("practice_tests_hidden");
+      expect(practice.saved).toEqual([]);
+      await api.close();
+    }
+    expect(seen).toEqual([]);
+    // Once the rehearsal has locked, practice runs again
+    const api = await start(
+      runner({ kind: "ok", result: PASSED }, seen),
+      practiceStore(OPEN, false, { ...running, running: false }).store,
+    );
+    expect((await post(api, body())).statusCode).toBe(200);
   });
 });
 

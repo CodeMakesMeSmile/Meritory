@@ -249,11 +249,29 @@ describe("learnerRecord", () => {
     expect(record({ practiceTimes: steady })).toEqual({
       daysOnRecord: 8,
       bestRun: 8,
-      thisWeek: { date: "2026-12-21", practiceDays: 1, goal: 3, away: false },
+      thisWeek: {
+        date: "2026-12-21",
+        practiceDays: 1,
+        goal: 3,
+        away: false,
+        todayCounts: false,
+      },
       nextGoal: null,
       awayWeeksLeft: 2,
       upcomingAway: [],
     });
+  });
+
+  it("says whether today already counts, by the learner's own day", () => {
+    const counts = (...times: string[]) =>
+      record({ practiceTimes: times.map(at) }).thisWeek.todayCounts;
+    expect(counts()).toBe(false);
+    // Now is noon on the 23rd in Toronto, where the day starts at 4 a.m.
+    expect(counts("2026-12-23T09:00:00Z")).toBe(true);
+    expect(counts("2026-12-22T14:00:00Z", "2026-12-23T16:59:00Z")).toBe(true);
+    // A minute before the day began, so it belongs to the 22nd
+    expect(counts("2026-12-23T08:59:00Z")).toBe(false);
+    expect(counts("2026-12-22T14:00:00Z")).toBe(false);
   });
 
   it("gives an empty record with no practice", () => {

@@ -130,13 +130,13 @@ function NotCovered({ plan }: { plan: PlanResponse }) {
 /** The active job's plan, the same one the website shows */
 export default function Plan() {
   const router = useRouter();
-  const { signOut } = useSession();
+  const { endSession } = useSession();
   const [load, setLoad] = useState<Load>({ state: "loading" });
 
   const refresh = useCallback(async () => {
     const jobs = await recallApi.loadJobs();
     if (!jobs.ok) {
-      if (jobs.reason === "signed_out") signOut();
+      if (jobs.reason === "signed_out") endSession();
       else setLoad({ state: "failed" });
       return;
     }
@@ -147,12 +147,12 @@ export default function Plan() {
     }
     const plan = await recallApi.loadPlan(active.id);
     if (!plan.ok) {
-      if (plan.reason === "signed_out") signOut();
+      if (plan.reason === "signed_out") endSession();
       else setLoad({ state: "failed" });
       return;
     }
     setLoad({ state: "ready", plan: plan.data });
-  }, [signOut]);
+  }, [endSession]);
 
   useFocusEffect(
     useCallback(() => {

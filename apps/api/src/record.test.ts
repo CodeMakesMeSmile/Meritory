@@ -325,6 +325,8 @@ describe.skipIf(!url)("days on record against Postgres", () => {
         practiceDays: 1,
         goal: 3,
         away: false,
+        // The last practice was the day before
+        todayCounts: false,
       },
       awayWeeksLeft: 2,
       awayWeeks: [],
@@ -342,7 +344,13 @@ describe.skipIf(!url)("days on record against Postgres", () => {
       goal: 3,
       nextGoal: null,
       // In UTC, the suggested zone
-      thisWeek: { start: "2026-12-21", practiceDays: 0, goal: 3, away: false },
+      thisWeek: {
+        start: "2026-12-21",
+        practiceDays: 0,
+        goal: 3,
+        away: false,
+        todayCounts: false,
+      },
       awayWeeksLeft: 2,
       awayWeeks: [],
       weeklySummary: false,

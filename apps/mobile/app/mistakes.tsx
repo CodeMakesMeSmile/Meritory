@@ -104,7 +104,7 @@ function Row({ row }: { row: MistakeRow }) {
 
 export default function Mistakes() {
   const router = useRouter();
-  const { signOut } = useSession();
+  const { endSession } = useSession();
   const [load, setLoad] = useState<Load>({ state: "loading" });
 
   const refresh = useCallback(async () => {
@@ -116,7 +116,7 @@ export default function Mistakes() {
       const signedOut =
         (!content.ok && content.reason === "signed_out") ||
         (!mistakes.ok && mistakes.reason === "signed_out");
-      if (signedOut) signOut();
+      if (signedOut) endSession();
       else setLoad({ state: "failed" });
       return;
     }
@@ -127,7 +127,7 @@ export default function Mistakes() {
       open: openLine(list),
       recalls: recallsDue(list).length,
     });
-  }, [signOut]);
+  }, [endSession]);
 
   // Runs again on the way back from a sitting, so the steps are current
   useFocusEffect(

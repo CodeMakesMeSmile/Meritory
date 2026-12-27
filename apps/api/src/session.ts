@@ -260,6 +260,7 @@ export async function registerSignedInRoutes(
           now,
           today,
           afterCheck,
+          hasRunner: deps.codeRunner !== undefined,
         },
         mistakes: { store: mistakes, chapters, now, today },
         skills: { chapters, levels: skillLevels },

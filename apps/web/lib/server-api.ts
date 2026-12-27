@@ -1,6 +1,7 @@
 import "server-only";
 import type {
   ApprovalsResponse,
+  CodingRehearsalResponse,
   CompanyCardsResponse,
   CompanyResponse,
   ContentResponse,
@@ -115,6 +116,18 @@ export function getTransferChecks(
 ): Promise<TransferChecksResponse> {
   return serverGet<TransferChecksResponse>(
     "/v1/practice/transfer-checks",
+    path,
+  );
+}
+
+/** Whether a coding rehearsal can start on an exercise, and how long it runs */
+export function getCodingRehearsal(
+  path: string,
+  exercise: { trackId: string; chapterId: string; exerciseId: string },
+): Promise<CodingRehearsalResponse> {
+  const query = new URLSearchParams(exercise);
+  return serverGet<CodingRehearsalResponse>(
+    `/v1/practice/coding-rehearsal?${query}`,
     path,
   );
 }

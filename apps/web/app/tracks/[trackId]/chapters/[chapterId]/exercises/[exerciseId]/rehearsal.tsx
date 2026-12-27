@@ -1,5 +1,6 @@
 "use client";
 
+import type { PracticeListResponse } from "@meritory/contracts";
 import {
   type ReactNode,
   type RefObject,
@@ -56,6 +57,7 @@ import {
   timeMark,
   writeRehearsals,
 } from "@/lib/rehearsal";
+import { serverNow } from "@/lib/server-clock";
 import { Debrief, passRule } from "./debrief";
 import { ScoreCriteria } from "./score-criteria";
 
@@ -67,7 +69,7 @@ const DRAFT_EVERY_MS = 10_000;
 const DEADLINE_PASSED = "practice_deadline_passed";
 const FINISHED = "practice_finished";
 
-function savingProblem(
+export function savingProblem(
   outcome: Exclude<PracticeOutcome<unknown>, { ok: true }>,
 ) {
   if (outcome.reason === "signed_out") {
@@ -79,11 +81,11 @@ function savingProblem(
   return "Your rehearsal couldn't be saved. Try again.";
 }
 
-/** Finished rehearsals from the server, newest first */
-async function loadPast(trackId: string, exerciseId: string) {
-  const listed = await listPractice(trackId, exerciseId);
-  if (!listed.ok) return null;
-  return listed.value.finished.flatMap((s): PastRun[] =>
+/** The rehearsals among an exercise's finished sessions, in the order given */
+export function pastRuns(
+  finished: PracticeListResponse["finished"],
+): PastRun[] {
+  return finished.flatMap((s): PastRun[] =>
     s.mode === "rehearsal" && s.total !== null && s.max !== null
       ? [
           {
@@ -97,7 +99,13 @@ async function loadPast(trackId: string, exerciseId: string) {
   );
 }
 
-function focusSoon(ref: RefObject<HTMLElement | null>) {
+/** Finished rehearsals from the server, newest first */
+export async function loadPast(trackId: string, exerciseId: string) {
+  const listed = await listPractice(trackId, exerciseId);
+  return listed.ok ? pastRuns(listed.value.finished) : null;
+}
+
+export function focusSoon(ref: RefObject<HTMLElement | null>) {
   // After the next stage renders
   window.setTimeout(() => ref.current?.focus(), 0);
 }
@@ -162,7 +170,7 @@ export function Rehearsal({
     } else if (open) {
       writeOpenDebrief(trackId, exerciseId, "rehearsal", null);
     }
-    setNow(Date.now());
+    setNow(serverNow());
     setLoaded(true);
     void loadPast(trackId, exerciseId).then((past) => {
       if (live && past) setRehearsals((s) => ({ ...s, past }));
@@ -234,7 +242,7 @@ export function Rehearsal({
 
   useEffect(() => {
     if (!running) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 500);
+    const timer = window.setInterval(() => setNow(serverNow()), 500);
     return () => window.clearInterval(timer);
   }, [running]);
 
@@ -303,7 +311,7 @@ export function Rehearsal({
       return;
     }
     const session = started.value;
-    setNow(Date.now());
+    setNow(serverNow());
     lastLeft.current = minutes * 60;
     // An open rehearsal from another visit keeps its own clock
     const fresh = startRun({
@@ -341,7 +349,7 @@ export function Rehearsal({
   }
 
   function finish() {
-    const at = Date.now();
+    const at = serverNow();
     setNow(at);
     lastLeft.current = null;
     setRehearsals((s) =>
@@ -437,7 +445,7 @@ export function Rehearsal({
         notice={notice}
         onStart={() => void start()}
         onEdit={(text) => {
-          const at = Date.now();
+          const at = serverNow();
           setRehearsals((s) =>
             s.current ? { ...s, current: editAnswer(s.current, text, at) } : s,
           );
@@ -720,7 +728,7 @@ function Debriefing(props: StageProps) {
   );
 }
 
-function PastRehearsals({
+export function PastRehearsals({
   rehearsals,
   now,
 }: {

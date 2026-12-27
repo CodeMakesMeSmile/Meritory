@@ -143,13 +143,42 @@ const finished = (
   mixed: false,
   mode: "practice",
   rubricId: "coding-practice",
+  endsAt: null,
+  lockedAt: null,
   finishedAt: at("2026-12-15T15:00:00Z"),
+  total: 12,
+  max: 16,
   passed: true,
   lookedUp: false,
   testsPassed: true,
   transferCheck: false,
   ...over,
 });
+
+/** A design rehearsal on a 45 minute clock, locked this many minutes in */
+const rehearsed = (
+  finishedAt: string,
+  lockedAfter: number,
+  over: Partial<FinishedPractice> = {},
+): FinishedPractice => {
+  const done = at(finishedAt).getTime();
+  const startedAt = done - 50 * 60_000;
+  return finished("webhook-service", {
+    trackId: "system-design",
+    chapterId: "webhooks",
+    kind: "design",
+    mode: "rehearsal",
+    rubricId: "design-review",
+    endsAt: new Date(startedAt + 45 * 60_000),
+    lockedAt: new Date(startedAt + lockedAfter * 60_000),
+    finishedAt: at(finishedAt),
+    total: 7,
+    max: 8,
+    lookedUp: null,
+    testsPassed: false,
+    ...over,
+  });
+};
 
 /** Stores that answer from memory, for the parts Postgres has no say in */
 function memory(
@@ -217,11 +246,74 @@ describe("progress", () => {
         { trackId: "dsa", rank: "draft", recheckDue: false },
         { trackId: "system-design", rank: "draft", recheckDue: false },
       ],
+      rehearsals: [],
       gates: {
         firstTries: { passed: 0, goal: 8 },
         rehearsals: { passed: 0, goal: 3 },
       },
     });
+  });
+
+  it("lists rehearsals from the 30 days, newest first, apart from practice", async () => {
+    const res = await get(
+      await start(
+        session(),
+        memory([
+          rehearsed("2026-12-10T15:00:00Z", 45, { passed: false, total: 4 }),
+          rehearsed("2026-12-18T15:00:00Z", 39),
+          // The 30 days began at 4 a.m. in Toronto on November 20
+          rehearsed("2026-11-20T09:00:00Z", 44.5, { passed: null }),
+          rehearsed("2026-11-20T08:59:59Z", 30),
+          finished("webhook-service", {
+            trackId: "system-design",
+            kind: "design",
+          }),
+        ]),
+      ),
+    );
+    const place = {
+      trackId: "system-design",
+      chapterId: "webhooks",
+      exerciseId: "webhook-service",
+    };
+    expect(res?.json().rehearsals).toEqual([
+      {
+        ...place,
+        finishedAt: "2026-12-18T15:00:00.000Z",
+        passed: true,
+        total: 7,
+        max: 8,
+        ranOut: false,
+        secondsLeft: 360,
+      },
+      {
+        ...place,
+        finishedAt: "2026-12-10T15:00:00.000Z",
+        passed: false,
+        total: 4,
+        max: 8,
+        ranOut: true,
+        secondsLeft: 0,
+      },
+      {
+        ...place,
+        finishedAt: "2026-11-20T09:00:00.000Z",
+        passed: null,
+        total: 7,
+        max: 8,
+        ranOut: false,
+        secondsLeft: 30,
+      },
+    ]);
+    // The practice session is the track's only exercise result
+    expect(res?.json().tracks).toEqual([
+      {
+        trackId: "system-design",
+        exercises: { finished: 1, passed: 1 },
+        transferChecks: { finished: 0, passed: 0 },
+        scoredBy: "self",
+      },
+    ]);
   });
 
   it("lists tracks in the content's order, without ones it no longer has", async () => {
@@ -355,6 +447,45 @@ describe.skipIf(!url)("progress against Postgres", () => {
     expect(done.kind).toBe("finished");
   }
 
+  /** A design rehearsal on a 45 minute clock, left open unless it's given a finish */
+  async function rehearse(
+    userId: string,
+    time: string,
+    lockedAfter: number,
+    result?: { total: number; passed: boolean },
+  ) {
+    const id = randomUUID();
+    const startedAt = at(time).getTime();
+    const started = await practice.start({
+      id,
+      userId,
+      trackId: "system-design",
+      chapterId: "webhooks",
+      exerciseId: "webhook-service",
+      exerciseVersion: 1,
+      kind: "design",
+      rubricId: "design-review",
+      rubricVersion: 1,
+      mode: "rehearsal",
+      startedAt: at(time),
+      endsAt: new Date(startedAt + 45 * 60_000),
+    });
+    expect(started.kind).toBe("started");
+    const lockedAt = new Date(startedAt + lockedAfter * 60_000);
+    await practice.saveDraft(userId, id, "Draft", at(time));
+    await practice.lock(userId, id, "Answer", lockedAt);
+    if (!result) return;
+    const done = await practice.finish(
+      userId,
+      id,
+      { scores: {}, max: 8, ...result },
+      new Date(lockedAt.getTime() + 5 * 60_000),
+      null,
+      { today: time.slice(0, 10), uncheckable: [] },
+    );
+    expect(done.kind).toBe("finished");
+  }
+
   async function learner() {
     const id = await users.create();
     await recall.saveSettings(id, { timeZone: "America/Toronto" });
@@ -408,6 +539,7 @@ describe.skipIf(!url)("progress against Postgres", () => {
         { trackId: "dsa", rank: "draft", recheckDue: false },
         { trackId: "system-design", rank: "draft", recheckDue: false },
       ],
+      rehearsals: [],
       gates: {
         firstTries: { passed: 2, goal: 8 },
         rehearsals: { passed: 0, goal: 3 },
@@ -418,5 +550,83 @@ describe.skipIf(!url)("progress against Postgres", () => {
       tracks: [],
       gates: { firstTries: { passed: 0 } },
     });
+  });
+
+  it("lists only the learner's own finished rehearsals, with how the time went", async () => {
+    const [anna, other, fresh] = [
+      await learner(),
+      await learner(),
+      await learner(),
+    ];
+    // Finished 3:59 a.m. in Toronto on November 20, just before the 30 days
+    await rehearse(anna, "2026-11-20T08:14:00Z", 40, {
+      total: 8,
+      passed: true,
+    });
+    await rehearse(anna, "2026-12-08T15:00:00Z", 39, {
+      total: 7,
+      passed: true,
+    });
+    // A lock that comes after the grace is kept at the deadline
+    await rehearse(anna, "2026-12-12T15:00:00Z", 47, {
+      total: 4,
+      passed: false,
+    });
+    // Locked and never scored, so it isn't finished
+    await rehearse(anna, "2026-12-18T15:00:00Z", 20);
+    await rehearse(other, "2026-12-15T15:00:00Z", 10, {
+      total: 6,
+      passed: true,
+    });
+
+    const api = await start(
+      {
+        "session=anna": signedIn(anna),
+        "session=other": signedIn(other),
+        "session=fresh": signedIn(fresh),
+      },
+      { practice, recall, ranks: createRankStore(database.db) },
+    );
+    const place = {
+      trackId: "system-design",
+      chapterId: "webhooks",
+      exerciseId: "webhook-service",
+    };
+    const mine = (await get(api))?.json();
+    expect(mine.rehearsals).toEqual([
+      {
+        ...place,
+        finishedAt: "2026-12-12T15:52:00.000Z",
+        passed: false,
+        total: 4,
+        max: 8,
+        ranOut: true,
+        secondsLeft: 0,
+      },
+      {
+        ...place,
+        finishedAt: "2026-12-08T15:44:00.000Z",
+        passed: true,
+        total: 7,
+        max: 8,
+        ranOut: false,
+        secondsLeft: 360,
+      },
+    ]);
+    // Rehearsals stay out of the practice results
+    expect(mine.tracks).toEqual([]);
+    expect(mine.gates.rehearsals).toEqual({ passed: 1, goal: 3 });
+    expect((await get(api, "session=other"))?.json().rehearsals).toEqual([
+      {
+        ...place,
+        finishedAt: "2026-12-15T15:15:00.000Z",
+        passed: true,
+        total: 6,
+        max: 8,
+        ranOut: false,
+        secondsLeft: 2100,
+      },
+    ]);
+    expect((await get(api, "session=fresh"))?.json().rehearsals).toEqual([]);
   });
 });

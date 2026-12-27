@@ -1,6 +1,7 @@
 import type {
   ContentResponse,
   RecallDueResponse,
+  RecordResponse,
   TodayItem,
   TodayResponse,
 } from "@meritory/contracts";
@@ -28,22 +29,31 @@ import { Button } from "../components/button";
 import { CountSquares } from "../components/count-squares";
 import { Heading } from "../components/heading";
 import { Screen } from "../components/screen";
+import { Confirm } from "../components/settings/parts";
 import { TextLink } from "../components/text-link";
-import { fetchContent, recallApi } from "../lib/api";
+import { fetchContent, recallApi, recordApi } from "../lib/api";
 import { webOrigin } from "../lib/auth-client";
 import { useProviderSignIn } from "../lib/provider-sign-in";
+import { todayRecordLine, weekWithPending } from "../lib/record";
 import { useSession } from "../lib/session";
 import { useTheme } from "../lib/theme";
 import { onPhone, WEB_ONLY } from "../lib/today";
+import { heldReviews, sendHeld, waitingReviews } from "../lib/waiting-files";
+import { droppedLine, signOutAsk, waitingLine } from "../lib/waiting-reviews";
 
 type Load =
   | { state: "loading" }
-  | { state: "failed" }
+  /** Held reviews are on the phone, so they still show when nothing loads */
+  | { state: "failed"; waiting: number }
   | {
       state: "ready";
       content: ContentResponse;
       due: RecallDueResponse;
       today: TodayResponse;
+      /** Today still works when the record didn't load */
+      record: RecordResponse | null;
+      pending: boolean;
+      waiting: number;
     };
 
 function today() {
@@ -136,6 +146,46 @@ function TodayList({
   );
 }
 
+/** This week's squares and days on record, with any reviews still held */
+function ThisWeek({
+  record,
+  pending,
+  waiting,
+}: {
+  record: RecordResponse | null;
+  pending: boolean;
+  waiting: number;
+}) {
+  const squares = record ? weekWithPending(record.thisWeek, pending) : null;
+  return (
+    <View style={styles.tight}>
+      {record && (
+        <View style={styles.week}>
+          {squares && (
+            <CountSquares
+              filled={squares.filled}
+              pending={squares.pending}
+              total={squares.total}
+            />
+          )}
+          <AppText variant="small" color="textSecondary" style={styles.fill}>
+            {todayRecordLine(record)}
+          </AppText>
+        </View>
+      )}
+      {waiting > 0 && (
+        <AppText
+          variant="small"
+          color="textSecondary"
+          accessibilityLiveRegion="polite"
+        >
+          {waitingLine(waiting)}
+        </AppText>
+      )}
+    </View>
+  );
+}
+
 function Chapters({
   content,
   due,
@@ -182,22 +232,49 @@ function Chapters({
 export default function Home() {
   const router = useRouter();
   const theme = useTheme();
-  const { signOut } = useSession();
+  const { user, signOut, endSession } = useSession();
+  const userId = user?.id ?? null;
   const { linked, clear } = useProviderSignIn();
   const [load, setLoad] = useState<Load>({ state: "loading" });
   // Only the owner can save jobs, so most people never see the link
   const [hasPlan, setHasPlan] = useState(false);
   const [sampleOnly, setSampleOnly] = useState(false);
 
+  /** Reviews still on the phone when Sign out was pressed */
+  const [unsent, setUnsent] = useState(0);
+  const [leaving, setLeaving] = useState(false);
+  /** Held answers that stopped waiting unsaved, said until the next clean send */
+  const [dropped, setDropped] = useState<string | null>(null);
+
   useEffect(() => clear, [clear]);
 
+  /** Sends what's held first, and asks before a sign-out would remove the rest */
+  async function leave() {
+    if (userId === null || leaving) return;
+    setLeaving(true);
+    await sendHeld(userId);
+    // Counts one whose own request is still out too, since signing out drops it
+    const held = (await waitingReviews.list(userId, true)).length;
+    setLeaving(false);
+    if (held > 0) setUnsent(held);
+    else signOut();
+  }
+
   const refresh = useCallback(async () => {
-    const [content, due, today, jobs, me] = await Promise.all([
+    if (userId === null) return;
+    // Held reviews go first, so the record counts every one that can be saved
+    if ((await sendHeld(userId)).state === "signed_out") {
+      endSession();
+      return;
+    }
+    setDropped(droppedLine(waitingReviews.takeDropped()));
+    const [content, due, today, jobs, me, record] = await Promise.all([
       fetchContent(),
       recallApi.loadDue(),
       recallApi.loadToday(),
       recallApi.loadJobs(),
       recallApi.loadMe(),
+      recordApi.readRecord(),
     ]);
     // Extra, so Home still works when it doesn't load
     setSampleOnly(me.ok && me.data.lessons === false);
@@ -208,17 +285,26 @@ export default function Home() {
         (!content.ok && content.reason === "signed_out") ||
         (!due.ok && due.reason === "signed_out") ||
         (!today.ok && today.reason === "signed_out");
-      if (signedOut) signOut();
-      else setLoad({ state: "failed" });
+      if (signedOut) endSession();
+      else {
+        setLoad({
+          state: "failed",
+          waiting: (await waitingReviews.list(userId)).length,
+        });
+      }
       return;
     }
+    const { waiting, pending } = await heldReviews(userId, due.data);
     setLoad({
       state: "ready",
       content: content.content,
       due: due.data,
       today: today.data,
+      record: record.ok ? record.data : null,
+      pending,
+      waiting,
     });
-  }, [signOut]);
+  }, [userId, endSession]);
 
   // Runs again on the way back from a sitting, so the counts are current
   useFocusEffect(
@@ -248,6 +334,22 @@ export default function Home() {
         )}
       </Heading>
       {linked && <Alert tone="success" text={linked} />}
+      {dropped && (
+        <AppText
+          variant="small"
+          color="textSecondary"
+          accessibilityLiveRegion="polite"
+        >
+          {dropped}
+        </AppText>
+      )}
+      {ready && (ready.record || ready.waiting > 0) && (
+        <ThisWeek
+          record={ready.record}
+          pending={ready.pending}
+          waiting={ready.waiting}
+        />
+      )}
 
       {load.state === "loading" && (
         <View style={styles.block}>
@@ -268,6 +370,11 @@ export default function Home() {
           <AppText variant="small" color="textSecondary">
             Check your connection, then try again. Nothing you've done is lost.
           </AppText>
+          {load.waiting > 0 && (
+            <AppText variant="small" color="textSecondary">
+              {waitingLine(load.waiting)}
+            </AppText>
+          )}
           <Button
             label="Try again"
             variant="secondary"
@@ -346,7 +453,31 @@ export default function Home() {
           <TextLink label="Settings" onPress={() => router.push("/settings")} />
         </View>
       )}
-      <Button label="Sign out" variant="secondary" onPress={signOut} />
+      <Button
+        label={leaving ? "Signing out" : "Sign out"}
+        variant="secondary"
+        busy={leaving}
+        onPress={() => void leave()}
+      />
+      {unsent > 0 && (
+        <Confirm onClose={() => setUnsent(0)}>
+          <AppText variant="heading3" accessibilityRole="header">
+            Sign out with reviews waiting?
+          </AppText>
+          <AppText variant="small" color="textSecondary">
+            {signOutAsk(unsent)}
+          </AppText>
+          <Button label="Stay signed in" onPress={() => setUnsent(0)} />
+          <Button
+            label="Sign out anyway"
+            variant="secondary"
+            onPress={() => {
+              setUnsent(0);
+              signOut();
+            }}
+          />
+        </Confirm>
+      )}
       <View style={styles.links}>
         <TextLink
           label="Delete account on the website"
@@ -368,6 +499,7 @@ const styles = StyleSheet.create({
   holder: { height: 80 },
   queueItem: { gap: space[1] },
   titleRow: { flexDirection: "row", alignItems: "baseline", gap: space[3] },
+  week: { flexDirection: "row", alignItems: "center", gap: space[2] },
   rule: { borderTopWidth: 1, paddingTop: space[5] },
   // Keeps the tap area to the words, not the whole row
   links: { minHeight: touchTarget, alignItems: "flex-start" },
