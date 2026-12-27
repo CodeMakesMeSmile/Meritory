@@ -56,6 +56,11 @@ export const MistakeRecallBody = Type.Object(
     id: Type.String({ pattern: UUID }),
     step: RecallStep,
     rating: Type.Union([Type.Literal("missed"), Type.Literal("got-it")]),
+    /**
+     * When it was given, for an answer the app held without a connection.
+     * Leave it out for one sent right away, which counts as now.
+     */
+    answeredAt: Type.Optional(Type.String({ format: "date-time" })),
   },
   { additionalProperties: false },
 );

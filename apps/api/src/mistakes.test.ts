@@ -154,6 +154,7 @@ describe("mistake routes refuse bad requests before the database", () => {
         [recalls, recallBody({ id: attack })],
         [recalls, recallBody({ step: attack })],
         [recalls, recallBody({ rating: attack })],
+        [recalls, recallBody({ answeredAt: attack })],
       ] as const) {
         const res = await api.inject({ method: "POST", url, headers, payload });
         expect(res.statusCode, `${url} ${attack}`).toBe(400);
@@ -162,12 +163,16 @@ describe("mistake routes refuse bad requests before the database", () => {
     }
   });
 
-  it("refuses a rating for the check, and never takes the typed answer", async () => {
+  it("refuses a rating for the check, a time that isn't one, and the typed answer", async () => {
     const api = await start({ mistakes: UNREACHABLE });
     for (const payload of [
       recallBody({ step: "check" }),
       recallBody({ answer: "What I typed" }),
       { step: "recall-1", rating: "got-it" },
+      recallBody({ answeredAt: "2026-12-03" }),
+      recallBody({ answeredAt: "2026-02-30T10:00:00Z" }),
+      recallBody({ answeredAt: 1_796_000_000_000 }),
+      recallBody({ answeredAt: null }),
     ]) {
       const res = await api.inject({
         method: "POST",
@@ -514,6 +519,109 @@ describe.skipIf(!url)("mistake routes against Postgres", () => {
     const changed = await learner.recall(mistakeId, { id, rating: "missed" });
     expect(changed.statusCode).toBe(422);
     expect(changed.json().code).toBe("mistake_recall_id_reused");
+  });
+
+  describe("an answer given without a connection", () => {
+    /** 3 p.m. in Toronto on this day */
+    const given = (day: string) => ({ answeredAt: `${day}T20:00:00Z` });
+
+    async function missed() {
+      const { learner, other } = await learners();
+      await miss(learner, TRIP);
+      return { learner, other, id: (await learner.list())[0]?.id as string };
+    }
+
+    it("counts on the day it was given, so two can arrive together", async () => {
+      const { learner, id } = await missed();
+      on("2026-12-06");
+      expect((await learner.recall(id, given("2026-12-03"))).json()).toEqual({
+        next: { step: "recall-2", dueOn: "2026-12-05" },
+      });
+      const second = { step: "recall-2", ...given("2026-12-05") };
+      expect((await learner.recall(id, second)).json()).toEqual({
+        next: { step: "check", dueOn: "2026-12-09" },
+      });
+      expect((await learner.list())[0]).toMatchObject({
+        recall1On: "2026-12-03",
+        recall2On: "2026-12-05",
+      });
+    });
+
+    it("uses the learner's own day, which starts at 4 a.m.", async () => {
+      const { learner, id } = await missed();
+      on("2026-12-06");
+      // 3:59 a.m. in Toronto on the 3rd still belongs to the 2nd
+      const early = { answeredAt: "2026-12-03T08:59:00Z" };
+      expect((await learner.recall(id, early)).statusCode).toBe(409);
+      const onTime = { answeredAt: "2026-12-03T04:00:00-05:00" };
+      expect((await learner.recall(id, onTime)).json()).toEqual({
+        next: { step: "recall-2", dueOn: "2026-12-05" },
+      });
+    });
+
+    it("counts once however often it's sent", async () => {
+      const { learner, id } = await missed();
+      on("2026-12-06");
+      const body = { id: randomUUID(), ...given("2026-12-03") };
+      const first = await learner.recall(id, body);
+      on("2026-12-07");
+      const again = await learner.recall(id, body);
+      expect(again.statusCode).toBe(200);
+      expect(again.json()).toEqual(first.json());
+    });
+
+    it("can't be from the future", async () => {
+      const { learner, id } = await missed();
+      const ahead = given("2026-12-03");
+      expect((await learner.recall(id, ahead)).statusCode).toBe(409);
+      on("2026-12-03");
+      expect((await learner.recall(id, given("2027-12-03"))).json()).toEqual({
+        next: { step: "recall-2", dueOn: "2026-12-05" },
+      });
+    });
+
+    it("isn't needed once the recall was done elsewhere", async () => {
+      const { learner, id } = await missed();
+      on("2026-12-04");
+      await learner.recall(id);
+      const late = await learner.recall(id, given("2026-12-03"));
+      expect(late.statusCode).toBe(409);
+      expect(late.json().code).toBe("mistake_not_due");
+      expect((await learner.list())[0]).toMatchObject({
+        step: "recall-2",
+        dueOn: "2026-12-06",
+      });
+    });
+
+    it("can't count for a miss that came after it", async () => {
+      const { learner, id } = await missed();
+      on("2026-12-04");
+      await miss(learner, TRIP);
+      on("2026-12-06");
+      const late = await learner.recall(id, given("2026-12-03"));
+      expect(late.statusCode).toBe(409);
+      expect((await learner.list())[0]).toMatchObject({
+        step: "recall-1",
+        dueOn: "2026-12-05",
+      });
+    });
+
+    it("is dated no earlier than the last answer, so a slow clock can't undo one", async () => {
+      const { learner, id } = await missed();
+      on("2026-12-05");
+      await learner.recall(id, { rating: "missed" });
+      on("2026-12-06");
+      expect((await learner.recall(id, given("2026-12-03"))).json()).toEqual({
+        next: { step: "recall-2", dueOn: "2026-12-07" },
+      });
+    });
+
+    it("answers 404 to anyone but the owner", async () => {
+      const { other, id } = await missed();
+      on("2026-12-06");
+      const res = await other.recall(id, given("2026-12-03"));
+      expect(res.statusCode).toBe(404);
+    });
   });
 
   it("answers 404 to anyone but the owner", async () => {
