@@ -104,6 +104,9 @@ describe("content guide", () => {
     expect(lines).toEqual([]);
     const chapter = bundle?.tracks[0]?.chapters[0];
     expect(bundle?.tracks.map((track) => track.id)).toEqual(["dsa"]);
+    expect(bundle?.tracks[0]?.certifications?.map((entry) => entry.id)).toEqual(
+      ["range-queries-badge"],
+    );
     expect(chapter?.cards.map((card) => card.type).sort()).toEqual([
       "matching",
       "ordering",

@@ -5,6 +5,7 @@ import {
   type ErrorResponse,
   InterviewDateResponse,
   RECALL_ERRORS,
+  RecallAheadResponse,
   RecallDueResponse,
   RecallSessionResponse,
   RecordReviewBody,
@@ -22,17 +23,14 @@ import {
   nextRecallDayStart,
   recallDate,
 } from "@meritory/learning";
-import type {
-  CompanyStore,
-  LiveCompanyCard,
-  RecallStore,
-} from "@meritory/server";
+import type { CompanyStore, RecallStore } from "@meritory/server";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import Type from "typebox";
 import type { ServedChapter } from "./content.ts";
 import { interviewAnswer } from "./learner-day.ts";
 import { cardChecks } from "./mistakes.ts";
-import { chapterKey, servedCards } from "./served-cards.ts";
+import { recallAhead } from "./recall-ahead.ts";
+import { chapterKey, companyText, servedCards } from "./served-cards.ts";
 import type { CurrentSession } from "./session.ts";
 import { registerSettingsRoutes } from "./settings.ts";
 import { perView, type View } from "./view.ts";
@@ -145,6 +143,7 @@ export async function recallDue(
     reviewsLeftToday: day.limits.reviewsLeft ?? null,
     dueTomorrow,
     overdue,
+    dayStartedAt: day.start.toISOString(),
     dayEndsAt: tomorrow.toISOString(),
     chapters: [...counts]
       .filter(([key]) => started.has(key))
@@ -184,13 +183,6 @@ export async function companyDue(
     jobs.set(live.jobId, item);
   }
   return [...jobs.values()];
-}
-
-/** A company card's words for the session, which the lessons don't have */
-function companyText(card: LiveCompanyCard | undefined) {
-  if (!card) return {};
-  const { company, question, answer, url, foundOn } = card;
-  return { company: { company, question, answer, url, foundOn } };
 }
 
 function refuse(reply: FastifyReply, status: number, body: ErrorResponse) {
@@ -353,6 +345,33 @@ export async function registerRecallRoutes(
     },
   );
 
+  scope.get<{ Querystring: { company?: boolean } }>(
+    "/recall/ahead",
+    {
+      schema: {
+        summary:
+          "A week of recall for a phone with no connection: each day's rules, and the cards due in it with their schedules. New cards come for today only.",
+        tags: ["recall"],
+        querystring: SessionQuery,
+        response: { 200: RecallAheadResponse },
+      },
+      config: perMinute(RECALL_LIMITS.reads, "recall-reads"),
+    },
+    async (request) => {
+      const deps = view(request);
+      const { user } = request.current as CurrentSession;
+      return recallAhead(
+        {
+          store: deps.store,
+          chapters: deps.chapters,
+          company: request.query.company === true ? deps.company : undefined,
+        },
+        user.id,
+        deps.now(),
+      );
+    },
+  );
+
   scope.post<{ Body: RecordReviewBody }>(
     "/recall/reviews",
     {
@@ -388,8 +407,9 @@ export async function registerRecallRoutes(
               .findChapter(body.trackId, body.chapterId)
               ?.cards.find((card) => card.id === body.cardId)?.version;
       if (version === undefined || body.cardVersion > version) {
+        // Its own code, so a client can tell it from an address that doesn't exist
         return refuse(reply, 404, {
-          code: "not_found",
+          code: RECALL_ERRORS.cardGone,
           message: "That card doesn't exist.",
         });
       }
@@ -411,7 +431,7 @@ export async function registerRecallRoutes(
       );
       if (result.kind === "not_found") {
         return refuse(reply, 404, {
-          code: "not_found",
+          code: RECALL_ERRORS.notStarted,
           message: "Start recall on this card's chapter first.",
         });
       }

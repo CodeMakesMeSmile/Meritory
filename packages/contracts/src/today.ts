@@ -58,6 +58,21 @@ const CompanyItem = Type.Object(
   { additionalProperties: false },
 );
 
+/** A timed rehearsal, once a week inside the interview weeks */
+const RehearsalItem = Type.Object(
+  {
+    kind: Type.Literal("rehearsal"),
+    trackId: Type.String(),
+    chapterId: Type.String(),
+    exerciseId: Type.String(),
+    /** The clock, from the learner's rehearsal minutes */
+    minutes: Type.Integer({ minimum: 1, maximum: 90 }),
+    /** Whole days until the interview, so 0 on the day */
+    daysLeft: Count,
+  },
+  { additionalProperties: false },
+);
+
 /** Mixed practice, once a day while it has patterns to mix */
 const MixedItem = Type.Object(
   {
@@ -86,6 +101,7 @@ export const TodayItem = Type.Union([
   MistakesItem,
   RecallItem,
   CompanyItem,
+  RehearsalItem,
   MixedItem,
   PriorityItem,
 ]);

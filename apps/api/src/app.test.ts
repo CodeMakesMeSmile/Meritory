@@ -782,6 +782,9 @@ describe("content", () => {
     const [sample] = res.json().tracks;
     expect(sample.id).toBe("sample");
     expect(sample.chapters[0].id).toBe("splitting-amounts");
+    expect(
+      sample.certifications.map((entry: { id: string }) => entry.id),
+    ).toEqual(["ledger-basics-badge", "split-audit-test"]);
   });
 
   it("returns 401 without a session and lets no cache keep it", async () => {
@@ -951,12 +954,14 @@ describe("checklists", () => {
   // Each answers from a store, or needs an id the sample has none of, so it can't be called without Postgres.
   // The approvals test calls the ones a learner's work flows through, against Postgres.
   const LEFT_OUT = [
+    "/v1/recall/ahead",
     "/v1/recall/due",
     "/v1/recall/session",
     "/v1/me/interview-date",
     "/v1/me/settings",
     "/v1/practice/sessions",
     "/v1/practice/sessions/{id}",
+    "/v1/practice/coding-rehearsal",
     "/v1/practice/mixed",
     "/v1/practice/transfer-checks",
     "/v1/mistakes",

@@ -16,6 +16,7 @@ React escapes every value it renders as text or as an attribute. Keep it that wa
 - Build query strings with `URLSearchParams` or `encodeURIComponent`, never by joining strings.
 - Don't put untrusted data into `<script>`, `<style>`, inline style strings, or event handler attributes.
 - HTML emails are built only with `renderEmail` in `packages/server/src/mail/email-layout.ts`. It HTML-encodes every value and refuses links that aren't http or https.
+- A certification's link is checked when the content is built, when the API loads the bundle, and again on the page. It must start with `https://` and have no user name, query string, or fragment. `plainUrlProblem` in `packages/content/src/certification.ts` then parses it the way a browser does, and refuses one that isn't written as the browser reads it, one whose host is an IP address or `localhost`, and one with a semicolon, an equals sign, or an ampersand in its path. That catches a backslash, letters that aren't ASCII, and hidden characters. Its name, its provider, and its link text need a letter or a digit, and can't hold zero width or text direction characters. It opens in a new tab with `rel="noopener noreferrer"` and `referrerpolicy="no-referrer"`, so the provider's site isn't told where the learner came from. Its other fields are plain text.
 - Chapter explanations, recall card text, exercise statements, model answers, and rubric level descriptions are checked by `markdownProblems` in `packages/content/src/explanation.ts`. It parses them as CommonMark and refuses raw HTML, plus links and images that don't start with `https://` or `#`.
 
 ### 2. Bind every SQL value
@@ -65,6 +66,7 @@ React escapes every value it renders as text or as an attribute. Keep it that wa
 - API: `nosniff` on every response, and `Cache-Control: no-store` on anything personal. Signed-in routes get `no-store` unless they set their own rule, and only `/v1/content`, which holds no personal data, does: `private, no-cache`, so only the user's own device keeps a copy and checks its ETag first.
 - Web pages also send `Permissions-Policy: microphone=(self), camera=()`. Only our own pages can ask for the microphone, for spoken recall answers, and nothing can ask for the camera. The policy's `media-src 'self' blob:` lets a recording play back from the page's own memory. A recording is never stored or sent, and a test proves the recorder makes no request.
 - Phone app: the microphone is asked for only when Record is pressed, and the app declares no background recording or playback. A recording is a file in the app's own cache, deleted when it's recorded over, deleted by hand, or the card closes, with tests for each.
+- Phone app: an Android backup, to the cloud or to a new phone, holds the app's settings only. Lessons, saved cards, held reviews, and the sign-in are left out, and a test checks the rules the built app uses.
 - Nothing sends `X-Powered-By`.
 
 ### 7. Keep secrets out of code

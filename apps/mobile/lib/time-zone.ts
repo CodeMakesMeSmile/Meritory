@@ -9,6 +9,14 @@ export function deviceTimeZone(): string | null {
   }
 }
 
+/** Dates show in the account's zone like on the website, and in the phone's only until that loads */
+export function shownTimeZone(
+  account: string | null,
+  device: string | null,
+): string {
+  return account ?? device ?? "UTC";
+}
+
 export interface TimeZoneSync {
   /** Sends the zone when it differs from the last one that arrived */
   sync(timeZone: string | null): Promise<void>;

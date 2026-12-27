@@ -5,6 +5,8 @@ import {
   briefStanding,
   type ChecklistPoint,
   canonicalJson,
+  certificationProblems,
+  dueOn,
   learnerTracks,
   todayUtc,
 } from "@meritory/content";
@@ -88,6 +90,11 @@ export interface ServedFacts {
 /** Whether one of the facts is due for a recheck, or gone from the track */
 export function factsPaused(served: ServedFacts, now: Date): boolean {
   return briefStanding(served, served.known, todayUtc(now)).paused;
+}
+
+/** The UTC day the first of its facts is due for a recheck, or null when it leans on none */
+export function pausesOn(served: ServedFacts): string | null {
+  return served.known.map((fact) => dueOn(fact.checkedOn)).sort()[0] ?? null;
 }
 
 /** A chapter's cards, which recall needs to start and check reviews */
@@ -321,6 +328,21 @@ export async function loadContent(file: string): Promise<ServedContent> {
     );
   }
 
+  // The build's own check of each link and name, which the schema can't make
+  const refused = data.tracks.flatMap((track, at) =>
+    (track.certifications ?? []).flatMap((entry, index) =>
+      certificationProblems(entry).map(
+        ({ field, message }) =>
+          `  /tracks/${at}/certifications/${index}/${field} ${message}`,
+      ),
+    ),
+  );
+  if (refused.length > 0) {
+    throw new Error(
+      `The content bundle at ${file} doesn't fit its schema. ${REBUILD}\n${refused.slice(0, SHOWN_ERRORS).join("\n")}`,
+    );
+  }
+
   // Checked against the build's own hash, which covers the checklists too
   if (tracksHash(data.tracks) !== data.hash) {
     throw new Error(
@@ -356,7 +378,7 @@ export function registerContentRoutes(
     {
       schema: {
         summary:
-          "Every track's chapters, cards, exercises, and rubrics. Where lessons are for approved accounts, the others get the sample track.",
+          "Every track's chapters, cards, exercises, rubrics, and certifications. Where lessons are for approved accounts, the others get the sample track.",
         tags: ["content"],
         response: {
           200: ContentResponse,

@@ -7,6 +7,7 @@ import {
   missedLine,
   PRACTICE_COLUMNS,
   type PracticeRow,
+  type RehearsalRow,
   recalledPercent,
 } from "@/lib/progress";
 
@@ -110,6 +111,95 @@ export function PracticeSection({ rows }: { rows: PracticeRow[] }) {
           <p className="text-small text-secondary">
             A transfer check is a similar exercise 3 days later, to see if the
             skill carries over.
+          </p>
+        </>
+      )}
+    </section>
+  );
+}
+
+/** Rehearsals by date, as a table where there's room and a list where there isn't */
+export function RehearsalsSection({ rows }: { rows: RehearsalRow[] }) {
+  return (
+    <section
+      aria-labelledby="rehearsals-heading"
+      className="@container flex flex-col gap-3"
+    >
+      <h2 id="rehearsals-heading" className="text-h3">
+        Rehearsals
+      </h2>
+      {rows.length === 0 ? (
+        <>
+          <p className="text-body font-semibold">
+            No rehearsals in the last 30 days
+          </p>
+          <p className="text-small text-secondary">
+            A rehearsal is one timed go at a problem, with no hints. Start one
+            from the Rehearse tab on an exercise, and the result shows here.
+          </p>
+        </>
+      ) : (
+        <>
+          <table
+            aria-labelledby="rehearsals-heading"
+            className="hidden w-full table-fixed text-left text-small @2xl:table"
+          >
+            <thead>
+              <tr className="h-8 border-b border-border-subtle text-secondary">
+                <th scope="col" className="w-24 font-normal">
+                  Date
+                </th>
+                <th scope="col" className="font-normal">
+                  Exercise
+                </th>
+                <th scope="col" className="w-49 font-normal">
+                  Result
+                </th>
+                <th scope="col" className="w-51 font-normal">
+                  Time
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={row.id} className="h-control">
+                  <td className="py-3">{row.date}</td>
+                  <th
+                    scope="row"
+                    className="py-3 pr-4 font-normal wrap-break-word"
+                  >
+                    {row.title}
+                  </th>
+                  <td className="py-3">{row.result}</td>
+                  <td className="py-3">{row.time}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <ul className="flex flex-col gap-4 pt-1 pb-3 text-small @2xl:hidden">
+            {rows.map((row) => (
+              <li key={row.id} className="flex flex-col gap-1">
+                <h3 className="font-semibold wrap-break-word">{row.title}</h3>
+                <dl className="flex flex-col gap-1">
+                  {(
+                    [
+                      ["Date", row.date],
+                      ["Result", row.result],
+                      ["Time", row.time],
+                    ] as const
+                  ).map(([label, value]) => (
+                    <div key={label} className="flex justify-between gap-3">
+                      <dt className="text-secondary">{label}</dt>
+                      <dd className="text-right">{value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </li>
+            ))}
+          </ul>
+          <p className="text-small text-secondary">
+            A rehearsal is one timed go at a problem, with no hints. Results
+            show here for 30 days and don't change your skill levels.
           </p>
         </>
       )}

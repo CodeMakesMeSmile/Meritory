@@ -2,7 +2,9 @@ export {
   createRecallApi,
   type LearnerSettingsValues,
   MAX_DURATION_MS,
+  neverSaves,
   REVIEW_ERRORS,
+  REVIEW_NEVER_SAVES,
   type RecallApi,
   type RecallApiOptions,
   type RecallRating,
@@ -100,7 +102,9 @@ export {
   PRACTICE_COLUMNS,
   type PracticeRow,
   practiceRows,
+  type RehearsalRow,
   recalledPercent,
+  rehearsalRows,
 } from "./progress.ts";
 export {
   awayLine,
