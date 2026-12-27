@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  anotherTabAsked,
   cancelPasskeyPrompt,
   type PasskeyNotice,
   passkeySignInNotice,
@@ -12,7 +13,7 @@ import {
 const RENEW_MS = 4 * 60 * 1000;
 
 interface PasskeySignInOptions {
-  onSignedIn: () => void;
+  onSignedIn: (account: string) => void;
   onFailed: (notice: PasskeyNotice) => void;
   /** Also offer saved passkeys under the field marked "webauthn" */
   suggest?: boolean;
@@ -30,6 +31,7 @@ export function usePasskeySignIn({
   const [waiting, setWaiting] = useState(false);
   const busy = useRef(false);
   const renew = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const stale = useRef(false);
   const open = useRef(true);
   const prompting = useRef<symbol | null>(null);
 
@@ -52,7 +54,7 @@ export function usePasskeySignIn({
     if (!open.current) return;
     // The buttons stay off while the next page loads
     if (result.ok) {
-      onSignedIn();
+      onSignedIn(result.account);
       return;
     }
     setBusy(false);
@@ -63,14 +65,15 @@ export function usePasskeySignIn({
   // A tab nobody is looking at waits until they come back
   function renewLater() {
     clearTimeout(renew.current);
+    stale.current = false;
     renew.current = setTimeout(() => {
-      if (!document.hidden) void offer();
-      else {
-        document.addEventListener("visibilitychange", () => void offer(), {
-          once: true,
-        });
-      }
+      if (document.hidden) stale.current = true;
+      else void offer();
     }, RENEW_MS);
+  }
+
+  function onVisible() {
+    if (!document.hidden && (stale.current || anotherTabAsked())) void offer();
   }
 
   async function offer() {
@@ -104,8 +107,10 @@ export function usePasskeySignIn({
   useEffect(() => {
     open.current = true;
     void offer();
+    if (suggest) document.addEventListener("visibilitychange", onVisible);
     return () => {
       open.current = false;
+      document.removeEventListener("visibilitychange", onVisible);
       clearTimeout(renew.current);
       // Once it's answered, a prompt on screen belongs to whatever came next
       if (prompting.current) cancelPasskeyPrompt();

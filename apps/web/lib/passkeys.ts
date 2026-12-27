@@ -16,6 +16,8 @@ import {
 import { useSyncExternalStore } from "react";
 
 const BASE = "/api/v1/auth/passkey";
+/** Sign in waits for these requests, so one that hangs can't hold it up for long */
+const TIMEOUT_MS = 15_000;
 
 const subscribe = () => () => {};
 
@@ -40,6 +42,7 @@ async function request<T>(
   try {
     res = await fetch(`${BASE}${path}`, {
       cache: "no-store",
+      signal: AbortSignal.timeout(TIMEOUT_MS),
       ...(response && {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -50,14 +53,36 @@ async function request<T>(
     return { ok: false, reason: "offline" };
   }
   const body = await res.json().catch(() => null);
-  if (res.ok) return { ok: true, data: body as T };
+  if (res.ok && body) return { ok: true, data: body as T };
   if (res.status === 429) {
     const retryAfter = res.headers.get("x-retry-after");
     return { ok: false, reason: "rate_limited", retryAfter };
   }
-  if (res.status >= 500) return { ok: false, reason: "failed" };
+  // An answer cut off halfway is no use either
+  if (res.ok || res.status >= 500) return { ok: false, reason: "failed" };
   const { code } = (body ?? {}) as Partial<ErrorResponse>;
   return { ok: false, reason: "refused", status: res.status, code };
+}
+
+const LAST_TAB_KEY = "meritory.passkey-tab";
+const thisTab = Math.random().toString(36).slice(2);
+
+function rememberTab() {
+  try {
+    localStorage.setItem(LAST_TAB_KEY, thisTab);
+  } catch {
+    // Without storage, a second tab costs one more try
+  }
+}
+
+/** Every tab shares the cookie that comes with the options, so only the last tab to ask can use it */
+export function anotherTabAsked() {
+  try {
+    const last = localStorage.getItem(LAST_TAB_KEY);
+    return last !== null && last !== thisTab;
+  } catch {
+    return false;
+  }
 }
 
 // Each set of options comes with a cookie that replaces the last one, so they're asked for in turn
@@ -68,7 +93,10 @@ let turn = 0;
 async function askForOptions<T>(path: string) {
   turn += 1;
   const mine = turn;
-  const asked = lastOptions.then(() => request<T>(path));
+  const asked = lastOptions.then(() => {
+    rememberTab();
+    return request<T>(path);
+  });
   lastOptions = asked;
   const options = await asked;
   return mine === turn ? options : null;
@@ -116,12 +144,15 @@ export async function pickPasskey(
   }
 }
 
-/** Trades the device's answer for a session */
+/** Trades the device's answer for a session, and says whose it is */
 export async function signInWithPasskey(
   response: AuthenticationResponseJSON,
-): Promise<{ ok: true } | PasskeySignInFailure> {
-  const result = await request("/verify-authentication", response);
-  if (result.ok) return { ok: true };
+): Promise<{ ok: true; account: string } | PasskeySignInFailure> {
+  const result = await request<{ user: { id: string } }>(
+    "/verify-authentication",
+    response,
+  );
+  if (result.ok) return { ok: true, account: result.data.user.id };
   if (result.reason !== "refused") return result;
   if (result.code === "PASSKEY_NOT_FOUND") return { ok: false, reason: "gone" };
   if (result.code === "PASSKEY_OTHER_ACCOUNT") {

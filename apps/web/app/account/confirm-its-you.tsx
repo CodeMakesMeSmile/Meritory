@@ -7,7 +7,13 @@ import {
 } from "@meritory/contracts/sign-in-messages";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { type FormEvent, useRef, useState } from "react";
+import {
+  createContext,
+  type FormEvent,
+  useContext,
+  useRef,
+  useState,
+} from "react";
 import { Alert } from "@/components/alert";
 import { Button, linkClass } from "@/components/button";
 import { Dialog } from "@/components/dialog";
@@ -20,6 +26,9 @@ import { createAsks } from "@/lib/asks";
 import type { PasskeyNotice } from "@/lib/passkeys";
 import { clearPendingActions } from "@/lib/pending-action";
 import { usePasskeySignIn } from "@/lib/use-passkey-sign-in";
+
+/** The account this page is about. Whatever waits on "Confirm it's you" runs only for it. */
+export const AccountId = createContext("");
 
 interface ConfirmItsYouProps {
   open: boolean;
@@ -43,6 +52,7 @@ export function ConfirmItsYou({
   onConfirmed,
 }: ConfirmItsYouProps) {
   const router = useRouter();
+  const account = useContext(AccountId);
   const [password, setPassword] = useState("");
   const [shown, setShown] = useState(false);
   const [error, setError] = useState<string>();
@@ -126,7 +136,7 @@ export function ConfirmItsYou({
           </Button>
           <ProviderButtons
             providers={[signInWith]}
-            callbackURL="/account?confirmed=1"
+            callbackURL={`/account?confirmed=${account}`}
             errorPage="/account"
             onLeave={leave}
             onFailed={() => {
@@ -196,9 +206,14 @@ function PasskeyAgain({
   onCancel: () => void;
   onConfirmed: () => void;
 }) {
+  const account = useContext(AccountId);
   const [notice, setNotice] = useState<PasskeyNotice | null>(null);
   const passkey = usePasskeySignIn({
-    onSignedIn: onConfirmed,
+    onSignedIn: (signedIn) => {
+      if (signedIn === account) onConfirmed();
+      // This page was still showing the account from before
+      else window.location.replace("/account");
+    },
     onFailed: setNotice,
     unfinished: "Passkey sign-in didn't finish. Try again.",
   });

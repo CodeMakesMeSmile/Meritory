@@ -1,5 +1,6 @@
 import type { MeResponse } from "@meritory/contracts";
 import { HTML_ATTACKS } from "@meritory/security-testing";
+import { isValidElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
@@ -12,6 +13,7 @@ const me = vi.hoisted(() => ({ current: null as MeResponse | null }));
 vi.mock("@/lib/me", () => ({ requireMe: async () => me.current }));
 
 const { default: AccountPage } = await import("./page.tsx");
+const { AccountCards } = await import("./account-cards.tsx");
 const { ConfirmItsYou } = await import("./confirm-its-you.tsx");
 const { onlyWayText, stillWorksText } = await import("./methods-card.tsx");
 const { passkeysText } = await import("./passkey-rows.tsx");
@@ -81,6 +83,38 @@ describe("Profile", () => {
     const html = await account(withPassword, { email: "<b>done</b>" });
     expect(html).not.toContain("That link didn");
     expect(html).not.toContain("<b>done</b>");
+  });
+});
+
+describe("Coming back from confirming it's you", () => {
+  const MINE = "0b6f3c1e-8a3d-4f7a-9c2e-5d1b7e9f0a12";
+  const THEIRS = "5f0c2a77-1b9e-4c55-8d3a-7e6b1f2c9d80";
+
+  /** Whether the page lets the waiting action carry on */
+  const carriesOn = async (confirmed: string) => {
+    await account(githubOnly);
+    const find = (node: ReactNode): boolean | undefined => {
+      if (Array.isArray(node)) {
+        return node.map(find).find((found) => found !== undefined);
+      }
+      if (
+        !isValidElement<{ children?: ReactNode; confirmed?: boolean }>(node)
+      ) {
+        return undefined;
+      }
+      if (node.type === AccountCards) return node.props.confirmed;
+      return find(node.props.children);
+    };
+    const searchParams = Promise.resolve({ confirmed });
+    return find(await AccountPage({ searchParams }));
+  };
+
+  it("carries on for the account that asked", async () => {
+    expect(await carriesOn(MINE)).toBe(true);
+  });
+
+  it.each([THEIRS, "1", ""])("drops it for anyone else (%j)", async (id) => {
+    expect(await carriesOn(id)).toBe(false);
   });
 });
 

@@ -248,6 +248,13 @@ export function MethodsCard({
     }
   }
 
+  // Deleted somewhere else, so this page's own copy goes too
+  function showGone() {
+    setAdded(null);
+    setMessage({ tone: "info", text: "That passkey was already deleted." });
+    router.refresh();
+  }
+
   async function remove(action: MethodAction & { id: string }) {
     const name = passkeys.find(({ id }) => id === action.id)?.name;
     const result = await deletePasskey(action.id);
@@ -261,8 +268,10 @@ export function MethodsCard({
       // Its row is about to go, and focus with it
       passkeysHeading.current?.focus();
       router.refresh();
-    } else if (result.reason === "gone" || result.reason === "last_method") {
+    } else if (result.reason === "gone") {
+      showGone();
       passkeysHeading.current?.focus();
+    } else if (result.reason === "last_method") {
       router.refresh();
     } else if (result.reason === "confirm_password") {
       await askConfirm(action);
@@ -382,7 +391,7 @@ export function MethodsCard({
         onNameFailed={(reason) => {
           setNaming(null);
           if (reason === "signed_out") signedOut();
-          else router.refresh();
+          else showGone();
         }}
       />
 

@@ -19,6 +19,7 @@ vi.mock("@simplewebauthn/browser", async (original) => ({
 const { WebAuthnError } = await import("@simplewebauthn/browser");
 const {
   addPasskey,
+  anotherTabAsked,
   cancelPasskeyPrompt,
   passkeySignInNotice,
   pickPasskey,
@@ -119,9 +120,12 @@ describe("signing in with a passkey", () => {
     expect(browser.cancelCeremony).toHaveBeenCalled();
   });
 
-  it("sends the answer and nothing else", async () => {
-    const fetch = server([200, {}]);
-    expect(await signInWithPasskey(ANSWER)).toEqual({ ok: true });
+  it("sends the answer and nothing else, and says who signed in", async () => {
+    const fetch = server([200, { user: { id: "u1", name: "Rowan" } }]);
+    expect(await signInWithPasskey(ANSWER)).toEqual({
+      ok: true,
+      account: "u1",
+    });
     const [url, init] = fetch.mock.calls[0] ?? [];
     expect(url).toBe(`${BASE}/verify-authentication`);
     expect(init?.method).toBe("POST");
@@ -148,6 +152,74 @@ describe("signing in with a passkey", () => {
     expect(passkeySignInNotice(result)).toEqual({
       tone: "danger",
       text: "Too many tries. Wait 30 seconds, then try again.",
+    });
+  });
+
+  it("gives up on a request that hangs, so the next one gets its turn", async () => {
+    vi.useFakeTimers();
+    const timeout = vi
+      .spyOn(AbortSignal, "timeout")
+      .mockImplementation((ms) => {
+        const controller = new AbortController();
+        setTimeout(() => controller.abort(), ms);
+        return controller.signal;
+      });
+    const hangs = (_url: string, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () =>
+          reject(new DOMException("too slow", "TimeoutError")),
+        );
+      });
+    const fetch = vi
+      .fn(hangs)
+      .mockImplementationOnce(hangs)
+      .mockImplementationOnce(async () => Response.json({ challenge: "c" }));
+    vi.stubGlobal("fetch", fetch);
+    const quiet = pickPasskey(true);
+    const pressed = pickPasskey();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(await quiet).toEqual({ ok: false, reason: "replaced" });
+    expect(await pressed).toEqual({ ok: true, response: ANSWER });
+    timeout.mockRestore();
+    vi.useRealTimers();
+  });
+
+  it("knows when another tab asked last", async () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => void store.set(key, value),
+    });
+    expect(anotherTabAsked()).toBe(false);
+    server([200, {}]);
+    await pickPasskey();
+    expect(anotherTabAsked()).toBe(false);
+    for (const key of store.keys()) store.set(key, "another tab");
+    expect(anotherTabAsked()).toBe(true);
+  });
+
+  it("carries on without storage", async () => {
+    vi.stubGlobal("localStorage", {
+      getItem: () => {
+        throw new Error("blocked");
+      },
+      setItem: () => {
+        throw new Error("blocked");
+      },
+    });
+    server([200, {}]);
+    expect((await pickPasskey()).ok).toBe(true);
+    expect(anotherTabAsked()).toBe(false);
+  });
+
+  it("treats an answer cut off halfway as a failure", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response('{"user":', { status: 200 })),
+    );
+    expect(await signInWithPasskey(ANSWER)).toEqual({
+      ok: false,
+      reason: "failed",
     });
   });
 

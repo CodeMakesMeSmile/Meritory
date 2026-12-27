@@ -7,6 +7,7 @@ import type {
 } from "@meritory/contracts/sign-in-messages";
 import { useState } from "react";
 import type { EmailStep } from "@/lib/email-change";
+import { AccountId } from "./confirm-its-you";
 import { DeleteCard } from "./delete-card";
 import { MethodsCard } from "./methods-card";
 import { PasswordCard } from "./password-card";
@@ -15,6 +16,7 @@ import { ProfileCard } from "./profile-card";
 import { SessionsCard } from "./sessions-card";
 
 interface AccountCardsProps {
+  id: string;
   name: string;
   email: string;
   signInMethods: SignInMethods;
@@ -28,6 +30,7 @@ interface AccountCardsProps {
 
 /** The cards that change together, since a new password ends other sessions */
 export function AccountCards({
+  id,
   name,
   email,
   signInMethods,
@@ -41,7 +44,7 @@ export function AccountCards({
     ? null
     : (signInMethods.providers[0]?.id ?? "passkey");
   return (
-    <>
+    <AccountId value={id}>
       <ProfileCard
         name={name}
         email={email}
@@ -76,6 +79,6 @@ export function AccountCards({
         signInWith={signInWith}
         confirmed={confirmed}
       />
-    </>
+    </AccountId>
   );
 }
