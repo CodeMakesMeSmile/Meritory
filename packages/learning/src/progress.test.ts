@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
   firstTryPasses,
+  MAX_REHEARSAL_RESULTS,
   type PracticeResult,
   type ProgressAnswer,
   practiceResults,
   progressStart,
+  type RehearsalSession,
   recallResults,
   rehearsalPasses,
+  rehearsalResults,
 } from "./progress.ts";
 
 const at = (iso: string) => new Date(iso);
@@ -236,5 +239,130 @@ describe("rehearsalPasses", () => {
         rehearsal("url-shortener", { mode: "practice" }),
       ]),
     ).toBe(2);
+  });
+});
+
+describe("rehearsalResults", () => {
+  const SINCE = at("2026-11-20T09:00:00Z");
+  const rehearsal = (
+    over: Partial<RehearsalSession> = {},
+  ): RehearsalSession => ({
+    trackId: "system-design",
+    chapterId: "webhooks",
+    exerciseId: "webhook-service",
+    kind: "design",
+    mode: "rehearsal",
+    testsPassed: false,
+    finishedAt: at("2026-12-15T15:50:00Z"),
+    passed: true,
+    total: 7,
+    max: 8,
+    endsAt: at("2026-12-15T15:45:00Z"),
+    lockedAt: at("2026-12-15T15:39:00Z"),
+    ...over,
+  });
+  const results = (...sessions: RehearsalSession[]) =>
+    rehearsalResults(sessions, SINCE);
+
+  it("has none without rehearsals", () => {
+    expect(results()).toEqual([]);
+    expect(results(rehearsal({ mode: "practice" }))).toEqual([]);
+  });
+
+  it("gives each rehearsal its result and how the clock stood", () => {
+    expect(results(rehearsal())).toEqual([
+      {
+        trackId: "system-design",
+        chapterId: "webhooks",
+        exerciseId: "webhook-service",
+        finishedAt: at("2026-12-15T15:50:00Z"),
+        passed: true,
+        total: 7,
+        max: 8,
+        ranOut: false,
+        secondsLeft: 360,
+      },
+    ]);
+  });
+
+  it("lists the newest first, whatever order they come in", () => {
+    const days = ["2026-12-01", "2026-12-17", "2026-12-09"];
+    const listed = results(
+      ...days.map((day) => rehearsal({ finishedAt: at(`${day}T15:00:00Z`) })),
+    );
+    expect(listed.map((r) => r.finishedAt.toISOString().slice(0, 10))).toEqual([
+      "2026-12-17",
+      "2026-12-09",
+      "2026-12-01",
+    ]);
+  });
+
+  it("calls a coding rehearsal a pass only when its tests passed too", () => {
+    const coding = (testsPassed: boolean, passed: boolean | null = true) =>
+      results(rehearsal({ kind: "coding", testsPassed, passed }))[0]?.passed;
+    expect(coding(true)).toBe(true);
+    // The Debrief scored a pass, but the tests didn't
+    expect(coding(false)).toBe(false);
+    expect(coding(true, false)).toBe(false);
+    // A rubric that changed still has no result
+    expect(coding(false, null)).toBeNull();
+    // A design rehearsal has no tests to pass
+    expect(results(rehearsal())[0]?.passed).toBe(true);
+  });
+
+  it("lists the newest 50 at most", () => {
+    const many = Array.from({ length: MAX_REHEARSAL_RESULTS + 5 }, (_, i) =>
+      rehearsal({ finishedAt: new Date(SINCE.getTime() + i * 60_000) }),
+    );
+    const listed = results(...many);
+    expect(listed).toHaveLength(50);
+    expect(listed[0]?.finishedAt).toEqual(many.at(-1)?.finishedAt);
+  });
+
+  it("keeps the same exercise once for each time it was rehearsed", () => {
+    expect(
+      results(
+        rehearsal(),
+        rehearsal({ finishedAt: at("2026-12-16T15:50:00Z"), passed: false }),
+      ).map((r) => r.passed),
+    ).toEqual([false, true]);
+  });
+
+  it("starts at the first moment of the 30 days", () => {
+    expect(
+      results(
+        rehearsal({ finishedAt: at("2026-11-20T08:59:59Z") }),
+        rehearsal({ finishedAt: SINCE }),
+      ).map((r) => r.finishedAt),
+    ).toEqual([SINCE]);
+  });
+
+  it.each([
+    // The lock is stored at the deadline when time ran out
+    ["at the deadline", "2026-12-15T15:45:00.000Z", true, 0],
+    ["after the deadline", "2026-12-15T15:45:20.000Z", true, 0],
+    ["a moment before it", "2026-12-15T15:44:59.999Z", false, 1],
+    ["a second before it", "2026-12-15T15:44:59.000Z", false, 1],
+    ["with 12:40 to spare", "2026-12-15T15:32:20.000Z", false, 760],
+  ])("reads a lock %s", (_when, lockedAt, ranOut, secondsLeft) => {
+    expect(results(rehearsal({ lockedAt: at(lockedAt) }))[0]).toMatchObject({
+      ranOut,
+      secondsLeft,
+    });
+  });
+
+  it("keeps a rehearsal whose rubric changed, without a pass mark", () => {
+    expect(results(rehearsal({ passed: null }))[0]?.passed).toBeNull();
+  });
+
+  it("leaves out a session with no clock or score", () => {
+    expect(
+      results(
+        rehearsal({ endsAt: null }),
+        rehearsal({ lockedAt: null }),
+        rehearsal({ total: null }),
+        rehearsal({ max: null }),
+      ),
+    ).toEqual([]);
   });
 });

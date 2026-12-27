@@ -125,6 +125,7 @@ export {
 export {
   ProgressResponse,
   Rank,
+  RehearsalResult,
   TrackProgress,
   TrackRank,
 } from "./progress.ts";

@@ -304,6 +304,15 @@ describe.skipIf(!url)("practice store against Postgres", () => {
       kind: "finished",
       session: { answer: "Answer", scores: { approach: 3 }, passed: false },
     });
+    expect(await store.finished(userId)).toMatchObject([
+      {
+        mode: "rehearsal",
+        endsAt: later(45 * MINUTE),
+        lockedAt: later(MINUTE),
+        total: 3,
+        max: 4,
+      },
+    ]);
   });
 
   it("can't change a finished session", async () => {
@@ -687,7 +696,11 @@ describe.skipIf(!url)("practice store against Postgres", () => {
         mode: "practice",
         mixed: false,
         rubricId: "coding-practice",
+        endsAt: null,
+        lockedAt: null,
         finishedAt: later(6 * MINUTE),
+        total: 3,
+        max: 4,
         passed: false,
         lookedUp: null,
         testsPassed: true,
@@ -701,7 +714,11 @@ describe.skipIf(!url)("practice store against Postgres", () => {
         mode: "practice",
         mixed: false,
         rubricId: "coding-practice",
+        endsAt: null,
+        lockedAt: null,
         finishedAt: later(3 * MINUTE),
+        total: 3,
+        max: 4,
         passed: true,
         lookedUp: false,
         // Only the last run counts
