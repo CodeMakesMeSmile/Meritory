@@ -441,6 +441,14 @@ describe("opening the phone's copy", () => {
     expect(await open(saved, NOW, { held })).toMatchObject({ waiting: 1 });
   });
 
+  it("says when the account had only the sample at its last sync", async () => {
+    const saved = week([ahead("a", startOf(0))]);
+    expect(await open(saved)).toMatchObject({ sampleOnly: false });
+    expect(await open({ ...saved, sampleOnly: true })).toMatchObject({
+      sampleOnly: true,
+    });
+  });
+
   it("asks for sign-in once the 7 days are over, even with no lessons left", async () => {
     const saved = week([ahead("a", startOf(0))]);
     expect(await open(saved, startOf(7))).toEqual({ state: "over" });
@@ -533,6 +541,43 @@ describe("the saved week's file", () => {
     await late;
     await weeks.save(ME, saved, began);
     expect(store.text).toBeNull();
+  });
+
+  it("goes when it leans on a track the account no longer gets", async () => {
+    const store = memory();
+    const weeks = createSavedWeek(store);
+    await weeks.save(ME, saved, weeks.began());
+    await weeks.keepTo(["sample", "dsa"]);
+    expect(await weeks.read(ME)).toEqual(saved);
+    const began = weeks.began();
+    await weeks.keepTo(["sample"]);
+    expect(store.text).toBeNull();
+    // The sync that found out still saves the week it brought
+    const sample = week([
+      ahead("s", startOf(0), { trackId: "sample", chapterId: "cents" }),
+    ]);
+    sample.due.chapters = [];
+    await weeks.save(ME, { ...sample, sampleOnly: true }, began);
+    await weeks.keepTo(["sample"]);
+    expect(await weeks.read(ME)).toMatchObject({ sampleOnly: true });
+  });
+
+  it("stays when only a job's cards are outside the lessons", async () => {
+    const company = {
+      company: "Acme",
+      question: "Q",
+      answer: "A",
+      url: "https://example.com/about",
+      foundOn: "2026-12-20",
+    };
+    const weeks = createSavedWeek(memory());
+    const both = week([
+      ahead("a", startOf(0)),
+      ahead("c", startOf(0), { trackId: "company", chapterId: "j", company }),
+    ]);
+    await weeks.save(ME, both, weeks.began());
+    await weeks.keepTo(["dsa"]);
+    expect(await weeks.read(ME)).toEqual(both);
   });
 
   it("isn't used when it's damaged, from another layout, or from another scheduler", () => {

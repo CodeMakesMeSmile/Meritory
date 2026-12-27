@@ -47,6 +47,8 @@ export interface SavedWeek {
   today: TodayResponse;
   /** Answers the server took after the sync, which its cards here don't count yet */
   since: Kept[];
+  /** The account had only the sample track at the sync, so Today says so offline too */
+  sampleOnly?: boolean;
 }
 
 const time = (value: string) => new Date(value).getTime();
@@ -115,7 +117,7 @@ export function createSavedWeek(
     /** A failed save keeps the last good week, so it only costs newer cards */
     save(
       userId: string,
-      parts: Pick<SavedWeek, "ahead" | "due" | "today">,
+      parts: Pick<SavedWeek, "ahead" | "due" | "today" | "sampleOnly">,
       began: { cleared: number; taken: number },
     ): Promise<void> {
       return inTurn(async () => {
@@ -146,6 +148,21 @@ export function createSavedWeek(
       return changeSince(userId, (since) =>
         since.filter((one) => one.id !== id),
       );
+    },
+
+    /** Removes a week that leans on a track the account no longer gets */
+    keepTo(trackIds: readonly string[]): Promise<void> {
+      return inTurn(async () => {
+        const text = await store.read();
+        const week = text === null ? null : parseWeek(text);
+        if (!week) return;
+        // A company card belongs to a job, so its track is never in the lessons
+        const lessons = week.ahead.cards.filter(({ company }) => !company);
+        const gone = [...week.due.chapters, ...lessons].some(
+          ({ trackId }) => !trackIds.includes(trackId),
+        );
+        if (gone) await store.remove();
+      }, undefined);
     },
 
     /** Null when nothing is saved for this account */
@@ -426,6 +443,7 @@ export type Offline =
       content: ContentResponse;
       day: OfflineDay;
       waiting: number;
+      sampleOnly: boolean;
     }
   /** The last saved day has ended, so it's time to sign in again */
   | { state: "over" }
@@ -445,7 +463,13 @@ export async function openOffline(
   const [content, held] = await Promise.all([parts.content(), parts.held()]);
   const day = offlineDay(week, held, now);
   if (!content || !day) return { state: "none" };
-  return { state: "ready", content, day, waiting: held.length };
+  return {
+    state: "ready",
+    content,
+    day,
+    waiting: held.length,
+    sampleOnly: week.sampleOnly === true,
+  };
 }
 
 /** When a card rated offline comes back, counted from when it was answered */

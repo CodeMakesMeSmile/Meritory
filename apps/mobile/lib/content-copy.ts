@@ -16,7 +16,11 @@ export interface ContentRequest {
   url: string;
   headers: () => Record<string, string> | Promise<Record<string, string>>;
   store: ContentStore;
+  /** Told the account's tracks each time the server answers, so nothing else on the phone outlives them */
+  onTracks?: (trackIds: string[]) => Promise<void>;
 }
+
+const idsOf = (content: ContentResponse) => content.tracks.map(({ id }) => id);
 
 /** A light check, since the API already checked the bundle against its schema */
 export function parseContent(text: string): ContentResponse | null {
@@ -71,7 +75,7 @@ export async function loadContent(
 ): Promise<ContentResult> {
   const copy = await keptContent(request.store);
   // Counted from here, since throwing away an unreadable copy is a clear too
-  const began = cleared;
+  let began = cleared;
   const fallBack = (): ContentResult =>
     copy ? { ok: true, content: copy } : { ok: false, reason: "failed" };
   let res: Response;
@@ -89,12 +93,22 @@ export async function loadContent(
     return fallBack();
   }
   if (res.status === 401) return { ok: false, reason: "signed_out" };
+  if (res.status === 304 && copy) await request.onTracks?.(idsOf(copy));
   if (!res.ok) return fallBack();
   const text = await res.text().catch(() => null);
   const content = text === null ? null : parseContent(text);
   if (text === null || !content) return fallBack();
   // Signed out while this loaded, so the copy isn't kept for the next account
   if (began !== cleared) return { ok: true, content };
+  const tracks = idsOf(content);
+  if (copy && idsOf(copy).some((id) => !tracks.includes(id))) {
+    // Deleted first, so lessons that were taken back go even when the new copy can't be saved
+    const clearing = request.store.clear();
+    // This clear is our own, and only a sign-out stops the save
+    began = cleared;
+    await clearing.catch(() => {});
+  }
+  await request.onTracks?.(tracks);
   // A failed save only costs another download next time
   await request.store.write(text).catch(() => {});
   // Signed out while it saved, so what was just written goes too

@@ -3,6 +3,7 @@ import { authClient, webOrigin } from "./auth-client";
 import { loadContent } from "./content-copy";
 import { contentFiles } from "./content-files";
 import { createRecordApi } from "./record-api";
+import { savedWeek } from "./saved-week-files";
 
 const base = () => `${webOrigin()}/api/v1`;
 
@@ -28,4 +29,5 @@ export const fetchContent = () =>
     url: `${base()}/content`,
     headers: sessionHeaders,
     store: contentFiles,
+    onTracks: savedWeek.keepTo,
   });
