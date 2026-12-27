@@ -22,6 +22,7 @@ import {
   SITTING_LIMIT,
   weekState,
 } from "./saved-week";
+import { keep } from "./waiting-reviews";
 
 const ME = "user-a";
 const OTHER = "user-b";
@@ -125,6 +126,7 @@ function week(
       })),
     },
     today: { today: "2026-12-24", top: over.items ?? [], more: [], next: null },
+    since: [],
   };
 }
 
@@ -349,6 +351,19 @@ describe("answers held on the phone", () => {
     );
   });
 
+  it("doesn't ask again for a card the server took an answer to since the sync", () => {
+    const saved = week([ahead("a", startOf(0)), ahead("b", startOf(0))], {
+      reviewsLeft: 5,
+    });
+    const review = answer(saved, [], "a", "good", NOW);
+    const taken = { ...saved, since: [keep(review)] };
+    const day = offlineDay(taken, [], NOW);
+    expect(ids(day)).toEqual(["b"]);
+    // In both files for a moment, and still counted once
+    expect(offlineDay(taken, [review], NOW)).toEqual(day);
+    expect(offlineDay(saved, [review], NOW)).toEqual(day);
+  });
+
   it("stops at the day's reviews cap, and starts again the next day", () => {
     const saved = week(
       ["a", "b", "c"].map((id) => ahead(id, startOf(0))),
@@ -471,6 +486,34 @@ describe("the saved week's file", () => {
     expect(await weeks.read(OTHER)).toBeNull();
   });
 
+  it("keeps answers the server took until a sync that began after them", async () => {
+    const weeks = createSavedWeek(memory());
+    await weeks.save(ME, saved, weeks.began());
+    const first = answer(saved, [], "a", "good", NOW);
+    await weeks.answered(ME, first);
+    await weeks.answered(ME, first);
+    await weeks.answered(OTHER, { ...first, id: "theirs" });
+    const since = async () =>
+      (await weeks.read(ME))?.since.map(({ id }) => id) ?? null;
+    expect(await since()).toEqual([first.id]);
+
+    const began = weeks.began();
+    await weeks.answered(ME, { ...first, id: "during" });
+    await weeks.save(ME, saved, began);
+    expect(await since()).toEqual(["during"]);
+    await weeks.undone(ME, "during");
+    expect(await since()).toEqual([]);
+  });
+
+  it("keeps no answer once the week is gone", async () => {
+    const store = memory();
+    const weeks = createSavedWeek(store);
+    await weeks.save(ME, saved, weeks.began());
+    await weeks.clear();
+    await weeks.answered(ME, answer(saved, [], "a", "good", NOW));
+    expect(store.text).toBeNull();
+  });
+
   it("keeps the last good week when a save fails", async () => {
     const store = memory();
     const weeks = createSavedWeek(store);
@@ -502,6 +545,7 @@ describe("the saved week's file", () => {
       text.slice(0, -20),
       JSON.stringify({ ...saved, version: 2 }),
       JSON.stringify({ ...saved, today: undefined }),
+      JSON.stringify({ ...saved, since: undefined }),
       JSON.stringify({ ...saved, ahead: { ...saved.ahead, days: [] } }),
       JSON.stringify({
         ...saved,

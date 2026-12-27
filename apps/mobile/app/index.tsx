@@ -33,6 +33,7 @@ import { Confirm } from "../components/settings/parts";
 import { TextLink } from "../components/text-link";
 import { fetchContent, recallApi, recordApi } from "../lib/api";
 import { webOrigin } from "../lib/auth-client";
+import { loadOffline, onlineLimit } from "../lib/offline";
 import {
   needsConnection,
   nextSavedLine,
@@ -43,7 +44,7 @@ import { useOnline } from "../lib/online";
 import { useProviderSignIn } from "../lib/provider-sign-in";
 import { todayRecordLine, weekWithPending } from "../lib/record";
 import type { OfflineDay } from "../lib/saved-week";
-import { loadOffline, onlineLimit, savedWeek } from "../lib/saved-week-files";
+import { savedWeek } from "../lib/saved-week-files";
 import { useSession } from "../lib/session";
 import { useTheme } from "../lib/theme";
 import { onPhone, WEB_ONLY } from "../lib/today";

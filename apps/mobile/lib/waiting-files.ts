@@ -1,32 +1,18 @@
-import { File, Paths } from "expo-file-system";
 import { recallApi } from "./api";
+import { documentDisk } from "./document-disk";
+import { savedWeek } from "./saved-week-files";
 import {
   createWaitingReviews,
   createWaitingStore,
   pendingToday,
   type SendResult,
-  type WaitingDisk,
   within,
 } from "./waiting-reviews";
-
-// The document folder, because the system may empty the cache folder
-const file = (name: string) => new File(Paths.document, name);
-
-export const documentDisk: WaitingDisk = {
-  exists: (name) => file(name).exists,
-  text: (name) => file(name).text(),
-  async write(name, text) {
-    const next = file(name);
-    if (!next.exists) next.create({ intermediates: true });
-    await next.write(text);
-  },
-  move: (from, to) => file(from).move(file(to), { overwrite: true }),
-  delete: (name) => file(name).delete(),
-};
 
 /** Reviews on this phone that haven't reached the API yet */
 export const waitingReviews = createWaitingReviews(
   createWaitingStore(documentDisk),
+  savedWeek.answered,
 );
 
 /** How long a screen waits for held reviews to send before it loads anyway */

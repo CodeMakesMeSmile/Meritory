@@ -65,7 +65,8 @@ export function createWaitingStore(
   };
 }
 
-type Kept = Omit<ReviewToSave, "answeredAt"> & { answeredAt: string };
+/** A review as a file holds it */
+export type Kept = Omit<ReviewToSave, "answeredAt"> & { answeredAt: string };
 
 const VERSION = 1;
 
@@ -104,7 +105,7 @@ const isTime = (value: unknown): value is string =>
   typeof value === "string" && !Number.isNaN(new Date(value).getTime());
 
 /** Checks everything a send and today's square read from a held review */
-function isKept(value: unknown): value is Kept {
+export function isKept(value: unknown): value is Kept {
   if (typeof value !== "object" || value === null) return false;
   const kept = value as Record<string, unknown>;
   if (typeof kept.card !== "object" || kept.card === null) return false;
@@ -149,7 +150,12 @@ function parse(text: string): { saved: Saved; bad: number } | null {
   };
 }
 
-const revive = (kept: Kept): ReviewToSave => ({
+export const keep = (review: ReviewToSave): Kept => ({
+  ...review,
+  answeredAt: review.answeredAt.toISOString(),
+});
+
+export const revive = (kept: Kept): ReviewToSave => ({
   ...kept,
   answeredAt: new Date(kept.answeredAt),
 });
@@ -227,7 +233,12 @@ type Loaded =
  * Reviews that didn't save are kept and sent again later. Each keeps the id it
  * was made with, so the API stores it once however often it's sent.
  */
-export function createWaitingReviews(store: WaitingStore) {
+export function createWaitingReviews(
+  store: WaitingStore,
+  /** Told of each review the API saved, before it stops waiting */
+  onSaved: (userId: string, review: ReviewToSave) => Promise<void> = async () =>
+    undefined,
+) {
   // Reads and changes take turns, so two saves can't both write over the same old list
   let turn: Promise<unknown> = Promise.resolve();
   // Goes up when the session ends, so a pass that began before sends nothing after
@@ -320,19 +331,20 @@ export function createWaitingReviews(store: WaitingStore) {
         ...saved,
         reviews: [
           ...saved.reviews.filter((kept) => kept.id !== review.id),
-          { ...review, answeredAt: review.answeredAt.toISOString() },
+          keep(review),
         ],
       }),
       true,
     );
   }
 
-  function settle(
+  async function settle(
     userId: string,
     review: ReviewToSave,
     saved: boolean,
     at = generation,
   ): Promise<boolean> {
+    if (saved) await onSaved(userId, review);
     return change(userId, at, (file) => ({
       ...file,
       // A newer answer to the same card wins, so the older one isn't sent after it

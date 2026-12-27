@@ -353,6 +353,23 @@ describe("waiting reviews", () => {
     );
   });
 
+  it("says which reviews the API saved, and only those", async () => {
+    const told: string[] = [];
+    const store = memory();
+    const waiting = createWaitingReviews(store, async (userId, { id }) => {
+      // Still in the file, so an app closed here has it in one place or the other
+      expect(store.text).toContain(id);
+      told.push(`${userId}/${id}`);
+    });
+    await waiting.save(ME, review("r1", TODAY), async () => saved);
+    await waiting.hold(ME, review("r2", TODAY, { cardId: "c2" }));
+    await waiting.hold(ME, review("r3", TODAY, { cardId: "c3" }));
+    await waiting.send(ME, async ({ id }) =>
+      id === "r2" ? { ok: true, data: null } : saved,
+    );
+    expect(told).toEqual([`${ME}/r1`, `${ME}/r3`]);
+  });
+
   it("drops an older held answer once a newer one to that card saves", async () => {
     const waiting = createWaitingReviews(memory());
     await waiting.hold(ME, review("old", YESTERDAY));

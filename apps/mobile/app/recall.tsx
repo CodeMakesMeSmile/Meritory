@@ -7,7 +7,7 @@ import { Button } from "../components/button";
 import { Sitting } from "../components/recall/sitting";
 import { Screen } from "../components/screen";
 import { fetchContent, recallApi } from "../lib/api";
-import { loadOffline, onlineLimit } from "../lib/saved-week-files";
+import { loadOffline, onlineLimit } from "../lib/offline";
 import { useSession } from "../lib/session";
 import { sendHeld } from "../lib/waiting-files";
 import { within } from "../lib/waiting-reviews";

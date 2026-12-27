@@ -17,7 +17,13 @@ import {
   SCHEDULER_VERSION,
 } from "@meritory/learning";
 import type { ReviewToSave } from "@meritory/recall-client";
-import type { WaitingStore } from "./waiting-reviews";
+import {
+  isKept,
+  type Kept,
+  keep,
+  revive,
+  type WaitingStore,
+} from "./waiting-reviews";
 
 export const WEEK_FILES = {
   kept: "saved-week.json",
@@ -39,6 +45,8 @@ export interface SavedWeek {
   ahead: RecallAheadResponse;
   due: RecallDueResponse;
   today: TodayResponse;
+  /** Answers the server took after the sync, which its cards here don't count yet */
+  since: Kept[];
 }
 
 const time = (value: string) => new Date(value).getTime();
@@ -57,8 +65,11 @@ export function parseWeek(text: string): SavedWeek | null {
       value.ahead.days.length > 0 &&
       Array.isArray(value.due?.chapters) &&
       Array.isArray(value.today?.top) &&
-      Array.isArray(value.today.more);
-    return fits ? (value as SavedWeek) : null;
+      Array.isArray(value.today.more) &&
+      Array.isArray(value.since);
+    if (!fits) return null;
+    const week = value as SavedWeek;
+    return { ...week, since: week.since.filter(isKept) };
   } catch {
     return null;
   }
@@ -72,6 +83,9 @@ export function createSavedWeek(
   let turn: Promise<unknown> = Promise.resolve();
   // Goes up with each clear, so a sync that began before one can't put the week back
   let cleared = 0;
+  // Goes up with each answer the server takes, so a sync keeps the ones it may have missed
+  let taken = 0;
+  const takenAt = new Map<string, number>();
 
   function inTurn<T>(work: () => Promise<T>, failed: T): Promise<T> {
     const next = turn.then(work).catch(() => failed);
@@ -79,30 +93,64 @@ export function createSavedWeek(
     return next;
   }
 
+  async function read(userId: string): Promise<SavedWeek | null> {
+    const text = await store.read();
+    const week = text === null ? null : parseWeek(text);
+    return week?.userId === userId ? week : null;
+  }
+
+  function changeSince(userId: string, edit: (since: Kept[]) => Kept[]) {
+    return inTurn(async () => {
+      const week = await read(userId);
+      if (!week) return;
+      const next: SavedWeek = { ...week, since: edit(week.since) };
+      await store.write(JSON.stringify(next));
+    }, undefined);
+  }
+
   return {
-    /** Read at the start of a sync that may finish after a sign-out */
-    began: () => cleared,
+    /** Read at the start of a sync, since a sign-out or an answer may come before it ends */
+    began: () => ({ cleared, taken }),
 
     /** A failed save keeps the last good week, so it only costs newer cards */
     save(
       userId: string,
       parts: Pick<SavedWeek, "ahead" | "due" | "today">,
-      began: number,
+      began: { cleared: number; taken: number },
     ): Promise<void> {
       return inTurn(async () => {
-        if (began !== cleared) return;
-        const week: SavedWeek = { version: VERSION, userId, ...parts };
+        if (began.cleared !== cleared) return;
+        const since = (await read(userId))?.since ?? [];
+        const week: SavedWeek = {
+          version: VERSION,
+          userId,
+          ...parts,
+          since: since.filter(({ id }) => (takenAt.get(id) ?? 0) > began.taken),
+        };
         await store.write(JSON.stringify(week));
       }, undefined);
     },
 
+    /** The server took this answer, so its card isn't asked again before the next sync */
+    answered(userId: string, review: ReviewToSave): Promise<void> {
+      taken += 1;
+      takenAt.set(review.id, taken);
+      return changeSince(userId, (since) => [
+        ...since.filter(({ id }) => id !== review.id),
+        keep(review),
+      ]);
+    },
+
+    /** The server took that answer back */
+    undone(userId: string, id: string): Promise<void> {
+      return changeSince(userId, (since) =>
+        since.filter((one) => one.id !== id),
+      );
+    },
+
     /** Null when nothing is saved for this account */
     read(userId: string): Promise<SavedWeek | null> {
-      return inTurn(async () => {
-        const text = await store.read();
-        const week = text === null ? null : parseWeek(text);
-        return week?.userId === userId ? week : null;
-      }, null);
+      return inTurn(() => read(userId), null);
     },
 
     clear(): Promise<void> {
@@ -136,8 +184,8 @@ const holds = (day: RecallAheadDay, at: number) =>
   time(day.startsAt) <= at && at < time(day.endsAt);
 
 /**
- * Where each card stands once the answers held on the phone are counted. The
- * saved week itself never changes, so taking a held answer back undoes it here too.
+ * Where each card stands once every answer since the sync is counted, held or
+ * taken. The saved cards never change, so taking an answer back undoes it here too.
  */
 function standings(week: SavedWeek, held: readonly ReviewToSave[], now: Date) {
   const { days, cards } = week.ahead;
@@ -149,7 +197,11 @@ function standings(week: SavedWeek, held: readonly ReviewToSave[], now: Date) {
   );
   /** Reviews that count toward a day's cap, by its date */
   const spent = new Map<string, number>();
-  const inOrder = [...held].sort(
+  // One can be in both for a moment, on its way from held to taken
+  const answers = new Map(
+    [...week.since.map(revive), ...held].map((review) => [review.id, review]),
+  );
+  const inOrder = [...answers.values()].sort(
     (a, b) => a.answeredAt.getTime() - b.answeredAt.getTime(),
   );
   for (const review of inOrder) {

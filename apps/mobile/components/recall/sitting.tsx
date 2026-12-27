@@ -28,9 +28,10 @@ import {
 import { AccessibilityInfo, AppState, StyleSheet, View } from "react-native";
 import { recallApi } from "../../lib/api";
 import { clockMs, moveClock, startClock } from "../../lib/card-clock";
+import { loadOffline } from "../../lib/offline";
 import { keptLine } from "../../lib/offline-copy";
 import { heldDueAt } from "../../lib/saved-week";
-import { loadOffline } from "../../lib/saved-week-files";
+import { savedWeek } from "../../lib/saved-week-files";
 import { useTheme } from "../../lib/theme";
 import { waitingReviews } from "../../lib/waiting-files";
 import { unsavedText } from "../../lib/waiting-reviews";
@@ -373,6 +374,7 @@ export function Sitting({
       inFlight.current = false;
     });
     if (result.ok) {
+      void savedWeek.undone(userId, line.id);
       setSaved((list) => list.slice(0, -1));
       setLine(null);
       setChecked(null);
