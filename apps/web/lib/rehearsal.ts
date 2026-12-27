@@ -85,19 +85,22 @@ export function isLocked(run: Run, now: number) {
   return run.lockedAt !== null || now >= run.endsAt;
 }
 
+/** The parts of a run its clock reads */
+type Clocked = Pick<Run, "startedAt" | "endsAt" | "lockedAt">;
+
 /** Whole seconds left, rounded up so the clock shows 0:00 only at the end */
-export function secondsLeft(run: Run, now: number) {
+export function secondsLeft(run: Clocked, now: number) {
   const at = run.lockedAt ?? now;
   return Math.max(0, Math.ceil((run.endsAt - at) / 1000));
 }
 
 /** Seconds from the start to the lock, or to now while it runs */
-export function secondsUsed(run: Run, now: number) {
+export function secondsUsed(run: Clocked, now: number) {
   const at = Math.min(run.lockedAt ?? now, run.endsAt);
   return Math.max(0, Math.round((at - run.startedAt) / 1000));
 }
 
-export function timedOut(run: Run) {
+export function timedOut(run: Clocked) {
   return run.lockedAt !== null && run.lockedAt >= run.endsAt;
 }
 
