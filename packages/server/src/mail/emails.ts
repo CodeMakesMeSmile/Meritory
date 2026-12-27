@@ -86,17 +86,17 @@ export function providerLinked(
   to: string,
   provider: string,
   origin: string,
-  passwordRemoved = false,
+  removed = { password: false, passkeys: false },
 ): Mail {
   return renderEmail({
     to,
     subject: `${provider} was added to your Meritory account`,
     heading: `${provider} was added to your account`,
-    blocks: passwordRemoved
+    blocks: removed.password
       ? [
           { text: `${provider} can now sign you in to Meritory.` },
           {
-            text: "To keep your account safe, we removed its password and signed out your other devices. You can set a new password any time.",
+            text: `To keep your account safe, we removed its password${removed.passkeys ? " and passkeys" : ""} and signed out your other devices. You can set a new password any time.`,
           },
           { link: "Set a new password", url: `${origin}/forgot-password` },
         ]
@@ -119,6 +119,35 @@ export function providerUnlinked(
     heading: `${provider} was removed from your account`,
     blocks: [
       { text: `${provider} can no longer sign you in to Meritory.` },
+      { text: IF_NOT_YOU },
+      { link: "Reset your password", url: `${origin}/forgot-password` },
+    ],
+  });
+}
+
+export function passkeyAdded(to: string, origin: string): Mail {
+  return renderEmail({
+    to,
+    subject: "A passkey was added to your Meritory account",
+    heading: "A passkey was added to your account",
+    blocks: [
+      { text: "It can now sign you in to Meritory without a password." },
+      {
+        text: "If this was you, there's nothing else to do. If it wasn't you, delete it on your Account page first, then reset your password.",
+      },
+      { link: "Open Account", url: `${origin}/account` },
+      { link: "Reset your password", url: `${origin}/forgot-password` },
+    ],
+  });
+}
+
+export function passkeyDeleted(to: string, origin: string): Mail {
+  return renderEmail({
+    to,
+    subject: "A passkey was deleted from your Meritory account",
+    heading: "A passkey was deleted from your account",
+    blocks: [
+      { text: "It can no longer sign you in to Meritory." },
       { text: IF_NOT_YOU },
       { link: "Reset your password", url: `${origin}/forgot-password` },
     ],

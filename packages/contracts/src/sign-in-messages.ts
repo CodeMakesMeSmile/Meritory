@@ -18,6 +18,18 @@ export const SIGN_IN_MESSAGES = {
   unconfirmed: "Confirm your email first. We can send you a fresh link.",
 };
 
+/** Longest name a passkey can have */
+export const MAX_PASSKEY_NAME = 60;
+
+export const PASSKEY_MESSAGES = {
+  // Browsers report a cancel, a timeout, and a failure the same way
+  unfinished:
+    "Passkey sign-in didn't finish. Try again, or sign in another way.",
+  gone: "That passkey isn't on your Meritory account any more. Sign in another way, then add a new one from Account.",
+  notAdded:
+    "No passkey was added, and nothing changed. Try again when you're ready.",
+};
+
 export const SIGN_UP_MESSAGES = {
   offline: "You're offline. Creating an account needs a connection.",
   failed: FAILED,
