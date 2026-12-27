@@ -346,8 +346,10 @@ export async function registerMistakeRoutes(
         { id, step, recalled },
         day,
         now,
+        // One whose lessons left the content stays open, in case they come back
         mistake !== undefined &&
-          checkOf(chapters, mistake, solved) !== undefined,
+          (missedTitle(chapters, mistake) === undefined ||
+            checkOf(chapters, mistake, solved) !== undefined),
       );
       switch (result.kind) {
         case "saved":
