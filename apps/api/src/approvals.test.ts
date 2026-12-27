@@ -120,6 +120,7 @@ describe.skipIf(!url)("lessons for approved accounts", () => {
           passwordSetAt: null,
           providers: [],
           available: [],
+          passkeys: [],
         }),
       } as never,
       accountDeletion: UNREACHABLE as never,
