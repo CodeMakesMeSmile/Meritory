@@ -23,6 +23,7 @@
     "@meritory/design-tokens": "workspace:*",
     "@meritory/password": "workspace:*",
     "@meritory/recall-client": "workspace:*",
+    "@simplewebauthn/browser": "13.3.0",
     "better-auth": "1.7.25",
     "next": "16.4.6",
     "react": "^19.3.1",

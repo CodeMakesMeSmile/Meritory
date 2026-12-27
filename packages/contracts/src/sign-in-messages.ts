@@ -26,8 +26,14 @@ export const PASSKEY_MESSAGES = {
   unfinished:
     "Passkey sign-in didn't finish. Try again, or sign in another way.",
   gone: "That passkey isn't on your Meritory account any more. Sign in another way, then add a new one from Account.",
+  otherAccount:
+    "That passkey belongs to a different Meritory account than the one signed in here. Sign out first to use it.",
   notAdded:
     "No passkey was added, and nothing changed. Try again when you're ready.",
+  already:
+    "This device already has a passkey for your account, so nothing changed.",
+  limit:
+    "Your account has as many passkeys as it can hold. Delete one to add another.",
 };
 
 export const SIGN_UP_MESSAGES = {
@@ -122,6 +128,9 @@ export const PROVIDER_LABELS: Record<Provider, string> = {
   github: "GitHub",
   google: "Google",
 };
+
+/** How someone with no password signs in, and signs in again to confirm it's them */
+export type PasswordlessWay = Provider | "passkey";
 
 export function isProvider(value: unknown): value is Provider {
   return PROVIDER_IDS.includes(value as Provider);

@@ -388,6 +388,9 @@ importers:
       '@meritory/recall-client':
         specifier: workspace:*
         version: link:../../packages/recall-client
+      '@simplewebauthn/browser':
+        specifier: 13.3.0
+        version: 13.3.0
       better-auth:
         specifier: 1.7.25
         version: 1.7.25(next@16.4.6(@types/node@26.6.6)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
