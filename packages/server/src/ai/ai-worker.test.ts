@@ -70,6 +70,10 @@ function failing(err: unknown) {
       calls++;
       throw err;
     },
+    checklist: async () => {
+      calls++;
+      throw err;
+    },
   };
   return { provider, calls: () => calls };
 }

@@ -75,7 +75,27 @@ export async function loadChecklist(
       message: `must be named ${CHECKLIST_FILE}, or it isn't read`,
     });
   }
-  const file = path.join(dir, CHECKLIST_FILE);
+  return loadChecklistFile(
+    path.join(dir, CHECKLIST_FILE),
+    path.join(dir, "exercise.yaml"),
+    exercise,
+    exerciseLine,
+    rubrics,
+    answer,
+    problems,
+  );
+}
+
+/** Reads and checks a checklist from any file, such as a draft kept apart from its exercise */
+export async function loadChecklistFile(
+  file: string,
+  exerciseFile: string,
+  exercise: Pick<ExerciseFile, "skills" | "rubric">,
+  exerciseLine: (pointer: string) => number | null,
+  rubrics: TrackRubrics,
+  answer: string | undefined,
+  problems: Problem[],
+): Promise<ChecklistPoint[] | undefined> {
   const text = await readChecklist(file);
   if (text === undefined) return undefined;
   if (text === null) {
@@ -172,9 +192,9 @@ export async function loadChecklist(
   exercise.skills.forEach((skill, index) => {
     if (!covered.has(skill)) {
       problems.push({
-        file: path.join(dir, "exercise.yaml"),
+        file: exerciseFile,
         line: exerciseLine(`/skills/${index}`),
-        message: `skill ${skill} has no point in ${CHECKLIST_FILE}`,
+        message: `skill ${skill} has no point in ${path.basename(file)}`,
       });
     }
   });

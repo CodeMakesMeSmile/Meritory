@@ -20,6 +20,7 @@ COPY packages/design-tokens/package.json packages/design-tokens/
 COPY packages/learning/package.json packages/learning/
 COPY packages/password/package.json packages/password/
 COPY packages/recall-client/package.json packages/recall-client/
+COPY packages/scoring-test/package.json packages/scoring-test/
 COPY packages/security-testing/package.json packages/security-testing/
 COPY packages/server/package.json packages/server/
 COPY infra/package.json infra/

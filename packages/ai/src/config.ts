@@ -41,6 +41,14 @@ export function createProvider(
   }
 }
 
+/** Whether the provider has what it needs to be created, without reading any of it */
+export function providerReady(
+  config: AiConfig,
+  env: Record<string, string | undefined> = {},
+): boolean {
+  return config.provider !== "anthropic" || Boolean(env.ANTHROPIC_API_KEY);
+}
+
 /** The mock costs nothing. A real model needs known prices, so the cap never guesses. */
 export function providerPrices(
   config: AiConfig,

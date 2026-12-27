@@ -1,6 +1,8 @@
 import { httpsHost } from "./company.ts";
 import type {
   AiProvider,
+  ChecklistRequest,
+  ChecklistResult,
   CompanyRequest,
   CompanyResult,
   FeedbackRequest,
@@ -79,6 +81,18 @@ export function createMockProvider(model = "mock-1"): AiProvider {
           },
         ],
         usage: { inputTokens: 0, outputTokens: 0, webSearches: 0 },
+      };
+    },
+    // A point is met when the answer holds its id, which is then the quote
+    async checklist(request: ChecklistRequest): Promise<ChecklistResult> {
+      return {
+        provider: "mock",
+        model,
+        marks: request.points.map(({ id }) => {
+          const met = request.submission.includes(id);
+          return { id, met, quote: met ? id : "" };
+        }),
+        usage: { inputTokens: request.submission.length, outputTokens: 0 },
       };
     },
   };

@@ -32,7 +32,8 @@
     "check": "pnpm lint && pnpm typecheck && pnpm test",
     "content:build": "node --env-file-if-exists=.env packages/content/src/build-command.ts",
     "content:lock": "node --env-file-if-exists=.env packages/content/src/lock-command.ts",
-    "content:recheck": "node --env-file-if-exists=.env packages/content/src/recheck-command.ts"
+    "content:recheck": "node --env-file-if-exists=.env packages/content/src/recheck-command.ts",
+    "ai:scoring-test": "node --env-file-if-exists=.env packages/scoring-test/src/command.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.6",
