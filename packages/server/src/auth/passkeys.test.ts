@@ -18,7 +18,7 @@ import {
   passkeyName,
 } from "./passkeys.ts";
 import { purgeExpired } from "./purge.ts";
-import { createSignInMethods } from "./sign-in-methods.ts";
+import { createSignInMethods, settleNewPasskey } from "./sign-in-methods.ts";
 import { TestAuthenticator } from "./test-authenticator.ts";
 
 const url = process.env.TEST_DATABASE_URL;
@@ -351,6 +351,78 @@ describe.skipIf(!url)("passkeys against Postgres", () => {
     });
   });
 
+  describe("settling a new one", () => {
+    const save = async (userId: string) => {
+      const [row] = await db
+        .insert(passkeys)
+        .values({
+          userId,
+          name: "Phone",
+          publicKey: "key",
+          credentialID: randomUUID(),
+          counter: 0,
+          deviceType: "multiDevice",
+          backedUp: true,
+        })
+        .returning({ id: passkeys.id });
+      return row?.id ?? "";
+    };
+    const sessionOf = async (userId: string) => {
+      const [row] = await db
+        .select({ id: sessions.id })
+        .from(sessions)
+        .where(eq(sessions.userId, userId));
+      return row?.id ?? "";
+    };
+
+    it("removes it when the session ended while it was being saved", async () => {
+      const { userId } = await member();
+      const sessionId = await sessionOf(userId);
+      await db.delete(sessions).where(eq(sessions.userId, userId));
+      const id = await save(userId);
+      expect(await settleNewPasskey(db, { id, userId, sessionId })).toBe(
+        "signed_out",
+      );
+      expect(await passkeysOf(userId)).toEqual([]);
+    });
+
+    it("holds the limit when several are saved at once", async () => {
+      const { userId } = await member();
+      const sessionId = await sessionOf(userId);
+      for (let i = 1; i < PASSKEY_LIMIT; i++) await save(userId);
+      const last = await Promise.all([save(userId), save(userId)]);
+      const settled = await Promise.all(
+        last.map((id) => settleNewPasskey(db, { id, userId, sessionId })),
+      );
+      expect(settled.sort()).toEqual(["kept", "limit"]);
+      expect(await passkeysOf(userId)).toHaveLength(PASSKEY_LIMIT);
+    });
+
+    it("holds the limit when two answers arrive together", async () => {
+      const { cookie, userId } = await member();
+      for (let i = 1; i < PASSKEY_LIMIT; i++) await save(userId);
+      const results = await Promise.all([add(cookie), add(cookie)]);
+      expect(results.map(({ res }) => res.status).sort()).toEqual([200, 409]);
+      expect(await passkeysOf(userId)).toHaveLength(PASSKEY_LIMIT);
+    });
+
+    it("never touches another account's", async () => {
+      const [mine, theirs] = [await member(), await member()];
+      const kept = await save(theirs.userId);
+      const id = await save(mine.userId);
+      expect(
+        await settleNewPasskey(db, {
+          id,
+          userId: mine.userId,
+          sessionId: randomUUID(),
+        }),
+      ).toBe("signed_out");
+      expect((await passkeysOf(theirs.userId)).map((row) => row.id)).toEqual([
+        kept,
+      ]);
+    });
+  });
+
   describe("signing in with one", () => {
     it("signs in, without saying which passkeys exist", async () => {
       const { cookie, userId } = await member();
@@ -577,19 +649,50 @@ describe.skipIf(!url)("passkeys against Postgres", () => {
     });
   });
 
-  it("says a password was set when a passkey was the only way in", async () => {
-    const { email, cookie, userId } = await member();
-    await add(cookie);
-    await db.delete(accounts).where(eq(accounts.userId, userId));
-    await call("/request-password-reset", { body: { email } });
-    await expect.poll(() => mailsTo(email, "reset-password")).toHaveLength(1);
-    const [[mail]] = mailsTo(email, "reset-password") as [[Mail, MailTag]];
-    const token = /reset-password\/([\w-]+)/.exec(mail.text)?.[1];
-    const res = await call("/reset-password", {
-      body: { token, newPassword: "copper lantern orchard seventeen" },
+  describe("choosing a new password by email", () => {
+    /** Asks for the link and uses it. Returns both emails' text. */
+    const reset = async (email: string) => {
+      const textOf = async (kind: string) => {
+        await expect.poll(() => mailsTo(email, kind)).toHaveLength(1);
+        const [[mail]] = mailsTo(email, kind) as [[Mail, MailTag]];
+        return mail.text.replace(/\s+/g, " ");
+      };
+      await call("/request-password-reset", { body: { email } });
+      const asked = await textOf("reset-password");
+      const token = /reset-password\/([\w-]+)/.exec(asked)?.[1];
+      const res = await call("/reset-password", {
+        body: { token, newPassword: "copper lantern orchard seventeen" },
+      });
+      expect(res.status).toBe(200);
+      return { asked, changed: await textOf("password-changed") };
+    };
+
+    it("removes every passkey, since the old password could have added them", async () => {
+      const { email, cookie, userId } = await member();
+      const { device } = await add(cookie);
+      const { asked, changed } = await reset(email);
+      expect(asked).toContain("removes your passkeys");
+      expect(changed).toContain("we also removed its passkeys");
+      expect(await passkeysOf(userId)).toEqual([]);
+      expect((await signIn(device)).status).toBe(401);
+      expect(await whoIs(cookie)).toBeUndefined();
     });
-    expect(res.status).toBe(200);
-    await expect.poll(() => mailsTo(email, "password-changed")).toHaveLength(1);
+
+    it("keeps them when it's the account's first password", async () => {
+      const { email, cookie, userId } = await member();
+      const { device } = await add(cookie);
+      await db.delete(accounts).where(eq(accounts.userId, userId));
+      const { asked, changed } = await reset(email);
+      expect(asked).not.toContain("passkeys");
+      expect(changed).toContain("Any passkeys on your account still work.");
+      expect((await signIn(device)).status).toBe(200);
+    });
+
+    it("says nothing about passkeys without any", async () => {
+      const { email } = await member();
+      const { asked, changed } = await reset(email);
+      expect(`${asked} ${changed}`).not.toContain("passkeys");
+    });
   });
 
   it("limits tries from one address", async () => {

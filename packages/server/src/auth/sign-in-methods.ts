@@ -1,10 +1,16 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { Database } from "../db/client.ts";
-import { accounts, passkeys, unlinkedProviders, users } from "../db/schema.ts";
+import {
+  accounts,
+  passkeys,
+  sessions,
+  unlinkedProviders,
+  users,
+} from "../db/schema.ts";
 import { passkeyDeleted, providerUnlinked } from "../mail/emails.ts";
 import type { Mail, Mailer, MailKind } from "../mail/mailer.ts";
 import type { AuthLogger } from "./auth.ts";
-import { countPasskeys, passkeyName } from "./passkeys.ts";
+import { countPasskeys, PASSKEY_LIMIT, passkeyName } from "./passkeys.ts";
 import {
   isProvider,
   PROVIDER_LABELS,
@@ -28,6 +34,44 @@ const hasPassword = (row: { providerId: string; password: string | null }) =>
   row.providerId === "credential" && row.password !== null;
 
 type Transaction = Parameters<Parameters<Database["db"]["transaction"]>[0]>[0];
+
+/** Changes to one account's ways in take turns, so the second sees what the first left */
+export async function lockSignInMethods(tx: Transaction, userId: string) {
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtext(${`sign-in-methods:${userId}`}))`,
+  );
+}
+
+/** Ends every session and removes every passkey. True when there was a passkey. */
+export async function endAccess(tx: Transaction, userId: string) {
+  await tx.delete(sessions).where(eq(sessions.userId, userId));
+  const removed = await tx
+    .delete(passkeys)
+    .where(eq(passkeys.userId, userId))
+    .returning({ id: passkeys.id });
+  return removed.length > 0;
+}
+
+/**
+ * Better Auth checks the session and we check the limit before the row is
+ * saved, so both are checked again after it. A passkey that lost is removed.
+ */
+export async function settleNewPasskey(
+  db: Database["db"],
+  added: { id: string; userId: string; sessionId: string },
+): Promise<"kept" | "signed_out" | "limit"> {
+  return db.transaction(async (tx) => {
+    await lockSignInMethods(tx, added.userId);
+    const open = await tx
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(eq(sessions.id, added.sessionId));
+    const total = await countPasskeys(tx, added.userId);
+    if (open.length > 0 && total <= PASSKEY_LIMIT) return "kept";
+    await tx.delete(passkeys).where(eq(passkeys.id, added.id));
+    return open.length === 0 ? "signed_out" : "limit";
+  });
+}
 
 export function createSignInMethods(config: SignInMethodsConfig) {
   const { db } = config;
@@ -55,11 +99,9 @@ export function createSignInMethods(config: SignInMethodsConfig) {
     );
   }
 
-  /** Removals on one account take turns, so the second sees what the first left */
+  /** Holds the account's turn until the transaction ends */
   async function waysIn(tx: Transaction, userId: string) {
-    await tx.execute(
-      sql`select pg_advisory_xact_lock(hashtext(${`sign-in-methods:${userId}`}))`,
-    );
+    await lockSignInMethods(tx, userId);
     const rows = await tx
       .select({ providerId: accounts.providerId, password: accounts.password })
       .from(accounts)
