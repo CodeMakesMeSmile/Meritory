@@ -18,8 +18,10 @@ import { Screen } from "../components/screen";
 import { TextLink } from "../components/text-link";
 import { fetchContent, recallApi } from "../lib/api";
 import { CHECK_ON_WEB, phoneRows } from "../lib/mistakes";
+import { withoutHeld } from "../lib/saved-mistakes";
 import { useSession } from "../lib/session";
 import { useTheme } from "../lib/theme";
+import { sendHeld, waitingReviews } from "../lib/waiting-files";
 
 type Load =
   | { state: "loading" }
@@ -104,10 +106,17 @@ function Row({ row }: { row: MistakeRow }) {
 
 export default function Mistakes() {
   const router = useRouter();
-  const { endSession } = useSession();
+  const { user, endSession } = useSession();
+  const userId = user?.id ?? null;
   const [load, setLoad] = useState<Load>({ state: "loading" });
 
   const refresh = useCallback(async () => {
+    if (userId === null) return;
+    // Sent before the reads, so each step counts every answer that could be saved
+    if ((await sendHeld(userId)).state === "signed_out") {
+      endSession();
+      return;
+    }
     const [content, mistakes] = await Promise.all([
       fetchContent(),
       recallApi.loadMistakes(),
@@ -121,13 +130,14 @@ export default function Mistakes() {
       return;
     }
     const list = mistakes.data.mistakes;
+    const { recalls } = await waitingReviews.held(userId, true);
     setLoad({
       state: "ready",
       rows: phoneRows(list, content.content),
       open: openLine(list),
-      recalls: recallsDue(list).length,
+      recalls: recallsDue(withoutHeld(list, recalls)).length,
     });
-  }, [endSession]);
+  }, [userId, endSession]);
 
   // Runs again on the way back from a sitting, so the steps are current
   useFocusEffect(

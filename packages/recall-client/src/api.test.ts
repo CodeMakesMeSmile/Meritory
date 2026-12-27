@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createRecallApi,
   neverSaves,
+  RECALL_NEVER_SAVES,
   REVIEW_ERRORS,
   REVIEW_NEVER_SAVES,
   type RecallSessionCard,
@@ -299,6 +300,20 @@ describe("saving a mistake's recall", () => {
     expect(path).toBe("/api/v1/mistakes/m1/recalls");
     expect(init.method).toBe("POST");
     expect(JSON.parse(init.body as string)).toEqual(body);
+  });
+
+  it("names each refusal of a recall the way the API contract does", () => {
+    expect(RECALL_NEVER_SAVES).toEqual([
+      MISTAKE_ERRORS.notDue,
+      MISTAKE_ERRORS.idReused,
+      "validation_failed",
+    ]);
+    const refused = { ok: false, reason: "failed", refused: true } as const;
+    const notDue = { ...refused, code: MISTAKE_ERRORS.notDue };
+    expect(neverSaves(notDue, RECALL_NEVER_SAVES)).toBe(true);
+    // An address that doesn't exist answers this too, so it's tried again
+    const missing = { ...refused, code: "not_found" };
+    expect(neverSaves(missing, RECALL_NEVER_SAVES)).toBe(false);
   });
 
   it("tells a recall that can't be saved from one worth another try", async () => {

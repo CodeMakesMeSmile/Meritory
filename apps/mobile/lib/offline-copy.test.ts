@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  heldNextLine,
   keptLine,
   lineText,
   needsConnection,
@@ -18,6 +19,11 @@ const day = (over: Partial<OfflineDay>) =>
     through: "2026-12-30",
     ...over,
   }) as OfflineDay;
+
+it("says when a mistake's next step comes, with no date the API hasn't set", () => {
+  expect(heldNextLine("recall-1")).toBe("Recall 2 comes in 2 days.");
+  expect(heldNextLine("recall-2")).toBe("Its transfer check comes in 4 days.");
+});
 
 describe("what Today says with no connection", () => {
   it("says recall still works, or how many reviews are kept", () => {

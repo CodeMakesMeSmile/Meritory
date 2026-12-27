@@ -12,8 +12,8 @@ import * as Crypto from "expo-crypto";
 import * as Linking from "expo-linking";
 import { useCallback, useRef, useState } from "react";
 import { Pressable, StyleSheet, TextInput, View } from "react-native";
-import { recallApi } from "../../lib/api";
 import { useTheme } from "../../lib/theme";
+import { type RecallToSave, unsavedText } from "../../lib/waiting-reviews";
 import { AppText, inputFont } from "../app-text";
 import { Button } from "../button";
 import { Markdown } from "../markdown";
@@ -26,27 +26,27 @@ import {
 } from "../recall/parts";
 import { TextLink } from "../text-link";
 
-/** How an answer ended: saved, or turned down so trying again can't help */
+/** How an answer ended: saved, held on the phone, or turned down so trying again can't help */
 export type Outcome =
   | {
       kind: "saved";
       rating: MistakeRating;
       next: MistakeRecallResponse["next"];
     }
+  | { kind: "held"; rating: MistakeRating }
   | { kind: "refused"; code: string | undefined };
+
+/** Failed means neither the API nor the phone has it */
+export type SaveAnswer = (
+  answer: RecallToSave,
+) => Promise<Outcome | "failed" | "signed_out">;
 
 type Phase = "question" | "answer" | "dont-know";
 
-interface Answer {
-  /** Made once per answer, so Save again can't count it twice */
-  id: string;
-  rating: MistakeRating;
-}
-
 type Saving =
   | { state: "idle" }
-  | { state: "saving"; answer: Answer }
-  | { state: "failed"; answer: Answer }
+  | { state: "saving"; answer: RecallToSave }
+  | { state: "failed"; answer: RecallToSave }
   | { state: "settled"; outcome: Outcome };
 
 function Question({
@@ -196,8 +196,7 @@ function NotSaved({
           That answer didn't save
         </AppText>
         <AppText variant="small">
-          The connection dropped before {MISTAKE_RATING_LABELS[rating]} reached
-          us. Your answer is still here.
+          {unsavedText(MISTAKE_RATING_LABELS[rating])}
         </AppText>
       </View>
       <Button label="Save again" variant="secondary" onPress={onSaveAgain} />
@@ -210,16 +209,16 @@ export function MistakeCard({
   turn: { item, misses },
   last,
   encourage,
+  onSave,
   onDone,
-  onSignedOut,
 }: {
   turn: Turn;
   /** Nothing else is left, so a miss comes straight back */
   last: boolean;
   /** The first miss of the sitting, which gets the reminder that trying helps */
   encourage: boolean;
+  onSave: SaveAnswer;
   onDone: (outcome: Outcome) => void;
-  onSignedOut: () => void;
 }) {
   const theme = useTheme();
   const [phase, setPhase] = useState<Phase>("question");
@@ -230,43 +229,40 @@ export function MistakeCard({
   const inFlight = useRef(false);
 
   const save = useCallback(
-    async (answer: Answer, stay: boolean) => {
+    async (answer: RecallToSave, stay: boolean) => {
       if (inFlight.current) return;
       inFlight.current = true;
       setSaving({ state: "saving", answer });
-      const { id, rating } = answer;
-      const result = await recallApi
-        .saveMistakeRecall(item.id, { id, step: item.step, rating })
-        .finally(() => {
-          inFlight.current = false;
-        });
-      if (!result.ok && result.reason === "signed_out") {
-        onSignedOut();
-        return;
-      }
-      if (!result.ok && !result.refused) {
-        setSaving({ state: "failed", answer });
-        return;
-      }
-      const outcome: Outcome = result.ok
-        ? { kind: "saved", rating, next: result.data.next }
-        : { kind: "refused", code: result.code };
-      if (stay) setSaving({ state: "settled", outcome });
+      const outcome = await onSave(answer).finally(() => {
+        inFlight.current = false;
+      });
+      if (outcome === "signed_out") return;
+      if (outcome === "failed") setSaving({ state: "failed", answer });
+      else if (stay) setSaving({ state: "settled", outcome });
       else onDone(outcome);
     },
-    [item, onDone, onSignedOut],
+    [onSave, onDone],
   );
+
+  // The id is made once per answer, so Save again can't count it twice
+  const answered = (rating: MistakeRating): RecallToSave => ({
+    id: Crypto.randomUUID(),
+    mistakeId: item.id,
+    step: item.step,
+    rating,
+    answeredAt: new Date(),
+  });
 
   const rate = (rating: MistakeRating) => {
     if (saving.state !== "idle") return;
-    void save({ id: Crypto.randomUUID(), rating }, false);
+    void save(answered(rating), false);
   };
 
   // Saves Missed, then waits on this card so there's time to read it
   const dontKnow = () => {
     if (saving.state !== "idle") return;
     setPhase("dont-know");
-    void save({ id: Crypto.randomUUID(), rating: "missed" }, true);
+    void save(answered("missed"), true);
   };
 
   const failed = saving.state === "failed" ? saving.answer : null;

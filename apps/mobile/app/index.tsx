@@ -45,6 +45,7 @@ import {
 import { useOnline } from "../lib/online";
 import { useProviderSignIn } from "../lib/provider-sign-in";
 import { todayRecordLine, weekWithPending } from "../lib/record";
+import { recallsBy } from "../lib/saved-mistakes";
 import type { OfflineDay } from "../lib/saved-week";
 import { savedWeek } from "../lib/saved-week-files";
 import { useSession } from "../lib/session";
@@ -92,18 +93,19 @@ function TodayEntry({
   item,
   today,
   chapters,
-  offline = false,
+  needsServer = false,
 }: {
   item: TodayItem;
   today: string;
   chapters: Placed;
-  offline?: boolean;
+  /** Offline, with no mistakes saved to recall */
+  needsServer?: boolean;
 }) {
   const { title, track } = todayTitle(item, chapters);
   const meta = todayMeta(item);
   const blocked = !onPhone(item)
     ? WEB_ONLY
-    : offline && item.kind === "mistakes"
+    : needsServer && item.kind === "mistakes"
       ? needsConnection(item.titles.length)
       : null;
   return (
@@ -216,14 +218,17 @@ function OfflineToday({
   chapters,
   connected,
   onStart,
+  onMistakes,
 }: {
   day: OfflineDay;
   chapters: Placed;
   /** The phone has a connection, so it's Meritory that can't be reached */
   connected: boolean;
   onStart: () => void;
+  onMistakes: () => void;
 }) {
   const recall = day.session.cards.length > 0;
+  const mistakes = day.mistakes !== null && day.mistakes.length > 0;
   return (
     <View style={styles.block}>
       {!recall && (
@@ -240,7 +245,7 @@ function OfflineToday({
           item={item}
           today={day.date}
           chapters={chapters}
-          offline
+          needsServer={day.mistakes === null}
         />
       ))}
       {recall && (
@@ -250,6 +255,13 @@ function OfflineToday({
           </AppText>
           <Button label="Start recall" onPress={onStart} />
         </>
+      )}
+      {mistakes && (
+        <Button
+          label="Recall mistakes"
+          variant={recall ? "secondary" : "primary"}
+          onPress={onMistakes}
+        />
       )}
     </View>
   );
@@ -329,7 +341,7 @@ export default function Home() {
     setLeaving(true);
     await sendHeld(userId);
     // Counts one whose own request is still out too, since signing out drops it
-    const held = (await waitingReviews.list(userId, true)).length;
+    const held = await waitingReviews.count(userId, true);
     setLeaving(false);
     if (held > 0) setUnsent(held);
     else signOut();
@@ -342,7 +354,7 @@ export default function Home() {
       const waiting =
         offline.state === "ready"
           ? offline.waiting
-          : (await waitingReviews.list(userId)).length;
+          : await waitingReviews.count(userId);
       if (mine !== run.current) return;
       staleAt.current = 0;
       checkDropped();
@@ -376,16 +388,21 @@ export default function Home() {
         recallApi.loadMe(),
         recordApi.readRecord(),
         recallApi.loadAhead(),
+        recallApi.loadMistakes(),
       ]);
-      const [content, due, today, , me, , ahead] = parts;
+      const [content, due, today, , me, , ahead, mistakes] = parts;
       // All from one sync, so Today and the cards never disagree offline
       if (content.ok && due.ok && today.ok && ahead.ok) {
+        const lastDay = ahead.data.days.at(-1)?.date ?? "";
         await savedWeek.save(
           userId,
           {
             ahead: ahead.data,
             due: due.data,
             today: today.data,
+            mistakes: mistakes.ok
+              ? recallsBy(mistakes.data.mistakes, lastDay)
+              : null,
             sampleOnly: me.ok && me.data.lessons === false,
           },
           began,
@@ -507,6 +524,7 @@ export default function Home() {
               chapters={allChapters(load.content)}
               connected={load.connected}
               onStart={() => router.push("/recall")}
+              onMistakes={() => router.push("/mistake-recall")}
             />
           </View>
           <View style={[styles.rule, { borderTopColor: theme.borderSubtle }]}>

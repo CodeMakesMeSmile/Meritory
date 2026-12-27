@@ -18,7 +18,7 @@ export function loadOffline(userId: string): Promise<Offline> {
     {
       week: () => savedWeek.read(userId),
       content: () => keptContent(contentFiles),
-      held: () => waitingReviews.list(userId, true),
+      held: () => waitingReviews.held(userId, true),
     },
     new Date(),
   );

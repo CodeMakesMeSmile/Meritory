@@ -14,6 +14,7 @@ import {
   droppedLine,
   earnsMark,
   pendingToday,
+  type RecallToSave,
   SEND_TIMEOUT_MS,
   signOutAsk,
   unsavedText,
@@ -278,6 +279,7 @@ describe("waiting reviews", () => {
     expect(await waiting.list(ME)).toEqual([]);
     expect(waiting.dropped()).toEqual({
       refused: 1,
+      recalls: 0,
       saved: 1,
       unreadable: 0,
       damaged: false,
@@ -562,6 +564,257 @@ describe("a rating saved from the sitting", () => {
     expect(unsavedText("Good")).toBe(
       "The connection dropped before Good reached us, and this phone couldn't keep your answer. Save again to record it.",
     );
+  });
+});
+
+describe("a mistake recall", () => {
+  type SaveRecall = RecallApi["saveMistakeRecall"];
+  const moved: Awaited<ReturnType<SaveRecall>> = {
+    ok: true,
+    data: { next: { step: "recall-2", dueOn: "2026-12-25" } },
+  };
+  const recall = (
+    id: string,
+    answeredAt: Date,
+    over: Partial<RecallToSave> = {},
+  ): RecallToSave => ({
+    id,
+    mistakeId: "m1",
+    step: "recall-1",
+    rating: "got-it",
+    answeredAt,
+    ...over,
+  });
+  const undo: Undo = async () => undone;
+  const ok = () => vi.fn<SaveRecall>(async () => moved);
+  const sentIds = (send: ReturnType<typeof ok>) =>
+    send.mock.calls.map(([, { id }]) => id);
+  const heldIds = async (waiting: ReturnType<typeof createWaitingReviews>) =>
+    (await waiting.held(ME)).recalls.map(({ id }) => id);
+
+  it("goes after the reviews, in the order given, with the time of each", async () => {
+    const waiting = createWaitingReviews(memory());
+    await waiting.holdRecall(ME, recall("m", YESTERDAY, { rating: "missed" }));
+    // The phone's clock was set back between the two
+    const earlier = new Date(YESTERDAY.getTime() - 60_000);
+    await waiting.holdRecall(ME, recall("g", earlier));
+    await waiting.hold(ME, review("r", TODAY));
+    expect(await waiting.count(ME)).toBe(3);
+    expect((await waiting.list(ME)).map(({ id }) => id)).toEqual(["r"]);
+
+    const order: string[] = [];
+    const send = vi.fn<SaveRecall>(async (_mistake, { id }) => {
+      order.push(id);
+      return moved;
+    });
+    const save: Save = async ({ id }) => {
+      order.push(id);
+      return saved;
+    };
+    expect(await waiting.send(ME, save, undo, send)).toEqual({
+      state: "sent",
+      dropped: 0,
+    });
+    expect(order).toEqual(["r", "m", "g"]);
+    expect(send.mock.calls[1]?.slice(0, 2)).toEqual([
+      "m1",
+      {
+        id: "g",
+        step: "recall-1",
+        rating: "got-it",
+        answeredAt: earlier.toISOString(),
+      },
+    ]);
+    expect(await waiting.count(ME)).toBe(0);
+  });
+
+  it("sent right away has no time, and is on the phone until it saves", async () => {
+    const store = memory();
+    const waiting = createWaitingReviews(store);
+    const send = vi.fn<SaveRecall>(async () => {
+      expect(store.text).toContain('"id":"now"');
+      return moved;
+    });
+    const { result, kept: still } = await waiting.saveRecall(
+      ME,
+      recall("now", TODAY),
+      send,
+    );
+    expect([result, still]).toEqual([moved, false]);
+    expect(send.mock.calls[0]?.[1]).toEqual({
+      id: "now",
+      step: "recall-1",
+      rating: "got-it",
+    });
+    expect(await waiting.count(ME, true)).toBe(0);
+  });
+
+  it("keeps its id when the reply was lost, so the API stores it once", async () => {
+    const waiting = createWaitingReviews(memory());
+    const lost = vi.fn<SaveRecall>(async () => offline);
+    const first = await waiting.saveRecall(ME, recall("same", TODAY), lost);
+    expect(first.kept).toBe(true);
+    const send = ok();
+    await waiting.send(ME, async () => saved, undo, send);
+    expect(send.mock.calls[0]?.[1]).toMatchObject({
+      id: "same",
+      answeredAt: TODAY.toISOString(),
+    });
+    expect(await waiting.count(ME)).toBe(0);
+  });
+
+  it("no longer due when it arrives is dropped and said, and the rest still go", async () => {
+    const waiting = createWaitingReviews(memory());
+    await waiting.holdRecall(ME, recall("late", YESTERDAY));
+    await waiting.holdRecall(ME, recall("next", TODAY, { mistakeId: "m2" }));
+    const send = vi.fn<SaveRecall>(async (mistakeId) =>
+      mistakeId === "m1" ? turnedDown("mistake_not_due") : moved,
+    );
+    expect(await waiting.send(ME, async () => saved, undo, send)).toEqual({
+      state: "sent",
+      dropped: 1,
+    });
+    expect(droppedLine(waiting.dropped(), await waiting.count(ME))).toBe(
+      "1 mistake recall couldn't be saved, because its mistake has changed. The other one is saved.",
+    );
+  });
+
+  it("refused right away comes off the phone, without a dropped line", async () => {
+    const waiting = createWaitingReviews(memory());
+    const { result, kept: still } = await waiting.saveRecall(
+      ME,
+      recall("a", TODAY),
+      async () => turnedDown("mistake_not_due"),
+    );
+    expect(result).toMatchObject({ code: "mistake_not_due" });
+    expect([still, await waiting.count(ME)]).toEqual([false, 0]);
+    expect(droppedLine(waiting.dropped(), 0)).toBeNull();
+  });
+
+  it.each([
+    ["no connection", offline, "waiting"],
+    ["a plain 404", turnedDown("not_found"), "waiting"],
+    ["a 401", signedOut, "signed_out"],
+  ] as const)(
+    "stops at %s and keeps them all",
+    async (_name, answer, state) => {
+      const waiting = createWaitingReviews(memory());
+      await waiting.holdRecall(ME, recall("a", YESTERDAY));
+      await waiting.holdRecall(ME, recall("b", TODAY));
+      const send = vi.fn<SaveRecall>(async () => answer);
+      const pass = await waiting.send(ME, async () => saved, undo, send);
+      expect(pass).toEqual({ state, dropped: 0 });
+      expect(sentIds(send)).toEqual(["a"]);
+      expect(await heldIds(waiting)).toEqual(["a", "b"]);
+    },
+  );
+
+  it("held while a pass runs goes in the same pass", async () => {
+    const waiting = createWaitingReviews(memory());
+    await waiting.holdRecall(ME, recall("a", TODAY, { rating: "missed" }));
+    const send = vi.fn<SaveRecall>(async (_mistake, { id }) => {
+      if (id === "a") await waiting.holdRecall(ME, recall("b", TODAY));
+      return moved;
+    });
+    await waiting.send(ME, async () => saved, undo, send);
+    expect(sentIds(send)).toEqual(["a", "b"]);
+  });
+
+  it("waits behind one whose own request is still out", async () => {
+    const waiting = createWaitingReviews(memory());
+    let answer = (_result: typeof moved) => {};
+    const out = waiting.saveRecall(
+      ME,
+      recall("out", TODAY),
+      () => new Promise((resolve) => (answer = resolve)),
+    );
+    await waiting.holdRecall(ME, recall("behind", TODAY));
+    const send = ok();
+    const pass = await waiting.send(ME, async () => saved, undo, send);
+    expect(pass.state).toBe("waiting");
+    expect(send).not.toHaveBeenCalled();
+    answer(moved);
+    await out;
+    await waiting.send(ME, async () => saved, undo, send);
+    expect(sentIds(send)).toEqual(["behind"]);
+  });
+
+  it("is sent once a pass when the phone can't take it off its list", async () => {
+    const store = memory();
+    const waiting = createWaitingReviews(store);
+    await waiting.holdRecall(ME, recall("a", TODAY));
+    store.failWrite = true;
+    const send = ok();
+    const pass = await waiting.send(ME, async () => saved, undo, send);
+    expect(pass.state).toBe("waiting");
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells the saved week of each one the API took, and only those", async () => {
+    const took: string[] = [];
+    const waiting = createWaitingReviews(
+      memory(),
+      undefined,
+      async (who, one) => {
+        took.push(`${who}/${one.id}`);
+      },
+    );
+    await waiting.saveRecall(ME, recall("now", TODAY), ok());
+    await waiting.holdRecall(ME, recall("no", TODAY));
+    await waiting.send(
+      ME,
+      async () => saved,
+      undo,
+      async () => turnedDown("mistake_not_due"),
+    );
+    await waiting.holdRecall(ME, recall("yes", TODAY));
+    await waiting.send(ME, async () => saved, undo, ok());
+    expect(took).toEqual([`${ME}/now`, `${ME}/yes`]);
+  });
+
+  it("stays for the same account when the session ends, and counts", async () => {
+    const waiting = createWaitingReviews(memory());
+    await waiting.hold(ME, review("r", TODAY));
+    await waiting.holdRecall(ME, recall("a", TODAY));
+    expect(await waiting.pause()).toBe(2);
+    const send = ok();
+    await waiting.send(OTHER, async () => saved, undo, send);
+    expect(send).not.toHaveBeenCalled();
+    expect(await waiting.count(ME)).toBe(0);
+  });
+
+  it("is gone after a sign-out, even when it's held after", async () => {
+    const store = memory();
+    const waiting = createWaitingReviews(store);
+    const late = waiting.saveRecall(ME, recall("a", TODAY), async () => {
+      await waiting.clear();
+      return offline;
+    });
+    expect((await late).kept).toBe(false);
+    expect(store.text).toBeNull();
+  });
+
+  it("reads a file from before mistakes were held, and leaves out entries it can't use", async () => {
+    const older = createWaitingReviews(
+      memory(fileOf(ME, [kept(review("r", TODAY))])),
+    );
+    expect(await older.held(ME)).toMatchObject({
+      reviews: [{ id: "r" }],
+      recalls: [],
+    });
+    const good = { ...recall("a", TODAY), answeredAt: TODAY.toISOString() };
+    const recalls = [
+      good,
+      null,
+      { ...good, id: "" },
+      { ...good, mistakeId: 4 },
+      { ...good, step: "check" },
+      { ...good, rating: "toString" },
+      { ...good, answeredAt: "soon" },
+    ];
+    const waiting = createWaitingReviews(memory(fileOf(ME, [], { recalls })));
+    expect(await heldIds(waiting)).toEqual(["a"]);
+    expect(waiting.dropped().unreadable).toBe(6);
   });
 });
 
@@ -985,6 +1238,7 @@ describe("a file that can't be used", () => {
     expect(store.text).toBeNull();
     expect(waiting.dropped()).toEqual({
       refused: 0,
+      recalls: 0,
       saved: 0,
       unreadable: 0,
       damaged: true,
@@ -1039,6 +1293,7 @@ describe("a file that can't be used", () => {
     expect(save.mock.calls.map(([sent]) => sent.id)).toEqual(["good"]);
     expect(waiting.dropped()).toEqual({
       refused: 0,
+      recalls: 0,
       saved: 0,
       unreadable: 6,
       damaged: false,
@@ -1061,7 +1316,13 @@ describe("a file that can't be used", () => {
   });
 
   it("says what was dropped in one plain line", () => {
-    const none = { refused: 0, saved: 0, unreadable: 0, damaged: false };
+    const none = {
+      refused: 0,
+      recalls: 0,
+      saved: 0,
+      unreadable: 0,
+      damaged: false,
+    };
     expect(droppedLine(none, 0)).toBeNull();
     expect(droppedLine({ ...none, refused: 1 }, 0)).toBe(
       "1 review couldn't be saved, because its card has changed.",
@@ -1074,6 +1335,12 @@ describe("a file that can't be used", () => {
     );
     expect(droppedLine({ ...none, unreadable: 2, damaged: true }, 0)).toBe(
       "Some reviews kept on this phone couldn't be read, so they weren't saved.",
+    );
+    expect(droppedLine({ ...none, recalls: 1, saved: 2 }, 0)).toBe(
+      "1 mistake recall couldn't be saved, because its mistake has changed. The other 2 are saved.",
+    );
+    expect(droppedLine({ ...none, refused: 1, recalls: 2 }, 0)).toBe(
+      "1 review couldn't be saved, because its card has changed. 2 mistake recalls couldn't be saved, because their mistakes have changed.",
     );
     const both = droppedLine({ ...none, refused: 2, unreadable: 1 }, 0);
     expect(both).toBe(
