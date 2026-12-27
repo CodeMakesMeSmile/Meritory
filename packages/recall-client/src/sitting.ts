@@ -126,30 +126,33 @@ export interface SavedRating {
   dueAt: Date;
 }
 
-/**
- * The done screen's line about this sitting. Cards back before today's recall
- * day ends count as one more look. Without the day's end, it only praises.
- */
-export function doneLine(
-  saved: readonly SavedRating[],
-  now: Date,
-  dayEndsAt: Date | null,
-): string {
+function praiseFor(saved: readonly SavedRating[]): string {
   const counts = new Map<string, number>();
   for (const { chapterTitle } of saved) {
     counts.set(chapterTitle, (counts.get(chapterTitle) ?? 0) + 1);
   }
   const chapter = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0];
-  const praise = chapter
-    ? `Nice steady work on ${chapter}.`
-    : "Nice steady work.";
-  if (!dayEndsAt) return praise;
+  return chapter ? `Nice steady work on ${chapter}.` : "Nice steady work.";
+}
+
+/**
+ * The done screen's line about this sitting. Cards back before today's recall
+ * day ends count as one more look. Without the day's end, it only says the first part.
+ */
+export function doneLine(
+  saved: readonly SavedRating[],
+  now: Date,
+  dayEndsAt: Date | null,
+  /** Praise, unless there's something else to say first */
+  first = praiseFor(saved),
+): string {
+  if (!dayEndsAt) return first;
   const soon = saved.filter(({ dueAt }) => dueAt < dayEndsAt);
-  if (soon.length === 0) return `${praise} Nothing else is due today.`;
+  if (soon.length === 0) return `${first} Nothing else is due today.`;
   const last = new Date(Math.max(...soon.map(({ dueAt }) => dueAt.getTime())));
   const cards =
     soon.length === 1 ? "1 card comes" : `${soon.length} cards come`;
-  return `${praise} ${cards} back within ${longWait(now, last)} for one more look.`;
+  return `${first} ${cards} back within ${longWait(now, last)} for one more look.`;
 }
 
 /** The done screen's Next up line, or null when nothing is waiting */
