@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   keptLine,
+  lineText,
   needsConnection,
   nextSavedLine,
   offlineLine,
+  type SittingLine,
   savedNote,
 } from "./offline-copy";
 import type { OfflineDay } from "./saved-week";
@@ -69,11 +71,57 @@ describe("what Today says with no connection", () => {
   });
 
   it("says a sitting's answers are kept", () => {
-    expect(keptLine(1)).toBe(
+    expect(keptLine(1, 1)).toBe(
       "It's kept on this phone, and it syncs when you're back online.",
     );
-    expect(keptLine(8)).toBe(
+    expect(keptLine(8, 8)).toBe(
       "They're kept on this phone, and they sync when you're back online.",
     );
+  });
+
+  it("says how many are kept when the rest saved", () => {
+    expect(keptLine(1, 8)).toBe(
+      "1 of them is kept on this phone, and it syncs when you're back online.",
+    );
+    expect(keptLine(3, 8)).toBe(
+      "3 of them are kept on this phone, and they sync when you're back online.",
+    );
+  });
+});
+
+describe("the line above the next card", () => {
+  const offer: SittingLine = {
+    kind: "offer",
+    id: "r1",
+    rating: "good",
+    at: 0,
+    busy: false,
+    offline: false,
+  };
+
+  it("says where the last rating is", () => {
+    expect(lineText({ ...offer, held: true })).toEqual({
+      text: "Last card kept on this phone as Good.",
+      failed: false,
+    });
+    expect(lineText({ ...offer, held: false })).toEqual({
+      text: "Last card saved as Good.",
+      failed: false,
+    });
+  });
+
+  it("says why an Undo didn't work", () => {
+    expect(lineText({ ...offer, held: true, stuck: true })).toEqual({
+      text: "This phone couldn't undo that rating. Try again.",
+      failed: true,
+    });
+    expect(lineText({ ...offer, held: true, offline: true })).toEqual({
+      text: "Undo didn't reach us. Check your connection, then try again.",
+      failed: true,
+    });
+    expect(lineText({ kind: "kept", text: "It stays.", at: 0 })).toEqual({
+      text: "It stays.",
+      failed: true,
+    });
   });
 });

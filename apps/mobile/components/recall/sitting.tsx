@@ -14,8 +14,7 @@ import {
   type SittingCard,
   showsUndo,
   tomorrowLine,
-  type UndoLine,
-  undoRetryText,
+  UNDO_ERRORS,
 } from "@meritory/recall-client";
 import * as Crypto from "expo-crypto";
 import {
@@ -29,11 +28,17 @@ import { AccessibilityInfo, AppState, StyleSheet, View } from "react-native";
 import { recallApi } from "../../lib/api";
 import { clockMs, moveClock, startClock } from "../../lib/card-clock";
 import { loadOffline } from "../../lib/offline";
-import { keptLine } from "../../lib/offline-copy";
+import {
+  keptLine,
+  lineText,
+  ratedText,
+  type SittingLine,
+} from "../../lib/offline-copy";
+import { useOnline } from "../../lib/online";
 import { heldDueAt } from "../../lib/saved-week";
 import { savedWeek } from "../../lib/saved-week-files";
 import { useTheme } from "../../lib/theme";
-import { waitingReviews } from "../../lib/waiting-files";
+import { sendHeld, waitingReviews } from "../../lib/waiting-files";
 import { unsavedText } from "../../lib/waiting-reviews";
 import { AppText } from "../app-text";
 import { Button } from "../button";
@@ -49,47 +54,38 @@ import { PromptCard } from "./prompt-card";
 type Saving =
   | { state: "idle" }
   | { state: "saving" }
-  | {
-      state: "failed";
-      review: ReviewToSave;
-      refused: boolean;
-      /** The phone holds it, so it can still be sent after this sitting */
-      kept: boolean;
-    };
+  /** Neither the API nor the phone has it */
+  | { state: "failed"; review: ReviewToSave; refused: boolean };
+
+/** A rating done in this sitting, with its id to tell whether it still waits */
+type Rated = SavedRating & { id: string };
 
 function UndoBar({
   line,
   onUndo,
   locked,
 }: {
-  line: UndoLine;
+  line: SittingLine;
   onUndo: () => void;
   /** A rating is saving or failed to save, so Undo waits for it */
   locked: boolean;
 }) {
-  if (line.kind === "kept") {
-    return (
-      <View style={styles.undo}>
-        <AppText variant="small" color="statusDanger">
-          {line.text}
-        </AppText>
-      </View>
-    );
-  }
-  const label = RATING_LABELS[line.rating];
+  const { text, failed } = lineText(line);
   return (
     <View style={styles.undo}>
       <AppText
         variant="small"
-        color={line.offline ? "statusDanger" : "textSecondary"}
+        color={failed ? "statusDanger" : "textSecondary"}
       >
-        {line.offline ? undoRetryText(line) : `Last card saved as ${label}.`}
+        {text}
       </AppText>
-      <TextLink
-        label="Undo"
-        accessibilityLabel={`Undo the ${label} rating`}
-        onPress={() => !line.busy && !locked && onUndo()}
-      />
+      {line.kind === "offer" && (
+        <TextLink
+          label="Undo"
+          accessibilityLabel={`Undo the ${RATING_LABELS[line.rating]} rating`}
+          onPress={() => !line.busy && !locked && onUndo()}
+        />
+      )}
     </View>
   );
 }
@@ -98,30 +94,28 @@ function Done({
   count,
   saved,
   undo,
-  offlineFor,
+  heldFor,
+  onSend,
   onHome,
 }: {
   count: number;
-  saved: SavedRating[];
+  saved: Rated[];
   undo: ReactNode;
-  /** The account whose answers the phone is holding, or null after an online sitting */
-  offlineFor: string | null;
+  /** The account the phone may still hold answers for, or null when each one saved */
+  heldFor: string | null;
+  /** Sends what's held, or null with no connection to send it on */
+  onSend: (() => Promise<void>) | null;
   onHome: () => void;
 }) {
   const [line, setLine] = useState<string | null>(null);
   const [tomorrow, setTomorrow] = useState<string | null>(null);
 
   useEffect(() => {
-    if (offlineFor !== null) {
-      void loadOffline(offlineFor).then((offline) => {
-        const day = offline.state === "ready" ? offline.day : null;
-        const kept = keptLine(saved.length);
-        setLine(doneLine(saved, new Date(), day?.endsAt ?? null, kept));
-        setTomorrow(day ? tomorrowLine(day.tomorrow ?? 0, false, 0) : null);
-      });
-      return;
-    }
-    recallApi.loadDue().then((result) => {
+    let current = true;
+
+    async function showSaved() {
+      const result = await recallApi.loadDue();
+      if (!current) return;
       const now = new Date();
       if (!result.ok) {
         setLine(doneLine(saved, now, null));
@@ -136,8 +130,36 @@ function Done({
           result.data.newCardsPerDay,
         ),
       );
-    });
-  }, [saved, offlineFor]);
+    }
+
+    /** False when none of this sitting's answers are held any more */
+    async function showHeld(userId: string) {
+      const waiting = await waitingReviews.list(userId, true);
+      const held = saved.filter(({ id }) => waiting.some((r) => r.id === id));
+      if (held.length === 0) return false;
+      const offline = await loadOffline(userId);
+      if (!current) return true;
+      const day = offline.state === "ready" ? offline.day : null;
+      const kept = keptLine(held.length, saved.length);
+      setLine(doneLine(saved, new Date(), day?.endsAt ?? null, kept));
+      setTomorrow(day ? tomorrowLine(day.tomorrow ?? 0, false, 0) : null);
+      return true;
+    }
+
+    async function show() {
+      if (heldFor !== null && (await showHeld(heldFor))) {
+        if (!onSend) return;
+        await onSend();
+        if (!current || (await showHeld(heldFor))) return;
+      }
+      await showSaved();
+    }
+
+    void show();
+    return () => {
+      current = false;
+    };
+  }, [saved, heldFor, onSend]);
 
   return (
     <>
@@ -175,14 +197,14 @@ function Done({
 export function Sitting({
   items,
   loadedAt,
-  offline,
+  offline: startedOffline,
   userId,
   onLeave,
   onSignedOut,
 }: {
   items: SittingCard[];
   loadedAt: Date;
-  /** The cards came from the phone, so each rating is held there and nothing is sent */
+  /** The cards came from the phone, with no answer from the server */
   offline: boolean;
   /** The account a rating is held for until it saves */
   userId: string;
@@ -193,9 +215,12 @@ export function Sitting({
   const [index, setIndex] = useState(0);
   const [checked, setChecked] = useState<Checked | null>(null);
   const [saving, setSaving] = useState<Saving>({ state: "idle" });
-  const [saved, setSaved] = useState<SavedRating[]>([]);
+  const [saved, setSaved] = useState<Rated[]>([]);
   const [missedOnce, setMissedOnce] = useState(false);
-  const [line, setLine] = useState<UndoLine | null>(null);
+  const [line, setLine] = useState<SittingLine | null>(null);
+  // Once a rating can't be sent, the rest are held too and go in order behind it
+  const [offline, setOffline] = useState(startedOffline);
+  const connected = useOnline();
   // Time on the card with the app in front
   const cardClock = useRef(startClock(Date.now(), false));
   // Set before the first await, so a second tap in the same frame waits too
@@ -227,15 +252,49 @@ export function Sitting({
     );
   }, []);
 
+  /** Sends what's held, and says so on the line once its rating is in */
+  const sendWaiting = useCallback(async () => {
+    const { state, dropped } = await sendHeld(userId);
+    if (state === "signed_out") {
+      onSignedOut();
+      return;
+    }
+    if (state !== "sent" || dropped > 0) return;
+    const waiting = await waitingReviews.list(userId, true);
+    setLine((now) =>
+      now?.kind === "offer" &&
+      now.held &&
+      !waiting.some(({ id }) => id === now.id)
+        ? { ...now, held: false }
+        : now,
+    );
+  }, [userId, onSignedOut]);
+
+  useEffect(() => {
+    if (offline && connected) void sendWaiting();
+  }, [offline, connected, sendWaiting]);
+
   /** Counts a rating as done, once the server or the phone has it */
-  const count = useCallback(
-    (review: ReviewToSave, dueAt: Date) => {
+  const finish = useCallback(
+    (review: ReviewToSave, dueAt: Date, held: boolean, advance: boolean) => {
       const chapterTitle =
         items.find((i) => i.session === review.card)?.chapterTitle ?? "";
-      setSaved((list) => [...list, { chapterTitle, dueAt }]);
+      setSaved((list) => [...list, { id: review.id, chapterTitle, dueAt }]);
       setSaving({ state: "idle" });
+      AccessibilityInfo.announceForAccessibility(
+        ratedText(review.rating, held),
+      );
+      const next = lineAfterSave(
+        items,
+        review.card,
+        review.id,
+        review.rating,
+        dontKnowIds.current.has(review.id),
+      );
+      setLine(next && { ...next, held });
+      if (advance) nextItem();
     },
-    [items],
+    [items, nextItem],
   );
 
   const save = useCallback(
@@ -248,14 +307,11 @@ export function Sitting({
           inFlight.current = false;
         });
         if (!held) {
-          setSaving({ state: "failed", review, refused: false, kept: false });
+          setSaving({ state: "failed", review, refused: false });
           return;
         }
-        count(review, heldDueAt(review, loadedAt));
-        AccessibilityInfo.announceForAccessibility(
-          `Last card kept on this phone as ${RATING_LABELS[review.rating]}.`,
-        );
-        if (advance) nextItem();
+        finish(review, heldDueAt(review, loadedAt), true, advance);
+        if (connected) void sendWaiting();
         return;
       }
       // On the phone before the request leaves, so closing the app mid-save doesn't lose it
@@ -269,8 +325,13 @@ export function Sitting({
           onSignedOut();
           return;
         }
+        if (kept) {
+          setOffline(true);
+          finish(review, heldDueAt(review, loadedAt), true, advance);
+          return;
+        }
         const refused = neverSaves(result);
-        setSaving({ state: "failed", review, refused, kept });
+        setSaving({ state: "failed", review, refused });
         // Nothing was scheduled, so the card can't say when it comes back
         if (refused) setChecked((now) => now && { ...now, wait: null });
         return;
@@ -282,22 +343,18 @@ export function Sitting({
         if (advance) nextItem();
         return;
       }
-      count(review, new Date(result.data.dueAt));
-      AccessibilityInfo.announceForAccessibility(
-        `Last card saved as ${RATING_LABELS[review.rating]}.`,
-      );
-      setLine(
-        lineAfterSave(
-          items,
-          review.card,
-          review.id,
-          review.rating,
-          dontKnowIds.current.has(review.id),
-        ),
-      );
-      if (advance) nextItem();
+      finish(review, new Date(result.data.dueAt), false, advance);
     },
-    [items, loadedAt, offline, userId, count, nextItem, onSignedOut],
+    [
+      loadedAt,
+      offline,
+      connected,
+      userId,
+      finish,
+      sendWaiting,
+      nextItem,
+      onSignedOut,
+    ],
   );
 
   const review = (rating: RecallRating): ReviewToSave | null =>
@@ -365,16 +422,37 @@ export function Sitting({
     nextCard();
   }
 
+  /** A held rating may have been sent since, and then the server undoes it */
+  async function takeBack(rated: { id: string; held?: boolean }) {
+    if (rated.held) {
+      const taken = await waitingReviews.takeBack(userId, rated.id);
+      if (taken !== "sent") return taken;
+    }
+    const result = await recallApi.undoReview(rated.id);
+    if (result.ok) return "undone";
+    // The server turned it down when it arrived, so it never counted
+    if (rated.held && result.code === UNDO_ERRORS.notFound) return "undone";
+    return result;
+  }
+
   async function undo() {
     if (line?.kind !== "offer" || inFlight.current) return;
     if (saving.state !== "idle") return;
     inFlight.current = true;
-    setLine({ ...line, busy: true });
-    const result = await recallApi.undoReview(line.id).finally(() => {
+    const trying = { ...line, busy: true, stuck: false };
+    setLine(trying);
+    const taken = await takeBack(line).finally(() => {
       inFlight.current = false;
     });
-    if (result.ok) {
+    if (taken === "failed") {
+      const stuck = { ...trying, busy: false, stuck: true };
+      setLine(stuck);
+      announce(lineText(stuck).text);
+      return;
+    }
+    if (taken === "undone") {
       void savedWeek.undone(userId, line.id);
+      if (offline && connected) void sendWaiting();
       setSaved((list) => list.slice(0, -1));
       setLine(null);
       setChecked(null);
@@ -386,13 +464,13 @@ export function Sitting({
       announce("Rating undone.");
       return;
     }
-    if (result.reason === "signed_out") {
+    if (taken.reason === "signed_out") {
       onSignedOut();
       return;
     }
-    const next = lineAfterFailedUndo(line, result.code);
+    const next = lineAfterFailedUndo(trying, taken.code);
     setLine(next);
-    announce(next.kind === "kept" ? next.text : undoRetryText(next));
+    announce(lineText(next).text);
   }
 
   const undoBar =
@@ -410,7 +488,8 @@ export function Sitting({
         count={saved.length}
         saved={saved}
         undo={undoBar}
-        offlineFor={offline ? userId : null}
+        heldFor={offline ? userId : null}
+        onSend={connected ? sendWaiting : null}
         onHome={onLeave}
       />
     );
@@ -419,7 +498,6 @@ export function Sitting({
   const busy = saving.state !== "idle" || (line?.kind === "offer" && line.busy);
   const failed = saving.state === "failed" ? saving.review : null;
   const refused = saving.state === "failed" && saving.refused;
-  const kept = saving.state === "failed" && saving.kept;
   const failedBox = (title: string, text: string, action: ReactNode) => (
     <View
       accessibilityRole="alert"
@@ -451,7 +529,7 @@ export function Sitting({
         !refused &&
         failedBox(
           "That rating didn't save",
-          unsavedText(RATING_LABELS[failed.rating], kept),
+          unsavedText(RATING_LABELS[failed.rating]),
           <Button
             label="Save again"
             variant="secondary"

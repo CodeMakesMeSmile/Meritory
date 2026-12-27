@@ -1,4 +1,10 @@
-import { dayName } from "@meritory/recall-client";
+import {
+  dayName,
+  RATING_LABELS,
+  type RecallRating,
+  type UndoLine,
+  undoRetryText,
+} from "@meritory/recall-client";
 import type { OfflineDay } from "./saved-week";
 
 /** Said once at the top of Today, with any reviews still held */
@@ -48,8 +54,37 @@ export function nextSavedLine({ tomorrow, later, through }: OfflineDay) {
     : `Nothing more comes up through ${dayName(through)}.`;
 }
 
-/** The done screen's first line, when the sitting's answers are held on the phone */
-export const keptLine = (count: number) =>
-  count === 1
-    ? "It's kept on this phone, and it syncs when you're back online."
-    : "They're kept on this phone, and they sync when you're back online.";
+/** The done screen's first line, when some or all of the sitting's answers are held on the phone */
+export function keptLine(held: number, total: number): string {
+  const [who, are] =
+    held === total
+      ? [held === 1 ? "It" : "They", held === 1 ? "'s" : "'re"]
+      : [`${held} of them`, held === 1 ? " is" : " are"];
+  const sync = held === 1 ? "it syncs" : "they sync";
+  return `${who}${are} kept on this phone, and ${sync} when you're back online.`;
+}
+
+/** The line above the next card, which on the phone can be for a rating that hasn't been sent */
+export type SittingLine = UndoLine & {
+  held?: boolean;
+  /** The phone couldn't write the last Undo */
+  stuck?: boolean;
+};
+
+export const ratedText = (rating: RecallRating, held: boolean) =>
+  held
+    ? `Last card kept on this phone as ${RATING_LABELS[rating]}.`
+    : `Last card saved as ${RATING_LABELS[rating]}.`;
+
+/** What the line says, and whether it's about an Undo that didn't work */
+export function lineText(line: SittingLine): { text: string; failed: boolean } {
+  if (line.kind === "kept") return { text: line.text, failed: true };
+  if (line.stuck) {
+    return {
+      text: "This phone couldn't undo that rating. Try again.",
+      failed: true,
+    };
+  }
+  if (line.offline) return { text: undoRetryText(line), failed: true };
+  return { text: ratedText(line.rating, line.held === true), failed: false };
+}
