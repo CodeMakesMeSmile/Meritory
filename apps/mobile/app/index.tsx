@@ -21,8 +21,8 @@ import {
 } from "@meritory/recall-client";
 import * as Linking from "expo-linking";
 import { useFocusEffect, useRouter } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AppState, Pressable, StyleSheet, View } from "react-native";
 import { Alert } from "../components/alert";
 import { AppText } from "../components/app-text";
 import { Button } from "../components/button";
@@ -33,18 +33,39 @@ import { Confirm } from "../components/settings/parts";
 import { TextLink } from "../components/text-link";
 import { fetchContent, recallApi, recordApi } from "../lib/api";
 import { webOrigin } from "../lib/auth-client";
+import {
+  needsConnection,
+  nextSavedLine,
+  offlineLine,
+  savedNote,
+} from "../lib/offline-copy";
+import { useOnline } from "../lib/online";
 import { useProviderSignIn } from "../lib/provider-sign-in";
 import { todayRecordLine, weekWithPending } from "../lib/record";
+import type { OfflineDay } from "../lib/saved-week";
+import { loadOffline, onlineLimit, savedWeek } from "../lib/saved-week-files";
 import { useSession } from "../lib/session";
 import { useTheme } from "../lib/theme";
 import { onPhone, WEB_ONLY } from "../lib/today";
 import { heldReviews, sendHeld, waitingReviews } from "../lib/waiting-files";
-import { droppedLine, signOutAsk, waitingLine } from "../lib/waiting-reviews";
+import {
+  droppedLine,
+  signOutAsk,
+  waitingLine,
+  within,
+} from "../lib/waiting-reviews";
 
 type Load =
   | { state: "loading" }
   /** Held reviews are on the phone, so they still show when nothing loads */
   | { state: "failed"; waiting: number }
+  /** The server didn't answer, so this comes from the last sync and what's held */
+  | {
+      state: "offline";
+      content: ContentResponse;
+      day: OfflineDay;
+      waiting: number;
+    }
   | {
       state: "ready";
       content: ContentResponse;
@@ -71,13 +92,20 @@ function TodayEntry({
   item,
   today,
   chapters,
+  offline = false,
 }: {
   item: TodayItem;
   today: string;
   chapters: Placed;
+  offline?: boolean;
 }) {
   const { title, track } = todayTitle(item, chapters);
   const meta = todayMeta(item);
+  const blocked = !onPhone(item)
+    ? WEB_ONLY
+    : offline && item.kind === "mistakes"
+      ? needsConnection(item.titles.length)
+      : null;
   return (
     <View style={styles.queueItem}>
       <View style={styles.titleRow}>
@@ -100,9 +128,9 @@ function TodayEntry({
           {todayReason(item, today)}
         </AppText>
       </AppText>
-      {!onPhone(item) && (
+      {blocked && (
         <AppText variant="small" color="textSecondary">
-          {WEB_ONLY}
+          {blocked}
         </AppText>
       )}
     </View>
@@ -186,12 +214,57 @@ function ThisWeek({
   );
 }
 
+/** Today with no connection: what can be done now, and what has to wait */
+function OfflineToday({
+  day,
+  chapters,
+  connected,
+  onStart,
+}: {
+  day: OfflineDay;
+  chapters: Placed;
+  /** The phone has a connection, so it's Meritory that can't be reached */
+  connected: boolean;
+  onStart: () => void;
+}) {
+  const recall = day.session.cards.length > 0;
+  return (
+    <View style={styles.block}>
+      {!recall && (
+        <View style={styles.queueItem}>
+          <AppText variant="heading3">Cards done for today</AppText>
+          <AppText variant="small" color="textSecondary">
+            {nextSavedLine(day)}
+          </AppText>
+        </View>
+      )}
+      {day.items.map((item, index) => (
+        <TodayEntry
+          key={`${item.kind}/${index}`}
+          item={item}
+          today={day.date}
+          chapters={chapters}
+          offline
+        />
+      ))}
+      {recall && (
+        <>
+          <AppText variant="small" color="textSecondary">
+            {savedNote(day, connected)}
+          </AppText>
+          <Button label="Start recall" onPress={onStart} />
+        </>
+      )}
+    </View>
+  );
+}
+
 function Chapters({
   content,
   due,
 }: {
   content: ContentResponse;
-  due: RecallDueResponse;
+  due: Pick<RecallDueResponse, "chapters">;
 }) {
   const chapters = allChapters(content);
   const tracks = [...new Set(chapters.map(({ track }) => track))];
@@ -235,6 +308,7 @@ export default function Home() {
   const { user, signOut, endSession } = useSession();
   const userId = user?.id ?? null;
   const { linked, clear } = useProviderSignIn();
+  const online = useOnline();
   const [load, setLoad] = useState<Load>({ state: "loading" });
   // Only the owner can save jobs, so most people never see the link
   const [hasPlan, setHasPlan] = useState(false);
@@ -245,6 +319,11 @@ export default function Home() {
   const [leaving, setLeaving] = useState(false);
   /** Held answers that stopped waiting unsaved, said until the next clean send */
   const [dropped, setDropped] = useState<string | null>(null);
+
+  /** Goes up with each load, so an older one that ends late changes nothing */
+  const run = useRef(0);
+  /** When what's showing is out of date, which offline is every time the app comes back */
+  const staleAt = useRef(0);
 
   useEffect(() => clear, [clear]);
 
@@ -260,22 +339,65 @@ export default function Home() {
     else signOut();
   }
 
+  const showOffline = useCallback(
+    async (mine: number) => {
+      if (userId === null) return;
+      const offline = await loadOffline(userId);
+      const waiting =
+        offline.state === "ready"
+          ? offline.waiting
+          : (await waitingReviews.list(userId)).length;
+      if (mine !== run.current) return;
+      staleAt.current = 0;
+      if (offline.state === "over") endSession();
+      else if (offline.state === "none") setLoad({ state: "failed", waiting });
+      else {
+        const { content, day } = offline;
+        setLoad({ state: "offline", content, day, waiting });
+      }
+    },
+    [userId, endSession],
+  );
+
   const refresh = useCallback(async () => {
     if (userId === null) return;
+    run.current += 1;
+    const mine = run.current;
+    const began = savedWeek.began();
     // Held reviews go first, so the record counts every one that can be saved
     if ((await sendHeld(userId)).state === "signed_out") {
       endSession();
       return;
     }
     setDropped(droppedLine(waitingReviews.takeDropped()));
-    const [content, due, today, jobs, me, record] = await Promise.all([
-      fetchContent(),
-      recallApi.loadDue(),
-      recallApi.loadToday(),
-      recallApi.loadJobs(),
-      recallApi.loadMe(),
-      recordApi.readRecord(),
-    ]);
+    const sync = async () => {
+      const parts = await Promise.all([
+        fetchContent(),
+        recallApi.loadDue(),
+        recallApi.loadToday(),
+        recallApi.loadJobs(),
+        recallApi.loadMe(),
+        recordApi.readRecord(),
+        recallApi.loadAhead(),
+      ]);
+      const [content, due, today, , , , ahead] = parts;
+      // All from one sync, so Today and the cards never disagree offline
+      if (content.ok && due.ok && today.ok && ahead.ok) {
+        await savedWeek.save(
+          userId,
+          { ahead: ahead.data, due: due.data, today: today.data },
+          began,
+        );
+      }
+      return parts;
+    };
+    const loaded = await within(sync(), await onlineLimit(userId), null);
+    if (mine !== run.current) return;
+    if (!loaded) {
+      await showOffline(mine);
+      return;
+    }
+    const [content, due, today, jobs, me, record] = loaded;
     // Extra, so Home still works when it doesn't load
     setSampleOnly(me.ok && me.data.lessons === false);
     // Home still works when the jobs list doesn't load
@@ -286,15 +408,12 @@ export default function Home() {
         (!due.ok && due.reason === "signed_out") ||
         (!today.ok && today.reason === "signed_out");
       if (signedOut) endSession();
-      else {
-        setLoad({
-          state: "failed",
-          waiting: (await waitingReviews.list(userId)).length,
-        });
-      }
+      else await showOffline(mine);
       return;
     }
     const { waiting, pending } = await heldReviews(userId, due.data);
+    if (mine !== run.current) return;
+    staleAt.current = Date.parse(due.data.dayEndsAt);
     setLoad({
       state: "ready",
       content: content.content,
@@ -304,13 +423,19 @@ export default function Home() {
       pending,
       waiting,
     });
-  }, [userId, endSession]);
+  }, [userId, endSession, showOffline]);
 
-  // Runs again on the way back from a sitting, so the counts are current
+  // Runs again on the way back from a sitting and when the connection comes or
+  // goes, so the counts are current
   useFocusEffect(
     useCallback(() => {
       void refresh();
-    }, [refresh]),
+      // The day can end while the app waits in the background
+      const returned = AppState.addEventListener("change", (state) => {
+        if (state === "active" && Date.now() >= staleAt.current) void refresh();
+      });
+      return () => returned.remove();
+    }, [refresh, online]),
   );
 
   const ready = load.state === "ready" ? load : null;
@@ -362,6 +487,31 @@ export default function Home() {
             Loading today's work
           </AppText>
         </View>
+      )}
+
+      {load.state === "offline" && (
+        <>
+          <View style={styles.tight}>
+            <Alert tone="info" text={offlineLine(online, load.waiting)} />
+            {/* With no connection, Today loads by itself once there is one */}
+            {online && (
+              <View style={styles.links}>
+                <TextLink label="Try again" onPress={() => void refresh()} />
+              </View>
+            )}
+          </View>
+          <View style={[styles.rule, { borderTopColor: theme.borderSubtle }]}>
+            <OfflineToday
+              day={load.day}
+              chapters={allChapters(load.content)}
+              connected={online}
+              onStart={() => router.push("/recall")}
+            />
+          </View>
+          <View style={[styles.rule, { borderTopColor: theme.borderSubtle }]}>
+            <Chapters content={load.content} due={load.day} />
+          </View>
+        </>
       )}
 
       {load.state === "failed" && (
