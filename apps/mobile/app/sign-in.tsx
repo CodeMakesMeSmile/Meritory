@@ -27,7 +27,7 @@ type Errors = Partial<Record<Field, string>>;
 
 export default function SignIn() {
   const online = useOnline();
-  const { endNotice } = useSession();
+  const { endNotice, offlineNotice } = useSession();
   const { notice: providerNotice, clear: clearProviderNotice } =
     useProviderSignIn();
   const [email, setEmail] = useState("");
@@ -91,7 +91,7 @@ export default function SignIn() {
   }
 
   function notice() {
-    if (!online) return <Alert tone="info" text={MESSAGES.offline} />;
+    if (!online) return <Alert tone="info" text={offlineNotice} />;
     if (formError) return <Alert tone="danger" text={formError} />;
     if (unconfirmed) {
       return (

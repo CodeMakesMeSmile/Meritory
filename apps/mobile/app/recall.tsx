@@ -25,7 +25,7 @@ type Load =
 
 export default function Recall() {
   const router = useRouter();
-  const { user, endSession } = useSession();
+  const { user, endSession, endWeek } = useSession();
   const userId = user?.id ?? null;
   const [load, setLoad] = useState<Load>({ state: "loading" });
 
@@ -57,7 +57,7 @@ export default function Recall() {
       return;
     }
     const offline = await loadOffline(userId);
-    if (offline.state === "over") endSession();
+    if (offline.state === "over") endWeek();
     else if (offline.state === "none") setLoad({ state: "failed" });
     else {
       setLoad({
@@ -67,7 +67,7 @@ export default function Recall() {
         offline: true,
       });
     }
-  }, [userId, endSession]);
+  }, [userId, endSession, endWeek]);
 
   useEffect(() => {
     void start();

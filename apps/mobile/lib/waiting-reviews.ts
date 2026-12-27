@@ -15,6 +15,8 @@ export interface WaitingStore {
   write(text: string): Promise<void>;
   /** Moves a file that can't be used out of the way, so nothing writes over it */
   setAside(): Promise<void>;
+  /** Removes what nothing will read again: a damaged file, and a write that was cut short */
+  tidy(): Promise<void>;
   /** Removes the file, and any that was set aside */
   remove(): Promise<void>;
 }
@@ -58,8 +60,13 @@ export function createWaitingStore(
       if (disk.exists(next)) disk.delete(next);
       if (disk.exists(kept)) await disk.move(kept, aside);
     },
+    async tidy() {
+      if (disk.exists(aside)) disk.delete(aside);
+      if (disk.exists(kept) && disk.exists(next)) disk.delete(next);
+    },
     async remove() {
-      for (const name of [kept, next, aside]) {
+      // The swap file goes first, since alone it would be read as the list
+      for (const name of [next, kept, aside]) {
         if (disk.exists(name)) disk.delete(name);
       }
     },
@@ -181,6 +188,8 @@ export interface SendResult {
 export interface Dropped {
   /** The API answered that it will never take them */
   refused: number;
+  /** Held reviews that did save, counted from the pass that had a refused one */
+  saved: number;
   /** Entries in the file that couldn't be read */
   unreadable: number;
   /** The whole file couldn't be read, so how many it held isn't known */
@@ -189,6 +198,7 @@ export interface Dropped {
 
 const nothingDropped = (): Dropped => ({
   refused: 0,
+  saved: 0,
   unreadable: 0,
   damaged: false,
 });
@@ -446,10 +456,11 @@ export function createWaitingReviews(
     at: number,
   ): Promise<SendResult> {
     let refused = 0;
-    const end = (state: SendResult["state"]): SendResult => ({
-      state,
-      dropped: refused,
-    });
+    let saved = 0;
+    const end = (state: SendResult["state"]): SendResult => {
+      if (dropped.refused > 0 && at === generation) dropped.saved += saved;
+      return { state, dropped: refused };
+    };
     const { reviews } = await view(userId, true);
     // First, since only a card's latest rating can be undone and one here may be newer
     const undone = await sendUndos(userId, undo, at);
@@ -471,7 +482,9 @@ export function createWaitingReviews(
       if (at !== generation) return end("waiting");
       if (result.ok) {
         // Null means it was undone, so it never counted
-        await settle(userId, review, result.data !== null, at);
+        const counts = result.data !== null;
+        await settle(userId, review, counts, at);
+        if (counts && !takenBack.has(review.id)) saved += 1;
       } else if (result.reason === "signed_out") {
         return end("signed_out");
       } else if (neverSaves(result)) {
@@ -567,11 +580,11 @@ export function createWaitingReviews(
       return pass;
     },
 
-    /** What stopped waiting unsaved since this was last asked, for a screen to say once */
-    takeDropped(): Dropped {
-      const taken = dropped;
+    /** What stopped waiting unsaved, which a screen says until it's dismissed */
+    dropped: (): Dropped => ({ ...dropped }),
+
+    dismissDropped(): void {
       dropped = nothingDropped();
-      return taken;
     },
 
     /**
@@ -584,7 +597,11 @@ export function createWaitingReviews(
       dropped = nothingDropped();
       return inTurn(async () => {
         const text = await store.read();
-        return text === null ? 0 : (parse(text)?.saved.reviews.length ?? 0);
+        const held = text === null ? null : parse(text);
+        // Whose a damaged file is can't be read, so none stays for the next account
+        if (held) await store.tidy();
+        else await store.remove();
+        return held?.saved.reviews.length ?? 0;
       }, 0);
     },
 
@@ -637,13 +654,22 @@ export function waitingLine(count: number): string {
 }
 
 /** One line for held answers that stopped waiting unsaved, or null when none did */
-export function droppedLine(dropped: Dropped): string | null {
+export function droppedLine(dropped: Dropped, waiting: number): string | null {
   const lines: string[] = [];
   if (dropped.refused === 1) {
     lines.push("1 review couldn't be saved, because its card has changed.");
   } else if (dropped.refused > 1) {
     lines.push(
       `${dropped.refused} reviews couldn't be saved, because their cards have changed.`,
+    );
+  }
+  // Only when it's true of all the rest
+  const rest = waiting === 0 && !dropped.damaged && dropped.unreadable === 0;
+  if (dropped.refused > 0 && dropped.saved > 0 && rest) {
+    lines.push(
+      dropped.saved === 1
+        ? "The other one is saved."
+        : `The other ${dropped.saved} are saved.`,
     );
   }
   if (dropped.damaged) {

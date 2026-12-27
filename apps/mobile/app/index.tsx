@@ -27,10 +27,12 @@ import { Alert } from "../components/alert";
 import { AppText } from "../components/app-text";
 import { Button } from "../components/button";
 import { CountSquares } from "../components/count-squares";
+import { DroppedNotice, useDropped } from "../components/dropped-notice";
 import { Heading } from "../components/heading";
 import { Screen } from "../components/screen";
 import { Confirm } from "../components/settings/parts";
 import { TextLink } from "../components/text-link";
+import { useAnnounced } from "../lib/announced";
 import { fetchContent, recallApi, recordApi } from "../lib/api";
 import { webOrigin } from "../lib/auth-client";
 import { loadOffline, onlineLimit } from "../lib/offline";
@@ -49,12 +51,7 @@ import { useSession } from "../lib/session";
 import { useTheme } from "../lib/theme";
 import { onPhone, WEB_ONLY } from "../lib/today";
 import { heldReviews, sendHeld, waitingReviews } from "../lib/waiting-files";
-import {
-  droppedLine,
-  signOutAsk,
-  waitingLine,
-  within,
-} from "../lib/waiting-reviews";
+import { signOutAsk, waitingLine, within } from "../lib/waiting-reviews";
 
 type Load =
   | { state: "loading" }
@@ -63,6 +60,8 @@ type Load =
   /** The server didn't answer, so this comes from the last sync and what's held */
   | {
       state: "offline";
+      /** As this load found it, so the line holds while the next one runs */
+      connected: boolean;
       content: ContentResponse;
       day: OfflineDay;
       waiting: number;
@@ -203,11 +202,7 @@ function ThisWeek({
         </View>
       )}
       {waiting > 0 && (
-        <AppText
-          variant="small"
-          color="textSecondary"
-          accessibilityLiveRegion="polite"
-        >
+        <AppText variant="small" color="textSecondary">
           {waitingLine(waiting)}
         </AppText>
       )}
@@ -306,7 +301,7 @@ function Chapters({
 export default function Home() {
   const router = useRouter();
   const theme = useTheme();
-  const { user, signOut, endSession } = useSession();
+  const { user, signOut, endSession, endWeek } = useSession();
   const userId = user?.id ?? null;
   const { linked, clear } = useProviderSignIn();
   const online = useOnline();
@@ -318,8 +313,8 @@ export default function Home() {
   /** Reviews still on the phone when Sign out was pressed */
   const [unsent, setUnsent] = useState(0);
   const [leaving, setLeaving] = useState(false);
-  /** Held answers that stopped waiting unsaved, said until the next clean send */
-  const [dropped, setDropped] = useState<string | null>(null);
+  const dropped = useDropped();
+  const checkDropped = dropped.check;
 
   /** Goes up with each load, so an older one that ends late changes nothing */
   const run = useRef(0);
@@ -350,14 +345,15 @@ export default function Home() {
           : (await waitingReviews.list(userId)).length;
       if (mine !== run.current) return;
       staleAt.current = 0;
-      if (offline.state === "over") endSession();
+      checkDropped();
+      if (offline.state === "over") endWeek();
       else if (offline.state === "none") setLoad({ state: "failed", waiting });
       else {
         const { content, day } = offline;
-        setLoad({ state: "offline", content, day, waiting });
+        setLoad({ state: "offline", content, day, waiting, connected: online });
       }
     },
-    [userId, endSession],
+    [userId, online, endWeek, checkDropped],
   );
 
   const refresh = useCallback(async () => {
@@ -370,7 +366,6 @@ export default function Home() {
       endSession();
       return;
     }
-    setDropped(droppedLine(waitingReviews.takeDropped()));
     const sync = async () => {
       const parts = await Promise.all([
         fetchContent(),
@@ -415,6 +410,7 @@ export default function Home() {
     const { waiting, pending } = await heldReviews(userId, due.data);
     if (mine !== run.current) return;
     staleAt.current = Date.parse(due.data.dayEndsAt);
+    checkDropped();
     setLoad({
       state: "ready",
       content: content.content,
@@ -424,7 +420,7 @@ export default function Home() {
       pending,
       waiting,
     });
-  }, [userId, endSession, showOffline]);
+  }, [userId, endSession, showOffline, checkDropped]);
 
   // Runs again on the way back from a sitting and when the connection comes or
   // goes, so the counts are current
@@ -440,6 +436,10 @@ export default function Home() {
   );
 
   const ready = load.state === "ready" ? load : null;
+  const waiting = load.state === "loading" ? 0 : load.waiting;
+  const offlineText =
+    load.state === "offline" ? offlineLine(load.connected, waiting) : null;
+  useAnnounced(offlineText ?? (waiting > 0 ? waitingLine(waiting) : null));
   const items = ready ? [...ready.today.top, ...ready.today.more] : [];
   const company = items.some((item) => item.kind === "company");
   const recall = company || items.some((item) => item.kind === "recall");
@@ -460,15 +460,7 @@ export default function Home() {
         )}
       </Heading>
       {linked && <Alert tone="success" text={linked} />}
-      {dropped && (
-        <AppText
-          variant="small"
-          color="textSecondary"
-          accessibilityLiveRegion="polite"
-        >
-          {dropped}
-        </AppText>
-      )}
+      <DroppedNotice dropped={dropped} waiting={waiting} />
       {ready && (ready.record || ready.waiting > 0) && (
         <ThisWeek
           record={ready.record}
@@ -493,9 +485,11 @@ export default function Home() {
       {load.state === "offline" && (
         <>
           <View style={styles.tight}>
-            <Alert tone="info" text={offlineLine(online, load.waiting)} />
+            {offlineText && (
+              <Alert tone="info" text={offlineText} live={false} />
+            )}
             {/* With no connection, Today loads by itself once there is one */}
-            {online && (
+            {load.connected && (
               <View style={styles.links}>
                 <TextLink label="Try again" onPress={() => void refresh()} />
               </View>
@@ -505,7 +499,7 @@ export default function Home() {
             <OfflineToday
               day={load.day}
               chapters={allChapters(load.content)}
-              connected={online}
+              connected={load.connected}
               onStart={() => router.push("/recall")}
             />
           </View>
