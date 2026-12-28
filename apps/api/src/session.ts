@@ -211,10 +211,11 @@ export async function registerSignedInRoutes(
     });
 
     const now = deps.now ?? (() => new Date());
-    const today = async (userId: string) => {
+    const dayOf = async (userId: string, at: Date) => {
       const { learner, timeZone } = await deps.recall.settings(userId);
-      return recallDate(now(), timeZone, learner.dayStartsAt);
+      return recallDate(at, timeZone, learner.dayStartsAt);
     };
+    const today = (userId: string) => dayOf(userId, now());
 
     /** Everything built from one bundle, so a route only ever holds the content its account gets */
     const viewOf = (content: ServedContent) => {
@@ -270,7 +271,7 @@ export async function registerSignedInRoutes(
           afterCheck,
           hasRunner: deps.codeRunner !== undefined,
         },
-        mistakes: { store: mistakes, chapters, now, today },
+        mistakes: { store: mistakes, chapters, now, today, dayOf },
         skills: { chapters, levels: skillLevels },
         progress: { practice, recall, chapters, ranks: trackRanks, now },
         today: {
