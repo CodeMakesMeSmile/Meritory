@@ -3,6 +3,7 @@ export {
   type LearnerSettingsValues,
   MAX_DURATION_MS,
   neverSaves,
+  RECALL_NEVER_SAVES,
   REVIEW_ERRORS,
   REVIEW_NEVER_SAVES,
   type RecallApi,

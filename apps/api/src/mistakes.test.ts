@@ -222,9 +222,14 @@ describe.skipIf(!url)("mistake routes against Postgres", () => {
   };
 
   async function learners(
-    options: { chapters?: ServedContent["chapters"] } = {},
+    options: {
+      chapters?: ServedContent["chapters"];
+      /** The same people again, with other content */
+      ids?: readonly [string, string];
+    } = {},
   ) {
-    const ids = [await users.create(), await users.create()] as const;
+    const ids =
+      options.ids ?? ([await users.create(), await users.create()] as const);
     on("2026-12-02");
     for (const id of ids) {
       await recall.saveSettings(id, { timeZone: "America/Toronto" });
@@ -614,6 +619,21 @@ describe.skipIf(!url)("mistake routes against Postgres", () => {
       expect((await learner.recall(id, given("2026-12-03"))).json()).toEqual({
         next: { step: "recall-2", dueOn: "2026-12-07" },
       });
+    });
+
+    it("leaves the mistake open when its lessons left before it arrived", async () => {
+      const { learner, other, id } = await missed();
+      on("2026-12-06");
+      await learner.recall(id, given("2026-12-03"));
+      const ids = [learner.id, other.id] as const;
+      const { learner: without } = await learners({ chapters: [], ids });
+      on("2026-12-06");
+      const late = { step: "recall-2", ...given("2026-12-05") };
+      const next = { step: "check", dueOn: "2026-12-09" };
+      expect((await without.recall(id, late)).json()).toEqual({ next });
+      expect(await without.list()).toEqual([]);
+      // Back with the lessons, and still to be checked
+      expect(await learner.list()).toMatchObject([{ id, ...next }]);
     });
 
     it("answers 404 to anyone but the owner", async () => {

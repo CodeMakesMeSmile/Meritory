@@ -1,5 +1,6 @@
 import type {
   ContentResponse,
+  Mistake,
   RecallAheadCard,
   RecallAheadDay,
   RecallAheadResponse,
@@ -17,10 +18,15 @@ import {
   SCHEDULER_VERSION,
 } from "@meritory/learning";
 import type { ReviewToSave } from "@meritory/recall-client";
+import { mistakesRow, mistakesToday } from "./saved-mistakes";
 import {
+  type Held,
   isKept,
+  isKeptRecall,
   type Kept,
+  type KeptRecall,
   keep,
+  type RecallToSave,
   revive,
   type WaitingStore,
 } from "./waiting-reviews";
@@ -47,6 +53,10 @@ export interface SavedWeek {
   today: TodayResponse;
   /** Answers the server took after the sync, which its cards here don't count yet */
   since: Kept[];
+  /** Mistakes to recall over the same days, or null when they didn't load */
+  mistakes: Mistake[] | null;
+  /** The same as since, for mistake recalls */
+  recalled: KeptRecall[];
   /** The account had only the sample track at the sync, so Today says so offline too */
   sampleOnly?: boolean;
 }
@@ -71,7 +81,14 @@ export function parseWeek(text: string): SavedWeek | null {
       Array.isArray(value.since);
     if (!fits) return null;
     const week = value as SavedWeek;
-    return { ...week, since: week.since.filter(isKept) };
+    // A file from before mistakes were saved has neither list
+    const { mistakes, recalled } = value;
+    return {
+      ...week,
+      since: week.since.filter(isKept),
+      mistakes: Array.isArray(mistakes) ? mistakes : null,
+      recalled: Array.isArray(recalled) ? recalled.filter(isKeptRecall) : [],
+    };
   } catch {
     return null;
   }
@@ -101,13 +118,16 @@ export function createSavedWeek(
     return week?.userId === userId ? week : null;
   }
 
-  function changeSince(userId: string, edit: (since: Kept[]) => Kept[]) {
+  function change(userId: string, edit: (week: SavedWeek) => SavedWeek) {
     return inTurn(async () => {
       const week = await read(userId);
-      if (!week) return;
-      const next: SavedWeek = { ...week, since: edit(week.since) };
-      await store.write(JSON.stringify(next));
+      if (week) await store.write(JSON.stringify(edit(week)));
     }, undefined);
+  }
+
+  function take(id: string) {
+    taken += 1;
+    takenAt.set(id, taken);
   }
 
   return {
@@ -117,17 +137,23 @@ export function createSavedWeek(
     /** A failed save keeps the last good week, so it only costs newer cards */
     save(
       userId: string,
-      parts: Pick<SavedWeek, "ahead" | "due" | "today" | "sampleOnly">,
+      parts: Pick<
+        SavedWeek,
+        "ahead" | "due" | "today" | "mistakes" | "sampleOnly"
+      >,
       began: { cleared: number; taken: number },
     ): Promise<void> {
       return inTurn(async () => {
         if (began.cleared !== cleared) return;
-        const since = (await read(userId))?.since ?? [];
+        const last = await read(userId);
+        const isAfter = ({ id }: { id: string }) =>
+          (takenAt.get(id) ?? 0) > began.taken;
         const week: SavedWeek = {
           version: VERSION,
           userId,
           ...parts,
-          since: since.filter(({ id }) => (takenAt.get(id) ?? 0) > began.taken),
+          since: (last?.since ?? []).filter(isAfter),
+          recalled: (last?.recalled ?? []).filter(isAfter),
         };
         await store.write(JSON.stringify(week));
       }, undefined);
@@ -135,19 +161,34 @@ export function createSavedWeek(
 
     /** The server took this answer, so its card isn't asked again before the next sync */
     answered(userId: string, review: ReviewToSave): Promise<void> {
-      taken += 1;
-      takenAt.set(review.id, taken);
-      return changeSince(userId, (since) => [
-        ...since.filter(({ id }) => id !== review.id),
-        keep(review),
-      ]);
+      take(review.id);
+      return change(userId, (week) => ({
+        ...week,
+        since: [
+          ...week.since.filter(({ id }) => id !== review.id),
+          keep(review),
+        ],
+      }));
+    },
+
+    /** The same for a mistake recall */
+    recalled(userId: string, recall: RecallToSave): Promise<void> {
+      take(recall.id);
+      return change(userId, (week) => ({
+        ...week,
+        recalled: [
+          ...week.recalled.filter(({ id }) => id !== recall.id),
+          keep(recall),
+        ],
+      }));
     },
 
     /** The server took that answer back */
     undone(userId: string, id: string): Promise<void> {
-      return changeSince(userId, (since) =>
-        since.filter((one) => one.id !== id),
-      );
+      return change(userId, (week) => ({
+        ...week,
+        since: week.since.filter((one) => one.id !== id),
+      }));
     },
 
     /** Removes a week that leans on a track the account no longer gets */
@@ -158,9 +199,11 @@ export function createSavedWeek(
         if (!week) return;
         // A company card belongs to a job, so its track is never in the lessons
         const lessons = week.ahead.cards.filter(({ company }) => !company);
-        const gone = [...week.due.chapters, ...lessons].some(
-          ({ trackId }) => !trackIds.includes(trackId),
-        );
+        const gone = [
+          ...week.due.chapters,
+          ...lessons,
+          ...(week.mistakes ?? []),
+        ].some(({ trackId }) => !trackIds.includes(trackId));
         if (gone) await store.remove();
       }, undefined);
     },
@@ -255,8 +298,10 @@ export interface OfflineDay {
   endsAt: Date;
   /** The same shape the API serves a sitting in */
   session: RecallSessionResponse;
-  /** Today's list: recall first, then owed work that needs a connection */
+  /** Today's list: recall, then mistakes, then owed work that needs a connection */
   items: TodayItem[];
+  /** Mistakes to recall today, or null when the last sync didn't get them */
+  mistakes: Mistake[] | null;
   /** Each started chapter, with the cards learned offline counted */
   chapters: RecallDueResponse["chapters"];
   /** Cards that come up tomorrow, or null when tomorrow isn't saved */
@@ -284,6 +329,7 @@ export function offlineDay(
   week: SavedWeek,
   held: readonly ReviewToSave[],
   now: Date,
+  heldRecalls: readonly RecallToSave[] = [],
 ): OfflineDay | null {
   const { days } = week.ahead;
   const at = days.findIndex((one) => holds(one, now.getTime()));
@@ -324,6 +370,20 @@ export function offlineDay(
       );
     }).length;
 
+  // One can be in both for a moment here too
+  const recalls = new Map(
+    [...week.recalled.map(revive), ...heldRecalls].map((one) => [one.id, one]),
+  );
+  // An answer from before the sync counts from its first day, which is never too early
+  const dayOf = (given: Date) => {
+    const ms = Math.min(given.getTime(), now.getTime());
+    return (days.find((one) => holds(one, ms)) ?? days[0] ?? day).date;
+  };
+  const mistakes =
+    week.mistakes &&
+    mistakesToday(week.mistakes, [...recalls.values()], dayOf, day.date);
+  const owed = [...week.today.top, ...week.today.more];
+
   const last = days[days.length - 1] ?? day;
   return {
     date: day.date,
@@ -336,11 +396,13 @@ export function offlineDay(
     },
     items: [
       ...recallItems(queue, week.due),
+      ...(mistakes
+        ? mistakesRow(mistakes)
+        : owed.filter(({ kind }) => kind === "mistakes")),
       // Owed until they're done, while the daily extras are picked fresh each day
-      ...[...week.today.top, ...week.today.more].filter(
-        ({ kind }) => kind === "mistakes" || kind === "check",
-      ),
+      ...owed.filter(({ kind }) => kind === "check"),
     ],
+    mistakes,
     chapters: learnedNow(week, all),
     tomorrow: next ? dueBetween(next.startsAt, next.endsAt) : null,
     later: next !== undefined && dueBetween(next.startsAt, last.endsAt) > 0,
@@ -453,7 +515,7 @@ export async function openOffline(
   parts: {
     week: () => Promise<SavedWeek | null>;
     content: () => Promise<ContentResponse | null>;
-    held: () => Promise<ReviewToSave[]>;
+    held: () => Promise<Held>;
   },
   now: Date,
 ): Promise<Offline> {
@@ -461,13 +523,13 @@ export async function openOffline(
   if (!week) return { state: "none" };
   if (weekState(week, now) === "over") return { state: "over" };
   const [content, held] = await Promise.all([parts.content(), parts.held()]);
-  const day = offlineDay(week, held, now);
+  const day = offlineDay(week, held.reviews, now, held.recalls);
   if (!content || !day) return { state: "none" };
   return {
     state: "ready",
     content,
     day,
-    waiting: held.length,
+    waiting: held.reviews.length + held.recalls.length,
     sampleOnly: week.sampleOnly === true,
   };
 }

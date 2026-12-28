@@ -1,6 +1,8 @@
 import {
+  DAYS_AFTER,
   dayName,
   RATING_LABELS,
+  type RecallItem,
   type RecallRating,
   type UndoLine,
   undoRetryText,
@@ -25,7 +27,7 @@ export function offlineLine(
     : `${start} ${waiting} reviews are kept on this phone, and they sync ${when}.`;
 }
 
-/** Said under mistakes, which are recalled with the server for now */
+/** Said under mistakes the last sync didn't bring */
 export const needsConnection = (mistakes: number) =>
   mistakes === 1 ? "This one needs a connection." : "These need a connection.";
 
@@ -63,6 +65,12 @@ export function keptLine(held: number, total: number): string {
   const sync = held === 1 ? "it syncs" : "they sync";
   return `${who}${are} kept on this phone, and ${sync} when you're back online.`;
 }
+
+/** What's next for a mistake whose right answer is held, with no date until the API sets it */
+export const heldNextLine = (step: RecallItem["step"]) =>
+  step === "recall-1"
+    ? `Recall 2 comes in ${DAYS_AFTER["recall-2"]} days.`
+    : `Its transfer check comes in ${DAYS_AFTER.check} days.`;
 
 /** The line above the next card, which on the phone can be for a rating that hasn't been sent */
 export type SittingLine = UndoLine & {

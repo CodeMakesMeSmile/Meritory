@@ -107,13 +107,23 @@ export const REVIEW_NEVER_SAVES: readonly string[] = [
   "validation_failed",
 ];
 
+/** The same for a mistake recall: its step has moved on, its id was used, or its body is wrong */
+export const RECALL_NEVER_SAVES: readonly string[] = [
+  "mistake_not_due",
+  "mistake_recall_id_reused",
+  "validation_failed",
+];
+
 /** True only for the API's own answer that this rating can't ever be saved, so any other refusal is worth another try */
-export function neverSaves(result: RecallResult<unknown>): boolean {
+export function neverSaves(
+  result: RecallResult<unknown>,
+  codes = REVIEW_NEVER_SAVES,
+): boolean {
   return (
     !result.ok &&
     result.refused === true &&
     result.code !== undefined &&
-    REVIEW_NEVER_SAVES.includes(result.code)
+    codes.includes(result.code)
   );
 }
 
@@ -258,10 +268,19 @@ export function createRecallApi(options: RecallApiOptions = {}) {
     },
 
     /** A retry sends the same body, so it counts once */
-    saveMistakeRecall(mistakeId: string, body: MistakeRecallBody) {
+    saveMistakeRecall(
+      mistakeId: string,
+      body: MistakeRecallBody,
+      /** A signal lets the caller give up on a request that stalls */
+      options: { signal?: AbortSignal } = {},
+    ) {
       return call<MistakeRecallResponse>(
         `/mistakes/${encodeURIComponent(mistakeId)}/recalls`,
-        { method: "POST", ...json(body) },
+        {
+          method: "POST",
+          ...(options.signal ? { signal: options.signal } : {}),
+          ...json(body),
+        },
       );
     },
 

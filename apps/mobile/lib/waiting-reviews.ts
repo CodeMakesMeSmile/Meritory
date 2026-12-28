@@ -1,6 +1,9 @@
+import type { MistakeRecallBody } from "@meritory/contracts";
 import {
+  MISTAKE_RATING_LABELS,
   neverSaves,
   RATING_LABELS,
+  RECALL_NEVER_SAVES,
   type RecallApi,
   type RecallResult,
   type ReviewToSave,
@@ -73,8 +76,23 @@ export function createWaitingStore(
   };
 }
 
-/** A review as a file holds it */
-export type Kept = Omit<ReviewToSave, "answeredAt"> & { answeredAt: string };
+/** How a mistake's recall went, for the API to count on the day it was given */
+export interface RecallToSave
+  extends Pick<MistakeRecallBody, "id" | "step" | "rating"> {
+  mistakeId: string;
+  answeredAt: Date;
+}
+
+/** Every answer the phone holds until the API has it */
+export interface Held {
+  reviews: ReviewToSave[];
+  recalls: RecallToSave[];
+}
+
+/** An answer as a file holds it */
+type InFile<T> = Omit<T, "answeredAt"> & { answeredAt: string };
+export type Kept = InFile<ReviewToSave>;
+export type KeptRecall = InFile<RecallToSave>;
 
 const VERSION = 1;
 
@@ -84,6 +102,8 @@ interface Saved {
   /** The account these answers belong to, so no other account sends them */
   userId: string;
   reviews: Kept[];
+  /** In the order they were given, since a mistake's next step waits for the one before */
+  recalls: KeptRecall[];
   /** Answers taken back here that the API may already have, so it's told too */
   undos: string[];
   /** The latest answer this phone saved that earned a mark */
@@ -94,6 +114,7 @@ const empty = (userId: string): Saved => ({
   version: VERSION,
   userId,
   reviews: [],
+  recalls: [],
   undos: [],
   markedAt: null,
 });
@@ -137,6 +158,22 @@ export function isKept(value: unknown): value is Kept {
   );
 }
 
+/** Checks everything a send and the saved mistakes read from a held recall */
+export function isKeptRecall(value: unknown): value is KeptRecall {
+  if (typeof value !== "object" || value === null) return false;
+  const kept = value as Record<string, unknown>;
+  return (
+    typeof kept.id === "string" &&
+    kept.id !== "" &&
+    typeof kept.mistakeId === "string" &&
+    kept.mistakeId !== "" &&
+    (kept.step === "recall-1" || kept.step === "recall-2") &&
+    typeof kept.rating === "string" &&
+    Object.hasOwn(MISTAKE_RATING_LABELS, kept.rating) &&
+    isTime(kept.answeredAt)
+  );
+}
+
 /** The file's list and how many entries couldn't be used, or null when the file itself can't be */
 function parse(text: string): { saved: Saved; bad: number } | null {
   let value: unknown;
@@ -150,27 +187,32 @@ function parse(text: string): { saved: Saved; bad: number } | null {
   if (file.version !== VERSION || typeof file.userId !== "string") return null;
   if (!Array.isArray(file.reviews)) return null;
   const reviews = file.reviews.filter(isKept);
+  // A file from before mistakes were recalled offline has none
+  const inFile = Array.isArray(file.recalls) ? file.recalls : [];
+  const recalls = inFile.filter(isKeptRecall);
   return {
     saved: {
       version: VERSION,
       userId: file.userId,
       reviews,
+      recalls,
       // A file from before Undo worked offline has none
       undos: Array.isArray(file.undos)
         ? file.undos.filter((id) => typeof id === "string" && id !== "")
         : [],
       markedAt: isTime(file.markedAt) ? file.markedAt : null,
     },
-    bad: file.reviews.length - reviews.length,
+    bad:
+      file.reviews.length - reviews.length + (inFile.length - recalls.length),
   };
 }
 
-export const keep = (review: ReviewToSave): Kept => ({
-  ...review,
-  answeredAt: review.answeredAt.toISOString(),
+export const keep = <T extends { answeredAt: Date }>(answer: T): InFile<T> => ({
+  ...answer,
+  answeredAt: answer.answeredAt.toISOString(),
 });
 
-export const revive = (kept: Kept): ReviewToSave => ({
+export const revive = <T extends { answeredAt: string }>(kept: T) => ({
   ...kept,
   answeredAt: new Date(kept.answeredAt),
 });
@@ -180,15 +222,17 @@ const later = (a: string | null, b: Date) =>
 
 export interface SendResult {
   state: "sent" | "waiting" | "signed_out";
-  /** Reviews this pass stopped holding because the API will never take them */
+  /** Answers this pass stopped holding because the API will never take them */
   dropped: number;
 }
 
-/** Held reviews that stopped waiting without being saved */
+/** Held answers that stopped waiting without being saved */
 export interface Dropped {
-  /** The API answered that it will never take them */
+  /** Reviews the API answered that it will never take */
   refused: number;
-  /** Held reviews that did save, counted from the pass that had a refused one */
+  /** The same for mistake recalls, such as one done on the website first */
+  recalls: number;
+  /** Held answers that did save, counted from the pass that had a refused one */
   saved: number;
   /** Entries in the file that couldn't be read */
   unreadable: number;
@@ -198,6 +242,7 @@ export interface Dropped {
 
 const nothingDropped = (): Dropped => ({
   refused: 0,
+  recalls: 0,
   saved: 0,
   unreadable: 0,
   damaged: false,
@@ -206,8 +251,10 @@ const nothingDropped = (): Dropped => ({
 type Save = RecallApi["saveReview"];
 type SaveResult = Awaited<ReturnType<Save>>;
 type Undo = RecallApi["undoReview"];
+type SaveRecall = RecallApi["saveMistakeRecall"];
 
 const FAILED: RecallResult<never> = { ok: false, reason: "failed" };
+const notSent = async () => FAILED;
 
 /** The API's own answers that settle an undo, so it isn't sent again */
 const UNDO_SETTLED: readonly string[] = Object.values(UNDO_ERRORS);
@@ -262,6 +309,11 @@ export function createWaitingReviews(
   /** Told of each review the API saved, before it stops waiting */
   onSaved: (userId: string, review: ReviewToSave) => Promise<void> = async () =>
     undefined,
+  /** The same for each mistake recall */
+  onRecalled: (
+    userId: string,
+    recall: RecallToSave,
+  ) => Promise<void> = async () => undefined,
 ) {
   // Reads and changes take turns, so two saves can't both write over the same old list
   let turn: Promise<unknown> = Promise.resolve();
@@ -393,6 +445,75 @@ export function createWaitingReviews(
     }));
   }
 
+  /** Joins the end of the list, behind any earlier answer to the same mistake */
+  function holdRecall(
+    userId: string,
+    recall: RecallToSave,
+    at = generation,
+  ): Promise<boolean> {
+    return change(
+      userId,
+      at,
+      (saved) => ({
+        ...saved,
+        recalls: [
+          ...saved.recalls.filter((kept) => kept.id !== recall.id),
+          keep(recall),
+        ],
+      }),
+      true,
+    );
+  }
+
+  async function settleRecall(
+    userId: string,
+    recall: RecallToSave,
+    saved: boolean,
+    at: number,
+  ): Promise<boolean> {
+    if (saved) await onRecalled(userId, recall);
+    return change(userId, at, (file) => ({
+      ...file,
+      recalls: file.recalls.filter((kept) => kept.id !== recall.id),
+    }));
+  }
+
+  /**
+   * Keeps an answer on the phone before its request leaves, and takes it off
+   * once the API has answered for good. Kept says it's still on the phone.
+   */
+  async function saveNow<T>(
+    id: string,
+    steps: {
+      hold: (at: number) => Promise<boolean>;
+      send: (signal: AbortSignal) => Promise<RecallResult<T>>;
+      settle: (result: RecallResult<T>, at: number) => Promise<unknown>;
+      isFinal: (result: RecallResult<T>) => boolean;
+    },
+  ): Promise<{ result: RecallResult<T>; kept: boolean }> {
+    const at = generation;
+    live.add(id);
+    try {
+      const held = await steps.hold(at);
+      tried.add(id);
+      let result: RecallResult<T>;
+      try {
+        result = await timed(steps.send);
+      } catch {
+        result = FAILED;
+      }
+      if (result.ok || steps.isFinal(result)) {
+        await steps.settle(result, at);
+        return { result, kept: false };
+      }
+      // Left in the file, so the end of the session counts it
+      if (result.reason === "signed_out") return { result, kept: false };
+      return { result, kept: held && at === generation };
+    } finally {
+      live.delete(id);
+    }
+  }
+
   /**
    * Takes back an answer that's still held. One a request already left with may
    * be saved with its reply lost, so its undo is kept to send as well. "sent"
@@ -449,16 +570,54 @@ export function createWaitingReviews(
     return "sent";
   }
 
+  /** Sends held mistake recalls one at a time, with any held while it runs, and stops at the first that can't go */
+  async function sendRecalls(
+    userId: string,
+    save: SaveRecall,
+    at: number,
+    onSettled: (saved: boolean) => void,
+  ): Promise<SendResult["state"]> {
+    for (;;) {
+      const { recalls } = await view(userId);
+      if (at !== generation) return "waiting";
+      const [first] = recalls;
+      if (!first) return "sent";
+      // Its own request is still out, and the ones behind it wait their turn
+      if (live.has(first.id)) return "waiting";
+      const { mistakeId, id, step, rating, answeredAt } = first;
+      const body = { id, step, rating, answeredAt };
+      let result: Awaited<ReturnType<SaveRecall>>;
+      try {
+        result = await timed((signal) => save(mistakeId, body, { signal }));
+      } catch {
+        return "waiting";
+      }
+      if (at !== generation) return "waiting";
+      if (!result.ok && result.reason === "signed_out") return "signed_out";
+      if (!result.ok && !neverSaves(result, RECALL_NEVER_SAVES)) {
+        return "waiting";
+      }
+      // Still in the file when it can't be written, so sending on would repeat it
+      if (!(await settleRecall(userId, revive(first), result.ok, at))) {
+        return "waiting";
+      }
+      onSettled(result.ok);
+    }
+  }
+
   async function sendAll(
     userId: string,
     save: Save,
     undo: Undo,
+    recall: SaveRecall,
     at: number,
   ): Promise<SendResult> {
     let refused = 0;
     let saved = 0;
     const end = (state: SendResult["state"]): SendResult => {
-      if (dropped.refused > 0 && at === generation) dropped.saved += saved;
+      if (dropped.refused + dropped.recalls > 0 && at === generation) {
+        dropped.saved += saved;
+      }
       return { state, dropped: refused };
     };
     const { reviews } = await view(userId, true);
@@ -498,16 +657,41 @@ export function createWaitingReviews(
       }
     }
     // One may have been taken back while its request was out
-    return end(await sendUndos(userId, undo, at));
+    const later = await sendUndos(userId, undo, at);
+    if (later !== "sent") return end(later);
+    return end(
+      await sendRecalls(userId, recall, at, (counted) => {
+        if (counted) saved += 1;
+        else {
+          refused += 1;
+          dropped.recalls += 1;
+        }
+      }),
+    );
+  }
+
+  /** Answers waiting for this account, leaving out any whose own request is still out unless asked */
+  async function held(userId: string, withLive = false): Promise<Held> {
+    const { reviews, recalls } = await view(userId);
+    const waits = ({ id }: { id: string }) => withLive || !live.has(id);
+    return {
+      reviews: reviews.filter(waits).map(revive),
+      recalls: recalls.filter(waits).map(revive),
+    };
   }
 
   return {
-    /** Reviews waiting for this account, leaving out any whose own request is still out unless asked */
+    held,
+
+    /** Only the reviews, for what a card's schedule needs */
     async list(userId: string, withLive = false): Promise<ReviewToSave[]> {
-      const { reviews } = await view(userId);
-      return reviews
-        .filter((kept) => withLive || !live.has(kept.id))
-        .map(revive);
+      return (await held(userId, withLive)).reviews;
+    },
+
+    /** How many answers wait, of both kinds */
+    async count(userId: string, withLive = false): Promise<number> {
+      const { reviews, recalls } = await held(userId, withLive);
+      return reviews.length + recalls.length;
     },
 
     async markedAt(userId: string): Promise<Date | null> {
@@ -526,51 +710,40 @@ export function createWaitingReviews(
 
     takeBack,
 
-    /**
-     * Keeps a review on the phone before its request leaves, and takes it off
-     * once the API has answered for good. Kept says it's still on the phone.
-     */
-    async save(
-      userId: string,
-      review: ReviewToSave,
-      send: Save,
-    ): Promise<{ result: SaveResult; kept: boolean }> {
-      const at = generation;
-      live.add(review.id);
-      try {
-        const held = await hold(userId, review, at);
-        tried.add(review.id);
-        let result: SaveResult;
-        try {
-          result = await timed((signal) => send(review, { signal }));
-        } catch {
-          result = FAILED;
-        }
-        if (result.ok) {
-          await settle(userId, review, result.data !== null, at);
-          return { result, kept: false };
-        }
-        // Left in the file, so the end of the session counts it
-        if (result.reason === "signed_out") return { result, kept: false };
-        if (neverSaves(result)) {
-          await settle(userId, review, false, at);
-          return { result, kept: false };
-        }
-        return { result, kept: held && at === generation };
-      } finally {
-        live.delete(review.id);
-      }
-    },
+    save: (userId: string, review: ReviewToSave, send: Save) =>
+      saveNow(review.id, {
+        hold: (at) => hold(userId, review, at),
+        send: (signal) => send(review, { signal }),
+        settle: (result, at) =>
+          settle(userId, review, result.ok && result.data !== null, at),
+        isFinal: neverSaves,
+      }),
+
+    holdRecall: (userId: string, recall: RecallToSave) =>
+      holdRecall(userId, recall),
+
+    /** Sent right away with no time, so the API counts it as now and not by the phone's clock */
+    saveRecall: (userId: string, recall: RecallToSave, send: SaveRecall) =>
+      saveNow(recall.id, {
+        hold: (at) => holdRecall(userId, recall, at),
+        send: (signal) => {
+          const { id, step, rating } = recall;
+          return send(recall.mistakeId, { id, step, rating }, { signal });
+        },
+        settle: (result, at) => settleRecall(userId, recall, result.ok, at),
+        isFinal: (result) => neverSaves(result, RECALL_NEVER_SAVES),
+      }),
 
     /** Sends what's waiting, oldest first, and stops at the first that can't go */
     send(
       userId: string,
       save: Save,
-      undo: Undo = async () => FAILED,
+      undo: Undo = notSent,
+      recall: SaveRecall = notSent,
     ): Promise<SendResult> {
       if (sending?.at === generation) return sending.pass;
       const at = generation;
-      const pass = sendAll(userId, save, undo, at)
+      const pass = sendAll(userId, save, undo, recall, at)
         // A screen waits on this, so nothing thrown may leave it hanging
         .catch((): SendResult => ({ state: "waiting", dropped: 0 }))
         .finally(() => {
@@ -601,7 +774,8 @@ export function createWaitingReviews(
         // Whose a damaged file is can't be read, so none stays for the next account
         if (held) await store.tidy();
         else await store.remove();
-        return held?.saved.reviews.length ?? 0;
+        if (!held) return 0;
+        return held.saved.reviews.length + held.saved.recalls.length;
       }, 0);
     },
 
@@ -663,9 +837,18 @@ export function droppedLine(dropped: Dropped, waiting: number): string | null {
       `${dropped.refused} reviews couldn't be saved, because their cards have changed.`,
     );
   }
+  if (dropped.recalls === 1) {
+    lines.push(
+      "1 mistake recall couldn't be saved, because its mistake has changed.",
+    );
+  } else if (dropped.recalls > 1) {
+    lines.push(
+      `${dropped.recalls} mistake recalls couldn't be saved, because their mistakes have changed.`,
+    );
+  }
   // Only when it's true of all the rest
   const rest = waiting === 0 && !dropped.damaged && dropped.unreadable === 0;
-  if (dropped.refused > 0 && dropped.saved > 0 && rest) {
+  if (lines.length > 0 && dropped.saved > 0 && rest) {
     lines.push(
       dropped.saved === 1
         ? "The other one is saved."

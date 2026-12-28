@@ -1,4 +1,5 @@
 import type {
+  Mistake,
   RecallAheadCard,
   RecallRating,
   TodayItem,
@@ -12,6 +13,7 @@ import {
 } from "@meritory/learning";
 import { type ReviewToSave, sittingCards } from "@meritory/recall-client";
 import { describe, expect, it } from "vitest";
+import { recallsBy, withoutHeld } from "./saved-mistakes";
 import {
   createSavedWeek,
   heldDueAt,
@@ -22,7 +24,7 @@ import {
   SITTING_LIMIT,
   weekState,
 } from "./saved-week";
-import { keep } from "./waiting-reviews";
+import { keep, type RecallToSave } from "./waiting-reviews";
 
 const ME = "user-a";
 const OTHER = "user-b";
@@ -127,6 +129,8 @@ function week(
     },
     today: { today: "2026-12-24", top: over.items ?? [], more: [], next: null },
     since: [],
+    mistakes: [],
+    recalled: [],
   };
 }
 
@@ -239,19 +243,26 @@ describe("a day of recall from the saved week", () => {
   });
 
   it("lists owed work after recall, and none of the daily extras", () => {
-    const mistakes: TodayItem = {
-      kind: "mistakes",
-      titles: ["Group anagrams"],
-      missedOn: "2026-12-23",
-      severalDays: false,
+    const check: TodayItem = {
+      kind: "check",
+      id: "m1",
+      trackId: "dsa",
+      chapterId: "arrays",
+      exerciseId: "group-anagrams",
+      title: "Group anagrams",
+      exerciseKind: "coding",
+      forTitle: "Two sum",
       dueOn: "2026-12-24",
     };
-    const saved = week([ahead("a", startOf(0))], {
-      items: [mistakes, { kind: "mixed", patterns: 4 }],
-    });
+    const cards = [ahead("a", startOf(0))];
+    const saved = {
+      ...week(cards, { items: [check, { kind: "mixed", patterns: 4 }] }),
+      mistakes: [mistake("m2")],
+    };
     expect(offlineDay(saved, [], NOW)?.items.map(({ kind }) => kind)).toEqual([
       "recall",
       "mistakes",
+      "check",
     ]);
   });
 
@@ -405,6 +416,193 @@ describe("answers held on the phone", () => {
   });
 });
 
+const mistake = (id: string, over: Partial<Mistake> = {}): Mistake => {
+  const exercise = { trackId: "dsa", chapterId: "arrays", exerciseId: id };
+  return {
+    ...exercise,
+    id,
+    cardId: null,
+    title: `Exercise ${id}`,
+    missedOn: "2026-12-23",
+    cause: "code-bug",
+    line: "Check the empty list first",
+    lineFor: { ...exercise, title: `Exercise ${id}` },
+    recall1On: null,
+    recall2On: null,
+    step: "recall-1",
+    dueOn: "2026-12-24",
+    due: true,
+    check: null,
+    ...over,
+  };
+};
+
+const recall = (
+  mistakeId: string,
+  answeredAt: Date,
+  over: Partial<RecallToSave> = {},
+): RecallToSave => ({
+  id: `${mistakeId}/${answeredAt.getTime()}`,
+  mistakeId,
+  step: "recall-1",
+  rating: "got-it",
+  answeredAt,
+  ...over,
+});
+
+describe("mistakes recalled offline", () => {
+  const withMistakes = (...mistakes: Mistake[]) => ({ ...week([]), mistakes });
+  const dueOn = (
+    saved: SavedWeek,
+    index: number,
+    held: RecallToSave[] = [],
+  ) => {
+    const day = offlineDay(saved, [], morning(index), held);
+    return day?.mistakes?.map(({ id, step }) => `${id} ${step}`);
+  };
+
+  it("come up on their own day of the week", () => {
+    const saved = withMistakes(
+      mistake("b", { dueOn: "2026-12-26", due: false }),
+      mistake("a"),
+    );
+    expect(dueOn(saved, 0)).toEqual(["a recall-1"]);
+    expect(dueOn(saved, 2)).toEqual(["a recall-1", "b recall-1"]);
+    expect(offlineDay(saved, [], morning(2))?.items).toEqual([
+      {
+        kind: "mistakes",
+        titles: ["Exercise a", "Exercise b"],
+        missedOn: "2026-12-23",
+        severalDays: false,
+        dueOn: "2026-12-24",
+      },
+    ]);
+  });
+
+  it("move on from the day the answer was given, and stop at the check", () => {
+    const saved = withMistakes(mistake("a"));
+    const first = recall("a", morning(1));
+    expect(dueOn(saved, 1, [first])).toEqual([]);
+    expect(dueOn(saved, 2, [first])).toEqual([]);
+    expect(dueOn(saved, 3, [first])).toEqual(["a recall-2"]);
+    const second = recall("a", morning(3), { step: "recall-2" });
+    // The check needs an exercise, so it waits for a connection
+    for (const day of [3, 4, 5, 6]) {
+      expect(dueOn(saved, day, [first, second])).toEqual([]);
+    }
+  });
+
+  it("stay due after a miss", () => {
+    const saved = withMistakes(mistake("a"));
+    const missed = recall("a", NOW, { rating: "missed" });
+    expect(dueOn(saved, 0, [missed])).toEqual(["a recall-1"]);
+    const right = recall("a", new Date(NOW.getTime() + MINUTE));
+    expect(dueOn(saved, 0, [missed, right])).toEqual([]);
+  });
+
+  it("aren't asked again once the API took the answer, before the next sync", async () => {
+    const store = {
+      text: null as string | null,
+      read: async () => store.text,
+      write: async (next: string) => {
+        store.text = next;
+      },
+      remove: async () => {
+        store.text = null;
+      },
+    };
+    const weeks = createSavedWeek(store);
+    const saved = withMistakes(mistake("a"), mistake("b"));
+    await weeks.save(ME, saved, weeks.began());
+    await weeks.recalled(ME, recall("a", NOW));
+    const now = async () => dueOn((await weeks.read(ME)) as SavedWeek, 0);
+    expect(await now()).toEqual(["b recall-1"]);
+
+    const began = weeks.began();
+    await weeks.recalled(ME, recall("b", NOW));
+    // This sync read the list between the two answers
+    await weeks.save(ME, withMistakes(mistake("b")), began);
+    expect(await now()).toEqual([]);
+    await weeks.save(ME, withMistakes(), weeks.began());
+    expect((await weeks.read(ME))?.recalled).toEqual([]);
+  });
+
+  it("count from the week's first day when the answer is older than the sync", () => {
+    const saved = withMistakes(mistake("a"));
+    const old = recall("a", new Date(startOf(0).getTime() - DAY));
+    expect(dueOn(saved, 1, [old])).toEqual([]);
+    expect(dueOn(saved, 2, [old])).toEqual(["a recall-2"]);
+  });
+
+  it("need a connection when the last sync didn't bring them", () => {
+    const item: TodayItem = {
+      kind: "mistakes",
+      titles: ["Exercise a"],
+      missedOn: "2026-12-23",
+      severalDays: false,
+      dueOn: "2026-12-24",
+    };
+    const saved = { ...week([], { items: [item] }), mistakes: null };
+    expect(offlineDay(saved, [], NOW)).toMatchObject({
+      mistakes: null,
+      items: [item],
+    });
+    // Saved ones replace the server's row, which may be days old
+    const none = { ...week([], { items: [item] }), mistakes: [] };
+    expect(offlineDay(none, [], NOW)?.items).toEqual([]);
+  });
+
+  it("are saved only when a sitting can ask about them this week", () => {
+    const list = [
+      mistake("a"),
+      mistake("last", { dueOn: "2026-12-30" }),
+      mistake("later", { dueOn: "2026-12-31" }),
+      mistake("check", { step: "check" }),
+      mistake("card", { cardId: "c", lineFor: null }),
+    ];
+    const ids = recallsBy(list, "2026-12-30").map(({ id }) => id);
+    expect(ids).toEqual(["a", "last"]);
+  });
+
+  it("leave the server's list while a right answer is still held", () => {
+    const list = [mistake("a"), mistake("b"), mistake("c")];
+    const held = [
+      recall("a", NOW),
+      recall("b", NOW, { rating: "missed" }),
+      recall("c", NOW, { step: "recall-2" }),
+    ];
+    expect(withoutHeld(list, held).map(({ id }) => id)).toEqual(["b", "c"]);
+  });
+
+  it("go with the week when their track is no longer the account's", async () => {
+    let text: string | null = null;
+    const weeks = createSavedWeek({
+      read: async () => text,
+      write: async (next) => {
+        text = next;
+      },
+      remove: async () => {
+        text = null;
+      },
+    });
+    const saved = withMistakes(mistake("a"));
+    saved.due.chapters = [];
+    await weeks.save(ME, saved, weeks.began());
+    await weeks.keepTo(["sample", "dsa"]);
+    expect(text).not.toBeNull();
+    await weeks.keepTo(["sample"]);
+    expect(text).toBeNull();
+  });
+
+  it("open a week saved before they were kept", () => {
+    const { mistakes: _mistakes, recalled: _recalled, ...older } = week([]);
+    expect(parseWeek(JSON.stringify(older))).toMatchObject({
+      mistakes: null,
+      recalled: [],
+    });
+  });
+});
+
 describe("opening the phone's copy", () => {
   const content = {
     hash: "0".repeat(64),
@@ -419,13 +617,20 @@ describe("opening the phone's copy", () => {
   const open = (
     saved: SavedWeek | null,
     now = NOW,
-    over: { content?: null; held?: ReviewToSave[] } = {},
+    over: {
+      content?: null;
+      held?: ReviewToSave[];
+      recalls?: RecallToSave[];
+    } = {},
   ) =>
     openOffline(
       {
         week: async () => saved,
         content: async () => (over.content === null ? null : content),
-        held: async () => over.held ?? [],
+        held: async () => ({
+          reviews: over.held ?? [],
+          recalls: over.recalls ?? [],
+        }),
       },
       now,
     );
@@ -439,6 +644,10 @@ describe("opening the phone's copy", () => {
     expect(item?.chapterTitle).toBe("Arrays");
     const held = [answer(saved, [], "a", "good", NOW)];
     expect(await open(saved, NOW, { held })).toMatchObject({ waiting: 1 });
+    const recalls = [recall("m", NOW)];
+    expect(await open(saved, NOW, { held, recalls })).toMatchObject({
+      waiting: 2,
+    });
   });
 
   it("says when the account had only the sample at its last sync", async () => {
