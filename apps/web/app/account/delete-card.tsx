@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  type Provider,
+  type PasswordlessWay,
   waitMessage,
 } from "@meritory/contracts/sign-in-messages";
 import { useRouter } from "next/navigation";
@@ -45,14 +45,14 @@ interface DeleteCardProps {
   /** Password plus linked providers, for the dialog's count */
   methods: number;
   /** Set when the account has no password, for "Confirm it's you" */
-  provider?: Provider | null;
+  signInWith?: PasswordlessWay | null;
   /** Back from a fresh provider sign-in, so a waiting deletion can be asked again */
   confirmed?: boolean;
 }
 
 export function DeleteCard({
   methods,
-  provider = null,
+  signInWith = null,
   confirmed = false,
 }: DeleteCardProps) {
   const router = useRouter();
@@ -141,7 +141,7 @@ export function DeleteCard({
 
       <ConfirmItsYou
         open={askConfirm}
-        provider={provider}
+        signInWith={signInWith}
         signedInAt={signedInAt}
         onLeave={savePendingDelete}
         onCancel={() => setAskConfirm(false)}

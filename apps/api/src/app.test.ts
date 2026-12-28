@@ -1,7 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { SOLUTION_FILES } from "@meritory/content";
-import { SQL_ATTACKS } from "@meritory/security-testing";
+import { HTML_ATTACKS, SQL_ATTACKS } from "@meritory/security-testing";
 import type { RecallStore } from "@meritory/server";
 import Type from "typebox";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -46,6 +46,7 @@ const NO_RECALL = new Proxy({} as RecallStore, {
 const HERE = "11111111-1111-4111-8111-111111111111";
 const PHONE = "22222222-2222-4222-8222-222222222222";
 const STRANGER = "33333333-3333-4333-8333-333333333333";
+const PASSKEY = "44444444-4444-4444-8444-444444444444";
 
 const SESSIONS: Record<string, CurrentSession> = {
   "session=good": { user: ANNA, sessionId: HERE, fresh: true },
@@ -56,6 +57,9 @@ const SIGN_IN_METHODS = {
   passwordSetAt: "2026-11-03T09:00:00.000Z",
   providers: [{ id: "github" as const, linkedAt: "2026-11-03T09:00:00.000Z" }],
   available: ["github" as const],
+  passkeys: [
+    { id: PASSKEY, name: "Phone", addedAt: "2026-11-30T09:00:00.000Z" },
+  ],
 };
 
 // Anna's own sessions, plus a stranger's she must not be able to end
@@ -132,6 +136,8 @@ async function start(
   signInMethods: SignInMethodDependency = {
     list: async () => SIGN_IN_METHODS,
     unlink: async () => "unlinked",
+    renamePasskey: async () => true,
+    deletePasskey: async () => "deleted",
   },
   accountDeletion = fakeDeletion().deletion,
   content?: ServedContent,
@@ -277,6 +283,10 @@ describe("auth route allowlist", () => {
     ["GET", "/delete-user/callback"],
     ["POST", "/unlink-account"],
     ["GET", "/list-accounts"],
+    ["GET", "/passkey/list-user-passkeys"],
+    ["POST", "/passkey/delete-passkey"],
+    ["POST", "/passkey/update-passkey"],
+    ["GET", "/passkey/verify-authentication"],
     ["POST", "/verify-password"],
     ["GET", "/ok"],
     ["GET", "/foo"],
@@ -540,6 +550,12 @@ describe("sessions", () => {
       { method: "DELETE" as const, url: `/v1/me/sessions/${PHONE}` },
       { method: "POST" as const, url: "/v1/me/sessions/end-others" },
       { method: "DELETE" as const, url: "/v1/me/sign-in-methods/github" },
+      { method: "DELETE" as const, url: `/v1/me/passkeys/${PASSKEY}` },
+      {
+        method: "PATCH" as const,
+        url: `/v1/me/passkeys/${PASSKEY}`,
+        payload: { name: "Phone" },
+      },
       { method: "DELETE" as const, url: "/v1/me" },
       {
         method: "POST" as const,
@@ -570,6 +586,8 @@ describe("sessions", () => {
           calls.push(`${userId} ${id}`);
           return result;
         },
+        renamePasskey: async () => true,
+        deletePasskey: async () => "deleted",
       });
       const res = await app.inject({
         method: "DELETE",
@@ -612,6 +630,123 @@ describe("sessions", () => {
       expect(res.statusCode).toBe(400);
       expect(res.json()).toMatchObject({ code: "validation_failed" });
       expect(calls).toEqual([]);
+    });
+  });
+
+  describe("passkeys", () => {
+    const send = async (
+      method: "PATCH" | "DELETE",
+      cookie: string,
+      options: {
+        payload?: object;
+        id?: string;
+        renamed?: boolean;
+        result?: "deleted" | "not_found" | "last_method";
+      } = {},
+    ) => {
+      const calls: string[] = [];
+      const app = await start(true, undefined, undefined, undefined, {
+        list: async () => SIGN_IN_METHODS,
+        unlink: async () => "unlinked",
+        renamePasskey: async (userId, id, name) => {
+          calls.push(`rename ${userId} ${id} ${name}`);
+          return options.renamed ?? true;
+        },
+        deletePasskey: async (userId, id) => {
+          calls.push(`delete ${userId} ${id}`);
+          return options.result ?? "deleted";
+        },
+      });
+      const res = await app.inject({
+        method,
+        url: `/v1/me/passkeys/${options.id ?? PASSKEY}`,
+        headers: as(cookie),
+        ...(options.payload && { payload: options.payload }),
+      });
+      return { res, calls };
+    };
+
+    it("renames for the signed-in user, without a fresh sign-in", async () => {
+      const { res, calls } = await send("PATCH", "session=stale", {
+        payload: { name: "Work laptop" },
+      });
+      expect(res.statusCode).toBe(204);
+      expect(calls).toEqual([`rename ${ANNA.id} ${PASSKEY} Work laptop`]);
+    });
+
+    it.each([
+      ["nothing", ""],
+      ["only spaces", "   "],
+      ["61 characters", "x".repeat(61)],
+      ["a line break", "Phone\nBcc: someone"],
+      ["a null byte", "Phone\u0000"],
+      ["an object", { $ne: null }],
+    ])("refuses a name that is %s", async (_label, name) => {
+      const { res, calls } = await send("PATCH", "session=good", {
+        payload: { name },
+      });
+      expect(res.statusCode).toBe(400);
+      expect(calls).toEqual([]);
+    });
+
+    it("takes names in any script, and keeps markup as plain text", async () => {
+      for (const name of ["Téléphone d'Alex", "我的手机", ...HTML_ATTACKS]) {
+        if (name.length > 60) continue;
+        const { res, calls } = await send("PATCH", "session=good", {
+          payload: { name },
+        });
+        expect(res.statusCode).toBe(204);
+        expect(calls).toEqual([`rename ${ANNA.id} ${PASSKEY} ${name}`]);
+      }
+    });
+
+    it("won't take anything but a name", async () => {
+      const { res, calls } = await send("PATCH", "session=good", {
+        payload: { name: "Phone", userId: STRANGER },
+      });
+      expect(res.statusCode).toBe(400);
+      expect(calls).toEqual([]);
+    });
+
+    it("deletes for the signed-in user", async () => {
+      const { res, calls } = await send("DELETE", "session=good");
+      expect(res.statusCode).toBe(204);
+      expect(calls).toEqual([`delete ${ANNA.id} ${PASSKEY}`]);
+    });
+
+    it("asks for the password first when the sign-in is old", async () => {
+      const { res, calls } = await send("DELETE", "session=stale");
+      expect(res.statusCode).toBe(403);
+      expect(res.json()).toMatchObject({ code: "confirm_password" });
+      expect(calls).toEqual([]);
+    });
+
+    it("says when it was the last way to sign in", async () => {
+      const { res } = await send("DELETE", "session=good", {
+        result: "last_method",
+      });
+      expect(res.statusCode).toBe(409);
+      expect(res.json()).toMatchObject({ code: "last_sign_in_method" });
+    });
+
+    it("answers 404 for one that's gone or someone else's", async () => {
+      const gone = await send("DELETE", "session=good", {
+        result: "not_found",
+      });
+      expect(gone.res.statusCode).toBe(404);
+      const renamed = await send("PATCH", "session=good", {
+        payload: { name: "Phone" },
+        renamed: false,
+      });
+      expect(renamed.res.statusCode).toBe(404);
+    });
+
+    it("refuses an id that isn't one", async () => {
+      for (const id of [...SQL_ATTACKS.map(encodeURIComponent), "1"]) {
+        const { res, calls } = await send("DELETE", "session=good", { id });
+        expect(res.statusCode).toBe(400);
+        expect(calls).toEqual([]);
+      }
     });
   });
 
@@ -744,6 +879,8 @@ describe("sessions", () => {
       ["POST", "/v1/me/sessions/end-others"],
       ["POST", "/v1/me/confirm-password"],
       ["DELETE", "/v1/me/sign-in-methods/github"],
+      ["PATCH", `/v1/me/passkeys/${PASSKEY}`],
+      ["DELETE", `/v1/me/passkeys/${PASSKEY}`],
       ["DELETE", "/v1/me"],
     ] as const) {
       const res = await app.inject({

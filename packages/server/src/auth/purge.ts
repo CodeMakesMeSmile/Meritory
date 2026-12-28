@@ -14,6 +14,7 @@ import type { Database } from "../db/client.ts";
 import {
   accounts,
   jobs,
+  passkeys,
   practiceSessions,
   rateLimits,
   recallCards,
@@ -29,6 +30,7 @@ import {
 } from "./account-limits.ts";
 import { CONFIRM_KEY_PREFIX } from "./account-sessions.ts";
 import { APP_CODE_PREFIX } from "./app-codes.ts";
+import { PASSKEY_CHALLENGE_VALUES } from "./passkeys.ts";
 import { RESET_PREFIX } from "./reset-links.ts";
 
 /** How often the worker clears out rows that can no longer count */
@@ -46,7 +48,8 @@ const PASSWORD_PROVIDER = "credential";
 /**
  * Removes accounts that signed up and never confirmed their email. Nobody can
  * sign in to one, and it holds a name and an address. One with a sign-in from
- * GitHub or Google, any sign-in open, any study, or a saved job is never touched.
+ * GitHub or Google, a passkey, any sign-in open, any study, or a saved job is
+ * never touched.
  */
 async function purgeUnconfirmed(db: Database["db"], now: Date) {
   const before = new Date(
@@ -70,6 +73,14 @@ async function purgeUnconfirmed(db: Database["db"], now: Date) {
                     ne(accounts.providerId, PASSWORD_PROVIDER),
                   ),
                 ),
+            ),
+          ),
+          not(
+            exists(
+              tx
+                .select({ id: passkeys.id })
+                .from(passkeys)
+                .where(eq(passkeys.userId, users.id)),
             ),
           ),
           not(
@@ -136,8 +147,9 @@ async function purgeUnconfirmed(db: Database["db"], now: Date) {
 
 /**
  * Removes sign-in failure counts and notice gaps whose window has passed, and
- * app codes that expired unused. Each is only deleted when it's used, so one
- * that's never used again would stay, and a notice gap holds a user id.
+ * app codes and passkey checks that expired unused. Each is only deleted when
+ * it's used, so one that's never used again would stay, and a notice gap holds
+ * a user id.
  * Sign-ins that have expired go too, since each holds an IP address and a
  * user agent and is otherwise kept until its browser comes back. So do
  * accounts that never confirmed their email.
@@ -166,7 +178,12 @@ export async function purgeExpired(db: Database["db"], now = new Date()) {
     .delete(verifications)
     .where(
       and(
-        like(verifications.identifier, `${APP_CODE_PREFIX}%`),
+        or(
+          like(verifications.identifier, `${APP_CODE_PREFIX}%`),
+          ...PASSKEY_CHALLENGE_VALUES.map((start) =>
+            like(verifications.value, start),
+          ),
+        ),
         lt(verifications.expiresAt, now),
       ),
     )

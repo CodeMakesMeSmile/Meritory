@@ -37,6 +37,17 @@ describe("pending sign-out", () => {
   });
 
   it.each([
+    { kind: "add-passkey" as const },
+    { kind: "delete-passkey" as const, id: ID },
+  ])("brings back a waiting %j", (action) => {
+    savePendingMethod(action);
+    expect(takePendingMethod()).toEqual(action);
+    expect(takePendingMethod()).toBeNull();
+  });
+
+  it.each([
+    { kind: "delete-passkey" },
+    { kind: "delete-passkey", id: "../../me" },
     { kind: "link", provider: "gitlab" },
     { kind: "delete", provider: "github" },
     { kind: "unlink" },

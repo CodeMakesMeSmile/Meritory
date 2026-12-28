@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  type Provider,
+  type PasswordlessWay,
   waitMessage,
 } from "@meritory/contracts/sign-in-messages";
 import { useRouter } from "next/navigation";
@@ -47,13 +47,13 @@ export function othersText(others: AccountSession[]) {
 
 interface SessionsCardProps {
   /** Set when the account has no password, for "Confirm it's you" */
-  provider?: Provider | null;
+  signInWith?: PasswordlessWay | null;
   /** Back from a fresh provider sign-in, so a waiting sign-out can finish */
   confirmed?: boolean;
 }
 
 export function SessionsCard({
-  provider = null,
+  signInWith = null,
   confirmed = false,
 }: SessionsCardProps) {
   const router = useRouter();
@@ -206,7 +206,7 @@ export function SessionsCard({
 
       <ConfirmItsYou
         open={retry !== null}
-        provider={provider}
+        signInWith={signInWith}
         onLeave={() => {
           if (retry) savePendingAction(retry);
         }}
