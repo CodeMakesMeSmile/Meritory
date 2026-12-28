@@ -258,6 +258,8 @@ export const RECALL_ERRORS = {
   notStarted: "recall_not_started",
   idReused: "review_id_reused",
   reviewUndone: "review_undone",
+  /** No rating with this id, unlike the plain not_found an address that doesn't exist answers */
+  reviewNotFound: "review_not_found",
   notLatest: "not_latest_review",
   undoExpired: "undo_expired",
   unknownTimeZone: "unknown_time_zone",
