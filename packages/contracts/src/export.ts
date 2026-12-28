@@ -244,7 +244,10 @@ export const DataExportResponse = Type.Object(
             Type.Literal("password"),
             Type.Literal("github"),
             Type.Literal("google"),
+            Type.Literal("passkey"),
           ]),
+          // Only a passkey has one
+          name: Type.Optional(Type.String()),
           addedAt: Time,
         },
         { additionalProperties: false },

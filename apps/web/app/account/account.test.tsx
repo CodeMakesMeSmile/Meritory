@@ -1,4 +1,6 @@
 import type { MeResponse } from "@meritory/contracts";
+import { HTML_ATTACKS } from "@meritory/security-testing";
+import { isValidElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
@@ -11,8 +13,10 @@ const me = vi.hoisted(() => ({ current: null as MeResponse | null }));
 vi.mock("@/lib/me", () => ({ requireMe: async () => me.current }));
 
 const { default: AccountPage } = await import("./page.tsx");
+const { AccountCards } = await import("./account-cards.tsx");
 const { ConfirmItsYou } = await import("./confirm-its-you.tsx");
 const { onlyWayText, stillWorksText } = await import("./methods-card.tsx");
+const { passkeysText } = await import("./passkey-rows.tsx");
 const { deleteText } = await import("./delete-card.tsx");
 const { SignOutButton } = await import("./sign-out-button.tsx");
 
@@ -41,11 +45,13 @@ const githubOnly = {
   passwordSetAt: null,
   providers: [linked("github")],
   available: both,
+  passkeys: [],
 };
 const withPassword = {
   passwordSetAt: "2026-11-03T12:00:00.000Z",
   providers: [linked("google")],
   available: both,
+  passkeys: [],
 };
 
 describe("Profile", () => {
@@ -77,6 +83,38 @@ describe("Profile", () => {
     const html = await account(withPassword, { email: "<b>done</b>" });
     expect(html).not.toContain("That link didn");
     expect(html).not.toContain("<b>done</b>");
+  });
+});
+
+describe("Coming back from confirming it's you", () => {
+  const MINE = "0b6f3c1e-8a3d-4f7a-9c2e-5d1b7e9f0a12";
+  const THEIRS = "5f0c2a77-1b9e-4c55-8d3a-7e6b1f2c9d80";
+
+  /** Whether the page lets the waiting action carry on */
+  const carriesOn = async (confirmed: string) => {
+    await account(githubOnly);
+    const find = (node: ReactNode): boolean | undefined => {
+      if (Array.isArray(node)) {
+        return node.map(find).find((found) => found !== undefined);
+      }
+      if (
+        !isValidElement<{ children?: ReactNode; confirmed?: boolean }>(node)
+      ) {
+        return undefined;
+      }
+      if (node.type === AccountCards) return node.props.confirmed;
+      return find(node.props.children);
+    };
+    const searchParams = Promise.resolve({ confirmed });
+    return find(await AccountPage({ searchParams }));
+  };
+
+  it("carries on for the account that asked", async () => {
+    expect(await carriesOn(MINE)).toBe(true);
+  });
+
+  it.each([THEIRS, "1", ""])("drops it for anyone else (%j)", async (id) => {
+    expect(await carriesOn(id)).toBe(false);
   });
 });
 
@@ -185,6 +223,109 @@ describe("Sign-in methods", () => {
   });
 });
 
+describe("Passkeys", () => {
+  const PHONE = {
+    id: "44444444-4444-4444-8444-444444444444",
+    name: "Phone",
+    addedAt: "2026-11-30T12:00:00.000Z",
+  };
+  const LAPTOP = {
+    ...PHONE,
+    id: "55555555-5555-4555-8555-555555555555",
+    name: "Work laptop",
+  };
+  const passkeyOnly = {
+    passwordSetAt: null,
+    providers: [],
+    available: both,
+    passkeys: [PHONE],
+  };
+
+  it("says what one is before the first", async () => {
+    const html = await account(withPassword);
+    expect(html).toContain(
+      "No passkeys yet. A passkey signs you in with your fingerprint, face, or screen lock instead of a password.",
+    );
+    expect(html).toContain("Add a passkey");
+    expect(html).not.toContain("Rename");
+  });
+
+  it("lists each by name, with its own buttons", async () => {
+    const html = await account({ ...withPassword, passkeys: [LAPTOP, PHONE] });
+    expect(html.indexOf("Work laptop")).toBeLessThan(html.indexOf(">Phone<"));
+    expect(html).toContain('aria-label="Rename Phone"');
+    expect(html).toContain('aria-label="Delete Phone"');
+    expect(html).toContain('aria-label="Delete Work laptop"');
+    expect(html).not.toContain("No passkeys yet");
+  });
+
+  it("shows a name with markup in it as plain text", async () => {
+    for (const name of HTML_ATTACKS) {
+      const html = await account({
+        ...withPassword,
+        passkeys: [{ ...PHONE, name }],
+      });
+      expect(html).not.toContain(name);
+    }
+  });
+
+  it("turns off Delete for the only way in, and says why", async () => {
+    const html = await account(passkeyOnly);
+    expect(html).toMatch(/aria-disabled="true"[^>]*aria-label="Delete Phone"/);
+    expect(html).toContain(`aria-describedby="only-${PHONE.id}"`);
+    expect(html).toContain(
+      "This passkey is your only way to sign in. Link GitHub or set a password before deleting it.",
+    );
+  });
+
+  it("counts as a way in, so GitHub can be unlinked", async () => {
+    const html = await account({ ...githubOnly, passkeys: [PHONE] });
+    expect(html).not.toContain("is your only way to sign in");
+  });
+
+  it("offers to set a password instead of asking for one", async () => {
+    const html = await account(passkeyOnly);
+    expect(html).toContain("You sign in with a passkey, so there");
+    expect(html).toContain("Email me a link");
+    expect(html).not.toContain("Current password");
+  });
+
+  it("explains a browser that can't use them, and drops the pitch", () => {
+    expect(passkeysText(false, 2)).toBe(
+      "This browser can't use passkeys. To add one, open Account in a browser or on a device that can.",
+    );
+    expect(passkeysText(true, 2)).toBe(
+      "A passkey signs you in with your fingerprint, face, or screen lock instead of a password.",
+    );
+  });
+
+  it.each([
+    [
+      true,
+      ["GitHub"],
+      2,
+      "Your other passkeys, GitHub, and your email and password still work.",
+    ],
+    [true, [], 0, "Email and password still works."],
+    [true, [], 1, "Your other passkey and your email and password still work."],
+    [false, [], 1, "Your other passkey still works."],
+    [false, [], 2, "Your other passkeys still work."],
+    [
+      false,
+      ["GitHub", "Google"],
+      1,
+      "Your other passkey, GitHub, and Google still work.",
+    ],
+  ])(
+    "says what still works with password %j, %j, and %i left",
+    (password, linkedLabels, left, text) => {
+      expect(stillWorksText(password, linkedLabels, left, "your other")).toBe(
+        text,
+      );
+    },
+  );
+});
+
 describe("Delete account", () => {
   it("comes last, with a red button that only opens the question", async () => {
     const html = await account(withPassword);
@@ -223,11 +364,11 @@ describe("Delete account", () => {
 });
 
 describe("Confirm it's you", () => {
-  const confirm = (provider: "github" | null) =>
+  const confirm = (signInWith: "github" | "passkey" | null) =>
     renderToStaticMarkup(
       <ConfirmItsYou
         open
-        provider={provider}
+        signInWith={signInWith}
         signedInAt={null}
         onCancel={() => {}}
         onConfirmed={() => {}}
@@ -239,6 +380,14 @@ describe("Confirm it's you", () => {
     expect(html).toContain("Sign in with GitHub again to keep going.");
     expect(html).toContain("Continue with GitHub");
     expect(html).not.toContain("Continue with Google");
+    expect(html).not.toContain('type="password"');
+  });
+
+  it("asks for a passkey when that's the only way in", () => {
+    const html = confirm("passkey");
+    expect(html).toContain("Sign in with your passkey again to keep going.");
+    expect(html).toContain("Use a passkey");
+    expect(html).not.toContain("Continue with");
     expect(html).not.toContain('type="password"');
   });
 

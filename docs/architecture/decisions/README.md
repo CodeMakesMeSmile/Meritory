@@ -14,3 +14,4 @@ One short file per decision that would be expensive to reverse. Each follows the
 | [0008](0008-staging-on-one-lightsail-server.md) | Staging on one Lightsail server | Accepted |
 | [0009](0009-lessons-in-a-private-repo.md) | Lessons in a private repo | Accepted |
 | [0010](0010-lessons-for-approved-accounts.md) | Lessons for approved accounts | Accepted |
+| [0011](0011-passkeys.md) | Passkeys as another way to sign in | Accepted |

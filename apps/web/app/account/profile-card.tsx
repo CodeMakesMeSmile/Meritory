@@ -4,7 +4,7 @@ import {
   EMAIL_ERROR,
   EMAIL_PATTERN,
   NAME_ERROR,
-  type Provider,
+  type PasswordlessWay,
   waitMessage,
 } from "@meritory/contracts/sign-in-messages";
 import { useRouter } from "next/navigation";
@@ -29,7 +29,7 @@ interface ProfileCardProps {
   name: string;
   email: string;
   /** Set when the account has no password, for "Confirm it's you" */
-  provider?: Provider | null;
+  signInWith?: PasswordlessWay | null;
   /** Back from a fresh provider sign-in, so a waiting change can finish */
   confirmed?: boolean;
   /** Where an emailed link left the change */
@@ -39,7 +39,7 @@ interface ProfileCardProps {
 export function ProfileCard({
   name,
   email,
-  provider = null,
+  signInWith = null,
   confirmed = false,
   step = null,
 }: ProfileCardProps) {
@@ -76,7 +76,7 @@ export function ProfileCard({
       />
       <EmailRow
         email={email}
-        provider={provider}
+        signInWith={signInWith}
         confirmed={confirmed}
         setNotice={setNotice}
         onSignedOut={onSignedOut}
@@ -184,7 +184,7 @@ function NameForm({ name, setNotice, onSaved, onSignedOut }: NameFormProps) {
 
 interface EmailRowProps {
   email: string;
-  provider: Provider | null;
+  signInWith: PasswordlessWay | null;
   confirmed: boolean;
   setNotice: (notice: Notice | null) => void;
   onSignedOut: () => void;
@@ -192,7 +192,7 @@ interface EmailRowProps {
 
 function EmailRow({
   email,
-  provider,
+  signInWith,
   confirmed,
   setNotice,
   onSignedOut,
@@ -355,7 +355,7 @@ function EmailRow({
       )}
       <ConfirmItsYou
         open={askConfirm}
-        provider={provider}
+        signInWith={signInWith}
         signedInAt={signedInAt}
         onLeave={() => savePendingEmail(value.trim())}
         onCancel={() => setAskConfirm(false)}
