@@ -70,7 +70,7 @@ React escapes every value it renders as text or as an attribute. Keep it that wa
 - Web pages also send `Permissions-Policy: microphone=(self), camera=()`. Only our own pages can ask for the microphone, for spoken recall answers, and nothing can ask for the camera. The policy's `media-src 'self' blob:` lets a recording play back from the page's own memory. A recording is never stored or sent, and a test proves the recorder makes no request.
 - Phone app: the microphone is asked for only when Record is pressed, and the app declares no background recording or playback. A recording is a file in the app's own cache, deleted when it's recorded over, deleted by hand, or the card closes, with tests for each.
 - Phone app: an Android backup, to the cloud or to a new phone, holds the app's settings only. Lessons, saved cards, held reviews, and the sign-in are left out, and a test checks the rules the built app uses.
-- Phone app: the week of recall kept for offline use belongs to one account and is never shown to another. It stops opening once its 7th day ends, which signs the phone out, and signing out removes it with or without a connection. Tests cover each.
+- Phone app: the week of recall kept for offline use belongs to one account and is never shown to another. It stops opening once its 7th day ends, which signs the phone out, and signing out removes it with or without a connection. When an approval is taken back, the phone deletes its lessons and that week the next time it loads the lessons. Tests cover each.
 - Nothing sends `X-Powered-By`.
 
 ### 7. Keep secrets out of code

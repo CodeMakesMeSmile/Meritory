@@ -350,6 +350,7 @@ export default function Home() {
       else if (offline.state === "none") setLoad({ state: "failed", waiting });
       else {
         const { content, day } = offline;
+        setSampleOnly(offline.sampleOnly);
         setLoad({ state: "offline", content, day, waiting, connected: online });
       }
     },
@@ -376,12 +377,17 @@ export default function Home() {
         recordApi.readRecord(),
         recallApi.loadAhead(),
       ]);
-      const [content, due, today, , , , ahead] = parts;
+      const [content, due, today, , me, , ahead] = parts;
       // All from one sync, so Today and the cards never disagree offline
       if (content.ok && due.ok && today.ok && ahead.ok) {
         await savedWeek.save(
           userId,
-          { ahead: ahead.data, due: due.data, today: today.data },
+          {
+            ahead: ahead.data,
+            due: due.data,
+            today: today.data,
+            sampleOnly: me.ok && me.data.lessons === false,
+          },
           began,
         );
       }

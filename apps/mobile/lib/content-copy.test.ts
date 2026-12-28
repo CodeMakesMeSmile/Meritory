@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   type ContentStore,
   forgetParsedCopy,
+  keptContent,
   loadContent,
   parseContent,
 } from "./content-copy";
@@ -23,6 +24,18 @@ function memoryStore(text: string | null = null) {
   };
   return store;
 }
+
+const LESSONS = JSON.stringify({
+  hash: HASH,
+  tracks: [
+    { id: "sample", chapters: [] },
+    { id: "dsa", chapters: [] },
+  ],
+});
+const SAMPLE = JSON.stringify({
+  hash: NEWER,
+  tracks: [{ id: "sample", chapters: [] }],
+});
 
 const request = (store: ContentStore) => ({
   url: "https://app.example/api/v1/content",
@@ -202,6 +215,94 @@ describe("phone content copy", () => {
     });
     expect(await loadContent(request(store))).toMatchObject({ ok: true });
     expect(store.text).toBe(bundle(HASH));
+  });
+
+  describe("when an approval is taken back", () => {
+    /** The phone's own store forgets the parsed copy whenever it's cleared */
+    const phoneStore = (text: string | null) => {
+      const store = memoryStore(text);
+      store.clear.mockImplementation(async () => {
+        forgetParsedCopy(store);
+        store.text = null;
+      });
+      return store;
+    };
+
+    it("deletes the lessons and keeps the sample while online", async () => {
+      vi.stubGlobal("fetch", reply(200, SAMPLE));
+      const store = phoneStore(LESSONS);
+      const onTracks = vi.fn(async () => {});
+      const result = await loadContent({ ...request(store), onTracks });
+      expect(result).toMatchObject({ ok: true, content: { hash: NEWER } });
+      expect(store.clear).toHaveBeenCalledTimes(1);
+      expect(store.text).toBe(SAMPLE);
+      expect(onTracks.mock.calls).toEqual([[["sample"]]]);
+      expect(await keptContent(store)).toMatchObject({ hash: NEWER });
+    });
+
+    it("deletes the lessons even when the sample can't be saved", async () => {
+      vi.stubGlobal("fetch", reply(200, SAMPLE));
+      const store = phoneStore(LESSONS);
+      store.write.mockRejectedValueOnce(new Error("disk full"));
+      expect(await loadContent(request(store))).toMatchObject({
+        content: { hash: NEWER },
+      });
+      expect(store.text).toBeNull();
+    });
+
+    it("still opens them offline, and deletes them at the next connection", async () => {
+      vi.stubGlobal("fetch", offline());
+      const store = phoneStore(LESSONS);
+      const onTracks = vi.fn(async () => {});
+      expect(await loadContent({ ...request(store), onTracks })).toMatchObject({
+        content: { hash: HASH },
+      });
+      // The server said nothing, so nothing is taken from it
+      expect(onTracks).not.toHaveBeenCalled();
+      expect(store.text).toBe(LESSONS);
+      vi.stubGlobal("fetch", reply(200, SAMPLE));
+      await loadContent({ ...request(store), onTracks });
+      expect(store.text).toBe(SAMPLE);
+      expect(onTracks).toHaveBeenCalledWith(["sample"]);
+    });
+
+    it("downloads the lessons again once it's given back", async () => {
+      vi.stubGlobal("fetch", reply(200, LESSONS));
+      const store = phoneStore(SAMPLE);
+      expect(await loadContent(request(store))).toMatchObject({
+        content: { hash: HASH },
+      });
+      expect(store.clear).not.toHaveBeenCalled();
+      expect(store.text).toBe(LESSONS);
+    });
+
+    it("saves nothing when a sign-out lands while the lessons are deleted", async () => {
+      vi.stubGlobal("fetch", reply(200, SAMPLE));
+      const store = phoneStore(LESSONS);
+      let finish = () => {};
+      store.clear.mockImplementationOnce(async () => {
+        forgetParsedCopy(store);
+        await new Promise<void>((resolve) => (finish = resolve));
+        store.text = null;
+      });
+      const loading = loadContent(request(store));
+      await vi.waitFor(() => expect(store.clear).toHaveBeenCalled());
+      await store.clear();
+      finish();
+      await loading;
+      expect(store.text).toBeNull();
+      expect(await keptContent(store)).toBeNull();
+    });
+  });
+
+  it("names the account's tracks when its copy is still current", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(null, { status: 304 })),
+    );
+    const onTracks = vi.fn(async () => {});
+    await loadContent({ ...request(memoryStore(LESSONS)), onTracks });
+    expect(onTracks).toHaveBeenCalledWith(["sample", "dsa"]);
   });
 
   it("refuses text that isn't a bundle", () => {

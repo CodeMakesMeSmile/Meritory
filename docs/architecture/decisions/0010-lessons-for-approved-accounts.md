@@ -22,7 +22,7 @@ Approval is by email address because it needs no invite links that could be pass
 
 Approval is read from the database on every signed-in request, so approving an address shows the lessons on that account's next request, with no new sign-in.
 
-Taking approval back deletes nothing. The account's saved recall and practice stay, the lessons stop being served, and approving again brings everything back. The phone replaces its copy of the lessons the next time it loads content, because the sample bundle has a different hash.
+Taking approval back deletes nothing. The account's saved recall and practice stay, the lessons stop being served, and approving again brings everything back. The phone replaces its copy of the lessons the next time it loads content, because the sample bundle has a different hash. It deletes the old copy first, and any week of recall saved for offline use that leans on a track the account no longer gets. A phone that never connects again stops opening both 7 days after its last sync.
 
 Deleting an account removes its address from the approved list.
 
