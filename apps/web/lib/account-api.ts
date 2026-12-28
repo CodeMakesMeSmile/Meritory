@@ -84,6 +84,18 @@ export function unlinkProvider(provider: "github" | "google") {
   return call(`/sign-in-methods/${provider}`, { method: "DELETE" });
 }
 
+export function renamePasskey(id: string, name: string) {
+  return call(`/passkeys/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name }),
+  });
+}
+
+export function deletePasskey(id: string) {
+  return call(`/passkeys/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
 /** Deletes the account. The answer clears this browser's session cookies. */
 export function deleteAccount() {
   return call("", { method: "DELETE" });

@@ -4,7 +4,9 @@ import {
   EndOthersResponse,
   type ErrorResponse,
   MeResponse,
+  PasskeyParams,
   ProviderParams,
+  RenamePasskeyBody,
   SESSION_ERRORS,
   SessionParams,
   SessionsResponse,
@@ -93,6 +95,12 @@ export interface SignInMethodDependency {
     userId: string,
     provider: ProviderParams["provider"],
   ): Promise<"unlinked" | "not_linked" | "last_method">;
+  /** False when it's gone or belongs to someone else */
+  renamePasskey(userId: string, id: string, name: string): Promise<boolean>;
+  deletePasskey(
+    userId: string,
+    id: string,
+  ): Promise<"deleted" | "not_found" | "last_method">;
 }
 
 export interface AccountDeletionDependency {
@@ -203,10 +211,11 @@ export async function registerSignedInRoutes(
     });
 
     const now = deps.now ?? (() => new Date());
-    const today = async (userId: string) => {
+    const dayOf = async (userId: string, at: Date) => {
       const { learner, timeZone } = await deps.recall.settings(userId);
-      return recallDate(now(), timeZone, learner.dayStartsAt);
+      return recallDate(at, timeZone, learner.dayStartsAt);
     };
+    const today = (userId: string) => dayOf(userId, now());
 
     /** Everything built from one bundle, so a route only ever holds the content its account gets */
     const viewOf = (content: ServedContent) => {
@@ -262,7 +271,7 @@ export async function registerSignedInRoutes(
           afterCheck,
           hasRunner: deps.codeRunner !== undefined,
         },
-        mistakes: { store: mistakes, chapters, now, today },
+        mistakes: { store: mistakes, chapters, now, today, dayOf },
         skills: { chapters, levels: skillLevels },
         progress: { practice, recall, chapters, ranks: trackRanks, now },
         today: {
@@ -384,6 +393,19 @@ export async function registerSignedInRoutes(
       refuse(reply, 403, {
         code: SESSION_ERRORS.confirmPassword,
         message: "Enter your password to keep going.",
+      });
+
+    const lastMethod = (reply: FastifyReply) =>
+      refuse(reply, 409, {
+        code: SESSION_ERRORS.lastMethod,
+        message: "Keep at least one way to sign in.",
+      });
+
+    // Someone else's passkey answers the same as one that's gone
+    const noPasskey = (reply: FastifyReply) =>
+      refuse(reply, 404, {
+        code: "not_found",
+        message: "That passkey was already deleted.",
       });
 
     scope.get(
@@ -525,12 +547,50 @@ export async function registerSignedInRoutes(
             message: "That provider isn't linked.",
           });
         }
-        if (result === "last_method") {
-          return refuse(reply, 409, {
-            code: SESSION_ERRORS.lastMethod,
-            message: "Keep at least one way to sign in.",
-          });
-        }
+        if (result === "last_method") return lastMethod(reply);
+        return reply.code(204).send();
+      },
+    );
+
+    scope.patch<{ Params: PasskeyParams; Body: RenamePasskeyBody }>(
+      "/me/passkeys/:id",
+      {
+        schema: {
+          summary: "Rename a passkey",
+          tags: ["account"],
+          params: PasskeyParams,
+          body: RenamePasskeyBody,
+        },
+      },
+      async (request, reply) => {
+        const { user } = request.current as CurrentSession;
+        const renamed = await deps.signInMethods.renamePasskey(
+          user.id,
+          request.params.id,
+          request.body.name,
+        );
+        return renamed ? reply.code(204).send() : noPasskey(reply);
+      },
+    );
+
+    scope.delete<{ Params: PasskeyParams }>(
+      "/me/passkeys/:id",
+      {
+        schema: {
+          summary: "Delete a passkey",
+          tags: ["account"],
+          params: PasskeyParams,
+        },
+      },
+      async (request, reply) => {
+        const { user, fresh } = request.current as CurrentSession;
+        if (!fresh) return needsConfirm(reply);
+        const result = await deps.signInMethods.deletePasskey(
+          user.id,
+          request.params.id,
+        );
+        if (result === "not_found") return noPasskey(reply);
+        if (result === "last_method") return lastMethod(reply);
         return reply.code(204).send();
       },
     );

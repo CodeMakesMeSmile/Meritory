@@ -6,7 +6,7 @@ import {
   type MistakeState,
   type MistakeStep,
 } from "@meritory/learning";
-import { and, asc, eq, inArray, isNull, lte, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, lte, max, sql } from "drizzle-orm";
 import type { Database, Tx } from "../db/client.ts";
 import {
   mistakeRecalls,
@@ -292,14 +292,15 @@ export function createMistakeStore(db: Database["db"]) {
     },
 
     /**
-     * Saves one answer to a recall. A miss leaves the recall due, and a right
-     * answer sets the next step, or closes the mistake when nothing can check it.
+     * Saves one answer to a recall, on the learner's own day it was given. A
+     * miss leaves the recall due, and a right answer sets the next step, or
+     * closes the mistake when nothing can check it.
      */
     async recall(
       userId: string,
       mistakeId: string,
       input: MistakeRecallInput,
-      today: string,
+      givenOn: string,
       now: Date,
       canCheck: boolean,
     ): Promise<MistakeRecallResult> {
@@ -328,24 +329,35 @@ export function createMistakeStore(db: Database["db"]) {
           mistake.closedAt ||
           !mistake.fromSessionId ||
           mistake.step !== input.step ||
-          mistake.dueOn > today
+          mistake.dueOn > givenOn
         ) {
           return { kind: "not_due" };
         }
+        // A late answer can't be dated before one that's already counted
+        const [last] = await tx
+          .select({ on: max(mistakeRecalls.answeredOn) })
+          .from(mistakeRecalls)
+          .where(
+            and(
+              eq(mistakeRecalls.mistakeId, mistakeId),
+              eq(mistakeRecalls.round, mistake.round),
+            ),
+          );
+        const day = last?.on && last.on > givenOn ? last.on : givenOn;
         const [saved] = await tx
           .insert(mistakeRecalls)
           .values({
             ...input,
             mistakeId,
             round: mistake.round,
-            answeredOn: today,
+            answeredOn: day,
           })
           .onConflictDoNothing()
           .returning({ id: mistakeRecalls.id });
         // Another mistake's recall took the id in the same moment
         if (!saved) return { kind: "id_reused" };
         if (!input.recalled) return { kind: "saved", next: nextOf(mistake) };
-        const next = afterRecall(input.step, today);
+        const next = afterRecall(input.step, day);
         const [moved] = await tx
           .update(mistakes)
           .set(next.step === "check" && !canCheck ? { closedAt: now } : next)

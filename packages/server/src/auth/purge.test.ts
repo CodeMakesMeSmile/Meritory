@@ -5,6 +5,7 @@ import { createDatabase } from "../db/client.ts";
 import {
   accounts,
   jobs,
+  passkeys,
   rateLimits,
   recallCards,
   sessions,
@@ -157,6 +158,15 @@ describe.skipIf(!url)("purge against Postgres", () => {
     const signedIn = await account(week + DAY);
     const studied = await account(week + DAY);
     const withJob = await account(week + DAY);
+    const withPasskey = await account(week + DAY);
+    await db.insert(passkeys).values({
+      userId: withPasskey,
+      publicKey: "k",
+      credentialID: `${run}-passkey`,
+      counter: 0,
+      deviceType: "multiDevice",
+      backedUp: true,
+    });
     await db.insert(jobs).values({
       id: randomUUID(),
       userId: withJob,
@@ -230,6 +240,7 @@ describe.skipIf(!url)("purge against Postgres", () => {
       signedIn,
       studied,
       withJob,
+      withPasskey,
     ];
     const left = await db
       .select({ id: userRows.id })
@@ -245,6 +256,7 @@ describe.skipIf(!url)("purge against Postgres", () => {
         signedIn,
         studied,
         withJob,
+        withPasskey,
       ].sort(),
     );
     // Its password went with it
@@ -278,6 +290,6 @@ describe.skipIf(!url)("purge against Postgres", () => {
         .select({ id: userRows.id })
         .from(userRows)
         .where(inArray(userRows.id, everyone)),
-    ).toHaveLength(8);
+    ).toHaveLength(9);
   });
 });
