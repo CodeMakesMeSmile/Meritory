@@ -25,6 +25,7 @@ import {
   emailInUse,
   existingAccount,
   finishSignUp,
+  passkeyAdded,
   passwordChanged,
   providerLinked,
   resetPassword,
@@ -46,6 +47,18 @@ import {
 } from "./email-change.ts";
 import { createEmailLinks, type EmailLinks } from "./email-links.ts";
 import {
+  countPasskeys,
+  namesPasskey,
+  PASSKEY_ADD_LIMIT,
+  PASSKEY_ADD_PATHS,
+  PASSKEY_ADDED_PATH,
+  PASSKEY_LIMIT,
+  PASSKEY_OPTIONS_LIMIT,
+  PASSKEY_SIGN_IN_LIMIT,
+  PASSKEY_SIGN_IN_PATH,
+  passkeyPlugin,
+} from "./passkeys.ts";
+import {
   appReturnAddress,
   isProvider,
   MAX_NAME_LENGTH,
@@ -65,6 +78,11 @@ import {
   RESET_PREFIX,
   type ResetLinks,
 } from "./reset-links.ts";
+import {
+  endAccess,
+  lockSignInMethods,
+  settleNewPasskey,
+} from "./sign-in-methods.ts";
 
 const LINK_LIFETIME_SECONDS = 60 * 60;
 
@@ -87,6 +105,11 @@ export const CHANGE_EMAIL_LIMIT = { window: 15 * 60, max: 5 };
 const CONFIRM_FIRST = {
   code: "confirm_password",
   message: "Enter your password to keep going.",
+};
+
+const PASSKEY_LIMIT_REACHED = {
+  code: "PASSKEY_LIMIT_REACHED",
+  message: `You have ${PASSKEY_LIMIT} passkeys, the most an account can hold. Delete one to add another.`,
 };
 
 /** Code trades per IP in the window. The app makes one per sign-in. */
@@ -326,8 +349,8 @@ export function createAuth(config: AuthConfig) {
       }
       // A sign-up finishing has no way in yet, so no password is being changed
       if (user && ctx.request) {
-        const methods = await ctx.context.internalAdapter.findAccounts(user.id);
-        if (methods.length === 0) firstPasswords.add(ctx.request);
+        if (!(await hasSignInMethod(user.id))) firstPasswords.add(ctx.request);
+        if (await hasPassword(user.id)) replacedPasswords.add(ctx.request);
       }
     }
 
@@ -383,6 +406,35 @@ export function createAuth(config: AuthConfig) {
       return {
         context: { ...ctx, body: { ...body, callbackURL: EMAIL_CHANGE_PATH } },
       };
+    }
+
+    if (PASSKEY_ADD_PATHS.has(ctx.path)) {
+      // Better Auth would also take a name, and open a second session if asked
+      if (Object.keys(body).some((key) => key !== "response")) {
+        throw new APIError("BAD_REQUEST", {
+          code: "ONLY_RESPONSE",
+          message: "Add this from Account.",
+        });
+      }
+      const session = await getSessionFromCtx(ctx);
+      // Without a session, Better Auth answers 401 itself
+      if (session) {
+        if (!isFresh(session.session)) {
+          throw new APIError("FORBIDDEN", CONFIRM_FIRST);
+        }
+        if (
+          (await countPasskeys(config.db, session.user.id)) >= PASSKEY_LIMIT
+        ) {
+          throw new APIError("CONFLICT", PASSKEY_LIMIT_REACHED);
+        }
+      }
+    }
+
+    if (ctx.path === PASSKEY_SIGN_IN_PATH && !namesPasskey(body.response)) {
+      throw new APIError("BAD_REQUEST", {
+        code: "AUTHENTICATION_FAILED",
+        message: "Passkey sign-in didn't work.",
+      });
     }
 
     // Providers send people back only to our own paths
@@ -472,9 +524,17 @@ export function createAuth(config: AuthConfig) {
       );
   }
 
-  function sendPasswordChanged(user: { id: string; email: string }) {
+  async function sendPasswordChanged(
+    user: { id: string; email: string },
+    removedPasskeys = false,
+  ) {
+    const kept = (await countPasskeys(config.db, user.id)) > 0;
     sendLater(
-      passwordChanged(user.email, config.webOrigin),
+      passwordChanged(
+        user.email,
+        config.webOrigin,
+        removedPasskeys ? "removed" : kept ? "kept" : "none",
+      ),
       "password-changed",
       user.id,
     );
@@ -524,22 +584,17 @@ export function createAuth(config: AuthConfig) {
     );
   }
 
-  // Whoever set the password may not own the inbox, so it goes, along with every session it opened
+  // Whoever set the password may not own the inbox, so it goes, along with every session and passkey it led to
   async function dropPassword(userId: string) {
-    const removed = await config.db
-      .delete(schema.accounts)
-      .where(
-        and(
-          eq(schema.accounts.userId, userId),
-          eq(schema.accounts.providerId, "credential"),
-        ),
-      )
-      .returning({ id: schema.accounts.id });
-    if (removed.length === 0) return false;
-    await config.db
-      .delete(schema.sessions)
-      .where(eq(schema.sessions.userId, userId));
-    return true;
+    return config.db.transaction(async (tx) => {
+      await lockSignInMethods(tx, userId);
+      const removed = await tx
+        .delete(schema.accounts)
+        .where(passwordOf(userId))
+        .returning({ id: schema.accounts.id });
+      if (removed.length === 0) return { password: false, passkeys: false };
+      return { password: true, passkeys: await endAccess(tx, userId) };
+    });
   }
 
   // A new sign-in method on an account that already had one, so true when it was linked
@@ -553,21 +608,39 @@ export function createAuth(config: AuthConfig) {
       .select({ total: count() })
       .from(schema.accounts)
       .where(eq(schema.accounts.userId, userId));
-    if (total < 2) return false;
+    if (total + (await countPasskeys(config.db, userId)) < 2) return false;
     const [user] = await config.db
       .select({ email: schema.users.email })
       .from(schema.users)
       .where(eq(schema.users.id, userId));
     if (!user) return false;
     // A sign-in that joined by matching email proves the inbox, not who set the password
-    const passwordRemoved = joined && (await dropPassword(userId));
+    const removed = joined ? await dropPassword(userId) : undefined;
+    const keptPasskeys = joined && (await countPasskeys(config.db, userId)) > 0;
     const label = PROVIDER_LABELS[providerId];
     sendLater(
-      providerLinked(user.email, label, config.webOrigin, passwordRemoved),
+      providerLinked(user.email, label, config.webOrigin, {
+        ...removed,
+        keptPasskeys,
+      }),
       "provider-linked",
       userId,
     );
     return true;
+  }
+
+  const passwordOf = (userId: string) =>
+    and(
+      eq(schema.accounts.userId, userId),
+      eq(schema.accounts.providerId, "credential"),
+    );
+
+  async function hasPassword(userId: string) {
+    const rows = await config.db
+      .select({ id: schema.accounts.id })
+      .from(schema.accounts)
+      .where(passwordOf(userId));
+    return rows.length > 0;
   }
 
   async function hasSignInMethod(userId: string) {
@@ -576,7 +649,7 @@ export function createAuth(config: AuthConfig) {
       .from(schema.accounts)
       .where(eq(schema.accounts.userId, userId))
       .limit(1);
-    return rows.length > 0;
+    return rows.length > 0 || (await countPasskeys(config.db, userId)) > 0;
   }
 
   async function wasUnlinked(userId: string, providerId: string) {
@@ -653,6 +726,29 @@ export function createAuth(config: AuthConfig) {
       }
       throw ctx.redirect(provider ? withLinked(location, provider) : location);
     }
+    if (ctx.path === PASSKEY_ADDED_PATH) {
+      const added = ctx.context.returned as
+        | { id: string; name: string }
+        | undefined;
+      const { session, user } = ctx.context.session ?? {};
+      if (!added || isAPIError(added) || !session || !user) return;
+      const settled = await settleNewPasskey(config.db, {
+        id: added.id,
+        userId: user.id,
+        sessionId: session.id,
+      });
+      if (settled === "limit") {
+        throw new APIError("CONFLICT", PASSKEY_LIMIT_REACHED);
+      }
+      if (settled === "signed_out") throw new APIError("UNAUTHORIZED");
+      sendLater(
+        passkeyAdded(user.email, config.webOrigin),
+        "passkey-added",
+        user.id,
+      );
+      // The saved row also holds the key and what kind of device made it
+      return ctx.json({ id: added.id, name: added.name });
+    }
     if (ctx.path !== "/change-password") return;
     const returned = ctx.context.returned as { user?: unknown } | undefined;
     if (!returned || isAPIError(returned)) return;
@@ -660,7 +756,7 @@ export function createAuth(config: AuthConfig) {
     if (!user) return;
     // Someone else may have asked for an email change that's still waiting
     await links.revoke(user.id);
-    sendPasswordChanged(user);
+    await sendPasswordChanged(user);
   });
 
   // The session cookie is all a client needs, so tokens stay out of bodies page scripts can read
@@ -683,6 +779,8 @@ export function createAuth(config: AuthConfig) {
   const finishing = new Set<string>();
   // Resets that set an account's first way to sign in, by request
   const firstPasswords = new WeakSet<Request>();
+  // Resets of a password someone else may have known, by request
+  const replacedPasswords = new WeakSet<Request>();
 
   // Links whose button was pressed, which our routes are passing to Better Auth
   const pressed = new Set<string>();
@@ -720,6 +818,7 @@ export function createAuth(config: AuthConfig) {
     ],
     plugins: [
       expoWithoutSessionInLink(),
+      passkeyPlugin(config.db, config.webOrigin),
       {
         id: "app-session",
         endpoints: {
@@ -789,13 +888,16 @@ export function createAuth(config: AuthConfig) {
       withoutTokensInBody,
     ],
     socialProviders: socialProviders(config.providers),
-    // Our own routes take a lock and remember the unlink, and list and end sessions
+    // Our own routes take a lock and remember the unlink, list and end sessions, and manage passkeys
     disabledPaths: [
       "/unlink-account",
       "/list-sessions",
       "/revoke-session",
       "/revoke-sessions",
       "/revoke-other-sessions",
+      "/passkey/list-user-passkeys",
+      "/passkey/delete-passkey",
+      "/passkey/update-passkey",
     ],
     user: {
       changeEmail: {
@@ -903,9 +1005,14 @@ export function createAuth(config: AuthConfig) {
             if (typeof agent !== "string" || !agent) return;
             return { data: { ...session, userAgent: agent } };
           },
-          // Signing in again with GitHub or Google in the same browser replaces that session
+          // Signing in again with GitHub, Google, or a passkey in the same browser replaces that session
           after: async (session, ctx) => {
-            if (ctx?.path !== "/callback/:id") return;
+            if (
+              ctx?.path !== "/callback/:id" &&
+              ctx?.path !== PASSKEY_SIGN_IN_PATH
+            ) {
+              return;
+            }
             const token = await ctx.getSignedCookie(
               ctx.context.authCookies.sessionToken.name,
               ctx.context.secret,
@@ -948,7 +1055,7 @@ export function createAuth(config: AuthConfig) {
       sendResetPassword: async ({ user, url, token }) => {
         resetLinks
           .claim(user.id, token)
-          .then((fresh) => {
+          .then(async (fresh) => {
             const finish = finishing.delete(user.id);
             if (!fresh) return;
             if (finish) {
@@ -961,8 +1068,11 @@ export function createAuth(config: AuthConfig) {
               );
               return;
             }
+            const losesPasskeys =
+              (await countPasskeys(config.db, user.id)) > 0 &&
+              (await hasPassword(user.id));
             sendLater(
-              resetPassword(user.email, url),
+              resetPassword(user.email, url, losesPasskeys),
               "reset-password",
               user.id,
             );
@@ -985,7 +1095,15 @@ export function createAuth(config: AuthConfig) {
             .where(eq(schema.users.id, user.id));
         }
         if (request && firstPasswords.has(request)) return;
-        sendPasswordChanged(user);
+        // Whoever knew the old password could have added a passkey with it
+        const removed =
+          request !== undefined &&
+          replacedPasswords.has(request) &&
+          (await config.db.transaction(async (tx) => {
+            await lockSignInMethods(tx, user.id);
+            return endAccess(tx, user.id);
+          }));
+        await sendPasswordChanged(user, removed);
       },
     },
     emailVerification: {
@@ -1028,10 +1146,16 @@ export function createAuth(config: AuthConfig) {
         "/app-session": APP_SESSION_LIMIT,
         "/approve-email-change": APPROVE_EMAIL_CHANGE_LIMIT,
         "/confirm-email": CONFIRM_EMAIL_LIMIT,
+        "/passkey/generate-authenticate-options": PASSKEY_OPTIONS_LIMIT,
+        [PASSKEY_SIGN_IN_PATH]: PASSKEY_SIGN_IN_LIMIT,
+        "/passkey/generate-register-options": PASSKEY_ADD_LIMIT,
+        [PASSKEY_ADDED_PATH]: PASSKEY_ADD_LIMIT,
       },
     },
     hooks: { before: rules, after: afterRoutes },
     session: {
+      // Better Auth's own check can't see a password typed again, so isFresh guards each route instead
+      freshAge: 0,
       additionalFields: {
         confirmedAt: { type: "date", required: false, input: false },
       },
