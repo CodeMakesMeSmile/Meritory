@@ -24,6 +24,7 @@ import { StyleSheet, View } from "react-native";
 import { AppText } from "../components/app-text";
 import { Button } from "../components/button";
 import { CountSquares } from "../components/count-squares";
+import { DroppedNotice, useDropped } from "../components/dropped-notice";
 import { Heading } from "../components/heading";
 import {
   RanksSection,
@@ -38,7 +39,7 @@ import { useSession } from "../lib/session";
 import { useTheme } from "../lib/theme";
 import { deviceTimeZone, shownTimeZone } from "../lib/time-zone";
 import { heldReviews, sendHeld, waitingReviews } from "../lib/waiting-files";
-import { droppedLine, waitingLine } from "../lib/waiting-reviews";
+import { waitingLine } from "../lib/waiting-reviews";
 
 type Load =
   | { state: "loading" }
@@ -184,8 +185,8 @@ export default function Progress() {
   const { user, endSession } = useSession();
   const userId = user?.id ?? null;
   const [load, setLoad] = useState<Load>({ state: "loading" });
-  /** Held answers that stopped waiting unsaved, said until the next clean send */
-  const [dropped, setDropped] = useState<string | null>(null);
+  const dropped = useDropped();
+  const checkDropped = dropped.check;
 
   const refresh = useCallback(async () => {
     if (userId === null) return;
@@ -194,7 +195,6 @@ export default function Progress() {
       endSession();
       return;
     }
-    setDropped(droppedLine(waitingReviews.takeDropped()));
     const [content, progress, record, marks, stamps, me, held] =
       await Promise.all([
         fetchContent(),
@@ -210,7 +210,10 @@ export default function Progress() {
         (!content.ok && content.reason === "signed_out") ||
         (!progress.ok && progress.reason === "signed_out");
       if (signedOut) endSession();
-      else setLoad({ state: "failed", waiting: held.length });
+      else {
+        checkDropped();
+        setLoad({ state: "failed", waiting: held.length });
+      }
       return;
     }
     // Only a held review needs to know where today ends
@@ -220,6 +223,7 @@ export default function Progress() {
       due?.ok ? due.data : null,
     );
     const { recall, tracks, gates, ranks } = progress.data;
+    checkDropped();
     setLoad({
       state: "ready",
       recall,
@@ -234,7 +238,7 @@ export default function Progress() {
       pending,
       waiting,
     });
-  }, [userId, endSession]);
+  }, [userId, endSession, checkDropped]);
 
   useFocusEffect(
     useCallback(() => {
@@ -252,15 +256,10 @@ export default function Progress() {
           Recall and practice from the last 30 days
         </AppText>
       </Heading>
-      {dropped && (
-        <AppText
-          variant="small"
-          color="textSecondary"
-          accessibilityLiveRegion="polite"
-        >
-          {dropped}
-        </AppText>
-      )}
+      <DroppedNotice
+        dropped={dropped}
+        waiting={load.state === "loading" ? 0 : load.waiting}
+      />
 
       {load.state === "loading" && (
         <AppText

@@ -12,14 +12,18 @@ const BORDERS = {
 export function Alert({
   tone,
   text,
+  live = true,
 }: {
   tone: keyof typeof BORDERS;
   text: string;
+  /** False when the screen reads it out itself, so it isn't said twice */
+  live?: boolean;
 }) {
   const theme = useTheme();
+  const spoken = tone === "danger" ? "assertive" : "polite";
   return (
     <View
-      accessibilityLiveRegion={tone === "danger" ? "assertive" : "polite"}
+      accessibilityLiveRegion={live ? spoken : "none"}
       accessibilityRole={tone === "danger" ? "alert" : undefined}
       style={[
         styles.alert,

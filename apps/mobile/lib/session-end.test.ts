@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sessionEnd, signedOutNotice } from "./session-end";
+import { offlineNotice, sessionEnd, signedOutNotice } from "./session-end";
 
 const check = {
   signedIn: false,
@@ -63,6 +63,29 @@ describe("what Sign in says after a session ended", () => {
     // Also when the app opened with the session already gone
     expect(signedOutNotice({ endedElsewhere: false, kept: 2 })).toBe(
       "You were signed out. 2 reviews are waiting to sync on this phone. Sign in to the same account to save them.",
+    );
+  });
+});
+
+describe("what Sign in says with no connection", () => {
+  it("says signing in needs a connection", () => {
+    expect(offlineNotice({ weekOver: false, kept: 0 })).toBe(
+      "You're offline. Signing in needs a connection.",
+    );
+  });
+
+  it("says why the saved week closed", () => {
+    expect(offlineNotice({ weekOver: true, kept: 0 })).toBe(
+      "You've been offline for 7 days, so you'll need to sign in again once you're connected.",
+    );
+  });
+
+  it("says how many reviews are kept, with either reason", () => {
+    expect(offlineNotice({ weekOver: true, kept: 8 })).toBe(
+      "You've been offline for 7 days, so you'll need to sign in again once you're connected. 8 reviews are kept on this phone.",
+    );
+    expect(offlineNotice({ weekOver: false, kept: 1 })).toBe(
+      "You're offline. Signing in needs a connection. 1 review is kept on this phone.",
     );
   });
 });
