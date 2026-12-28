@@ -2,12 +2,7 @@ import type { Usage } from "./provider.ts";
 
 /** Why a reply couldn't be used, in words the job log and the learner can be given */
 export type AiFailure =
-  | "refused"
-  | "cut_off"
-  | "paused"
-  | "unreadable"
-  | "timed_out"
-  | "unavailable";
+  "refused" | "cut_off" | "paused" | "unreadable" | "timed_out" | "unavailable";
 
 /**
  * A reply that failed. When the provider answered, `usage` is set because it may
