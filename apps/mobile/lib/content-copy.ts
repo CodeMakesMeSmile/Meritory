@@ -45,7 +45,10 @@ export function forgetParsedCopy(store: ContentStore) {
   parsed.delete(store);
 }
 
-async function kept(store: ContentStore): Promise<ContentResponse | null> {
+/** The copy on the phone, with nothing asked of the server */
+export async function keptContent(
+  store: ContentStore,
+): Promise<ContentResponse | null> {
   const remembered = parsed.get(store);
   if (remembered) return remembered;
   const began = cleared;
@@ -66,7 +69,7 @@ async function kept(store: ContentStore): Promise<ContentResponse | null> {
 export async function loadContent(
   request: ContentRequest,
 ): Promise<ContentResult> {
-  const copy = await kept(request.store);
+  const copy = await keptContent(request.store);
   // Counted from here, since throwing away an unreadable copy is a clear too
   const began = cleared;
   const fallBack = (): ContentResult =>

@@ -35,8 +35,11 @@ export const WAITING_FILES = {
 } as const;
 
 /** Writes go to a second file that is then moved over the first, so the first is never half written */
-export function createWaitingStore(disk: WaitingDisk): WaitingStore {
-  const { kept, next, aside } = WAITING_FILES;
+export function createWaitingStore(
+  disk: WaitingDisk,
+  files: Record<keyof typeof WAITING_FILES, string> = WAITING_FILES,
+): WaitingStore {
+  const { kept, next, aside } = files;
   return {
     async read() {
       if (disk.exists(kept)) return disk.text(kept);
@@ -62,7 +65,8 @@ export function createWaitingStore(disk: WaitingDisk): WaitingStore {
   };
 }
 
-type Kept = Omit<ReviewToSave, "answeredAt"> & { answeredAt: string };
+/** A review as a file holds it */
+export type Kept = Omit<ReviewToSave, "answeredAt"> & { answeredAt: string };
 
 const VERSION = 1;
 
@@ -101,7 +105,7 @@ const isTime = (value: unknown): value is string =>
   typeof value === "string" && !Number.isNaN(new Date(value).getTime());
 
 /** Checks everything a send and today's square read from a held review */
-function isKept(value: unknown): value is Kept {
+export function isKept(value: unknown): value is Kept {
   if (typeof value !== "object" || value === null) return false;
   const kept = value as Record<string, unknown>;
   if (typeof kept.card !== "object" || kept.card === null) return false;
@@ -146,7 +150,12 @@ function parse(text: string): { saved: Saved; bad: number } | null {
   };
 }
 
-const revive = (kept: Kept): ReviewToSave => ({
+export const keep = (review: ReviewToSave): Kept => ({
+  ...review,
+  answeredAt: review.answeredAt.toISOString(),
+});
+
+export const revive = (kept: Kept): ReviewToSave => ({
   ...kept,
   answeredAt: new Date(kept.answeredAt),
 });
@@ -198,12 +207,16 @@ async function timed(save: Save, review: ReviewToSave): Promise<SaveResult> {
   }
 }
 
-/** Waits for work only so long, so a slow send can't hold up a screen */
-export function within<T>(work: Promise<T>, ms: number, late: T): Promise<T> {
+/** Waits for work only so long, so a slow send can't hold up a screen. Null waits for as long as it takes. */
+export function within<T, L>(
+  work: Promise<T>,
+  ms: number | null,
+  late: L,
+): Promise<T | L> {
   return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve(late), ms);
-    const settle = (value: T) => {
-      clearTimeout(timer);
+    const timer = ms === null ? null : setTimeout(() => resolve(late), ms);
+    const settle = (value: T | L) => {
+      if (timer !== null) clearTimeout(timer);
       resolve(value);
     };
     work.then(settle, () => settle(late));
@@ -220,7 +233,12 @@ type Loaded =
  * Reviews that didn't save are kept and sent again later. Each keeps the id it
  * was made with, so the API stores it once however often it's sent.
  */
-export function createWaitingReviews(store: WaitingStore) {
+export function createWaitingReviews(
+  store: WaitingStore,
+  /** Told of each review the API saved, before it stops waiting */
+  onSaved: (userId: string, review: ReviewToSave) => Promise<void> = async () =>
+    undefined,
+) {
   // Reads and changes take turns, so two saves can't both write over the same old list
   let turn: Promise<unknown> = Promise.resolve();
   // Goes up when the session ends, so a pass that began before sends nothing after
@@ -313,19 +331,20 @@ export function createWaitingReviews(store: WaitingStore) {
         ...saved,
         reviews: [
           ...saved.reviews.filter((kept) => kept.id !== review.id),
-          { ...review, answeredAt: review.answeredAt.toISOString() },
+          keep(review),
         ],
       }),
       true,
     );
   }
 
-  function settle(
+  async function settle(
     userId: string,
     review: ReviewToSave,
     saved: boolean,
     at = generation,
   ): Promise<boolean> {
+    if (saved) await onSaved(userId, review);
     return change(userId, at, (file) => ({
       ...file,
       // A newer answer to the same card wins, so the older one isn't sent after it

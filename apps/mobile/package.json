@@ -18,6 +18,7 @@
     "@meritory/content": "workspace:*",
     "@meritory/contracts": "workspace:*",
     "@meritory/design-tokens": "workspace:*",
+    "@meritory/learning": "workspace:*",
     "@meritory/password": "workspace:*",
     "@meritory/recall-client": "workspace:*",
     "better-auth": "1.7.25",

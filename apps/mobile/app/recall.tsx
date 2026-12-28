@@ -7,13 +7,21 @@ import { Button } from "../components/button";
 import { Sitting } from "../components/recall/sitting";
 import { Screen } from "../components/screen";
 import { fetchContent, recallApi } from "../lib/api";
+import { loadOffline, onlineLimit } from "../lib/offline";
 import { useSession } from "../lib/session";
 import { sendHeld } from "../lib/waiting-files";
+import { within } from "../lib/waiting-reviews";
 
 type Load =
   | { state: "loading" }
   | { state: "failed" }
-  | { state: "ready"; items: SittingCard[]; loadedAt: Date };
+  | {
+      state: "ready";
+      items: SittingCard[];
+      loadedAt: Date;
+      /** The cards came from the phone, with no answer from the server */
+      offline: boolean;
+    };
 
 export default function Recall() {
   const router = useRouter();
@@ -29,23 +37,36 @@ export default function Recall() {
       endSession();
       return;
     }
-    const [content, session] = await Promise.all([
-      fetchContent(),
-      recallApi.loadSession({ company: true }),
-    ]);
-    if (!content.ok || !session.ok) {
-      const signedOut =
-        (!content.ok && content.reason === "signed_out") ||
-        (!session.ok && session.reason === "signed_out");
-      if (signedOut) endSession();
-      else setLoad({ state: "failed" });
+    const loaded = await within(
+      Promise.all([fetchContent(), recallApi.loadSession({ company: true })]),
+      await onlineLimit(userId),
+      null,
+    );
+    const [content, session] = loaded ?? [];
+    if (content?.ok && session?.ok) {
+      setLoad({
+        state: "ready",
+        items: sittingCards(content.content, session.data),
+        loadedAt: new Date(),
+        offline: false,
+      });
       return;
     }
-    setLoad({
-      state: "ready",
-      items: sittingCards(content.content, session.data),
-      loadedAt: new Date(),
-    });
+    if (loaded?.some((part) => !part.ok && part.reason === "signed_out")) {
+      endSession();
+      return;
+    }
+    const offline = await loadOffline(userId);
+    if (offline.state === "over") endSession();
+    else if (offline.state === "none") setLoad({ state: "failed" });
+    else {
+      setLoad({
+        state: "ready",
+        items: sittingCards(offline.content, offline.day.session),
+        loadedAt: new Date(),
+        offline: true,
+      });
+    }
   }, [userId, endSession]);
 
   useEffect(() => {
@@ -92,6 +113,7 @@ export default function Recall() {
         <Sitting
           items={load.items}
           loadedAt={load.loadedAt}
+          offline={load.offline}
           userId={userId}
           onLeave={home}
           onSignedOut={endSession}

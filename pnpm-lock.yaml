@@ -267,6 +267,9 @@ importers:
       '@meritory/design-tokens':
         specifier: workspace:*
         version: link:../../packages/design-tokens
+      '@meritory/learning':
+        specifier: workspace:*
+        version: link:../../packages/learning
       '@meritory/password':
         specifier: workspace:*
         version: link:../../packages/password

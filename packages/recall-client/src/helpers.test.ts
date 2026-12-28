@@ -231,6 +231,14 @@ describe("done screen", () => {
   });
 
   it("only praises when the day's end didn't load", () => {
+    expect(
+      doneLine(
+        [saved("Pointer basics", 10 * MIN)],
+        NOW,
+        DAY_ENDS,
+        "It's kept.",
+      ),
+    ).toBe("It's kept. 1 card comes back within 10 minutes for one more look.");
     expect(doneLine([saved("Pointer basics", MIN)], NOW, null)).toBe(
       "Nice steady work on Pointer basics.",
     );

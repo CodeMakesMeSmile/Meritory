@@ -28,6 +28,10 @@ import {
 import { AccessibilityInfo, AppState, StyleSheet, View } from "react-native";
 import { recallApi } from "../../lib/api";
 import { clockMs, moveClock, startClock } from "../../lib/card-clock";
+import { loadOffline } from "../../lib/offline";
+import { keptLine } from "../../lib/offline-copy";
+import { heldDueAt } from "../../lib/saved-week";
+import { savedWeek } from "../../lib/saved-week-files";
 import { useTheme } from "../../lib/theme";
 import { waitingReviews } from "../../lib/waiting-files";
 import { unsavedText } from "../../lib/waiting-reviews";
@@ -94,17 +98,29 @@ function Done({
   count,
   saved,
   undo,
+  offlineFor,
   onHome,
 }: {
   count: number;
   saved: SavedRating[];
   undo: ReactNode;
+  /** The account whose answers the phone is holding, or null after an online sitting */
+  offlineFor: string | null;
   onHome: () => void;
 }) {
   const [line, setLine] = useState<string | null>(null);
   const [tomorrow, setTomorrow] = useState<string | null>(null);
 
   useEffect(() => {
+    if (offlineFor !== null) {
+      void loadOffline(offlineFor).then((offline) => {
+        const day = offline.state === "ready" ? offline.day : null;
+        const kept = keptLine(saved.length);
+        setLine(doneLine(saved, new Date(), day?.endsAt ?? null, kept));
+        setTomorrow(day ? tomorrowLine(day.tomorrow ?? 0, false, 0) : null);
+      });
+      return;
+    }
     recallApi.loadDue().then((result) => {
       const now = new Date();
       if (!result.ok) {
@@ -121,7 +137,7 @@ function Done({
         ),
       );
     });
-  }, [saved]);
+  }, [saved, offlineFor]);
 
   return (
     <>
@@ -159,12 +175,15 @@ function Done({
 export function Sitting({
   items,
   loadedAt,
+  offline,
   userId,
   onLeave,
   onSignedOut,
 }: {
   items: SittingCard[];
   loadedAt: Date;
+  /** The cards came from the phone, so each rating is held there and nothing is sent */
+  offline: boolean;
   /** The account a rating is held for until it saves */
   userId: string;
   onLeave: () => void;
@@ -200,11 +219,45 @@ export function Sitting({
   const announce = (text: string) =>
     AccessibilityInfo.announceForAccessibility(text);
 
+  const nextItem = useCallback(() => {
+    setIndex((at) => at + 1);
+    cardClock.current = startClock(
+      Date.now(),
+      AppState.currentState !== "active",
+    );
+  }, []);
+
+  /** Counts a rating as done, once the server or the phone has it */
+  const count = useCallback(
+    (review: ReviewToSave, dueAt: Date) => {
+      const chapterTitle =
+        items.find((i) => i.session === review.card)?.chapterTitle ?? "";
+      setSaved((list) => [...list, { chapterTitle, dueAt }]);
+      setSaving({ state: "idle" });
+    },
+    [items],
+  );
+
   const save = useCallback(
     async (review: ReviewToSave, advance: boolean) => {
       if (inFlight.current) return;
       inFlight.current = true;
       setSaving({ state: "saving" });
+      if (offline) {
+        const held = await waitingReviews.hold(userId, review).finally(() => {
+          inFlight.current = false;
+        });
+        if (!held) {
+          setSaving({ state: "failed", review, refused: false, kept: false });
+          return;
+        }
+        count(review, heldDueAt(review, loadedAt));
+        AccessibilityInfo.announceForAccessibility(
+          `Last card kept on this phone as ${RATING_LABELS[review.rating]}.`,
+        );
+        if (advance) nextItem();
+        return;
+      }
       // On the phone before the request leaves, so closing the app mid-save doesn't lose it
       const { result, kept } = await waitingReviews
         .save(userId, review, recallApi.saveReview)
@@ -226,25 +279,10 @@ export function Sitting({
       if (result.data === null) {
         setSaving({ state: "idle" });
         setLine(null);
-        if (advance) {
-          setIndex((at) => at + 1);
-          cardClock.current = startClock(
-            Date.now(),
-            AppState.currentState !== "active",
-          );
-        }
+        if (advance) nextItem();
         return;
       }
-      const { dueAt } = result.data;
-      setSaved((list) => [
-        ...list,
-        {
-          chapterTitle:
-            items.find((i) => i.session === review.card)?.chapterTitle ?? "",
-          dueAt: new Date(dueAt),
-        },
-      ]);
-      setSaving({ state: "idle" });
+      count(review, new Date(result.data.dueAt));
       AccessibilityInfo.announceForAccessibility(
         `Last card saved as ${RATING_LABELS[review.rating]}.`,
       );
@@ -257,15 +295,9 @@ export function Sitting({
           dontKnowIds.current.has(review.id),
         ),
       );
-      if (advance) {
-        setIndex((at) => at + 1);
-        cardClock.current = startClock(
-          Date.now(),
-          AppState.currentState !== "active",
-        );
-      }
+      if (advance) nextItem();
     },
-    [items, userId, onSignedOut],
+    [items, loadedAt, offline, userId, count, nextItem, onSignedOut],
   );
 
   const review = (rating: RecallRating): ReviewToSave | null =>
@@ -322,11 +354,7 @@ export function Sitting({
 
   function nextCard() {
     setChecked(null);
-    setIndex((at) => at + 1);
-    cardClock.current = startClock(
-      Date.now(),
-      AppState.currentState !== "active",
-    );
+    nextItem();
   }
 
   // Moves on from a rating the API turned down for good, leaving the card as it was
@@ -346,6 +374,7 @@ export function Sitting({
       inFlight.current = false;
     });
     if (result.ok) {
+      void savedWeek.undone(userId, line.id);
       setSaved((list) => list.slice(0, -1));
       setLine(null);
       setChecked(null);
@@ -381,6 +410,7 @@ export function Sitting({
         count={saved.length}
         saved={saved}
         undo={undoBar}
+        offlineFor={offline ? userId : null}
         onHome={onLeave}
       />
     );
