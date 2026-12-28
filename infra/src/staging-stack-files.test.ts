@@ -148,11 +148,22 @@ describe("the staging compose file", () => {
     }
   });
 
-  it("leaves GitHub and Google sign-in off", () => {
-    const keys = Object.values(services).flatMap((service) =>
-      Object.keys(service.environment ?? {}),
-    );
-    expect(keys.filter((key) => /GITHUB|GOOGLE/.test(key))).toEqual([]);
+  it("starts without GitHub and Google sign-in, and gives their settings to the api only", () => {
+    const names = ["GITHUB", "GOOGLE"].flatMap((provider) => [
+      `${provider}_CLIENT_ID`,
+      `${provider}_CLIENT_SECRET`,
+    ]);
+    for (const [name, service] of Object.entries(services)) {
+      const own = Object.entries(service.environment ?? {}).filter(([key]) =>
+        /GITHUB|GOOGLE/.test(key),
+      );
+      // ":-" gives an empty value, where ":?" would stop the stack
+      expect(Object.fromEntries(own)).toEqual(
+        name === "api"
+          ? Object.fromEntries(names.map((key) => [key, `\${${key}:-}`]))
+          : {},
+      );
+    }
   });
 });
 

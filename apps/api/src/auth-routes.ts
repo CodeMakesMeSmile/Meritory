@@ -27,6 +27,8 @@ export const AUTH_ROUTES = {
     "/callback/:provider",
     "/expo-authorization-proxy",
     "/error",
+    "/passkey/generate-register-options",
+    "/passkey/generate-authenticate-options",
   ],
   POST: [
     "/sign-up/email",
@@ -43,6 +45,8 @@ export const AUTH_ROUTES = {
     "/update-user",
     "/link-social",
     "/app-session",
+    "/passkey/verify-registration",
+    "/passkey/verify-authentication",
   ],
 } as const;
 

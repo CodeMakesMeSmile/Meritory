@@ -40,11 +40,13 @@ export default async function AccountPage({
         <h1 className="text-display">Account</h1>
         <LinkedNotice linked={params.linked} />
         <AccountCards
+          id={me.id}
           name={me.name}
           email={me.email}
           signInMethods={me.signInMethods}
           notice={notice}
-          confirmed={params.confirmed === "1"}
+          // Another account may have come back, and nothing that waited is for it
+          confirmed={params.confirmed === me.id}
           emailStep={step}
         />
       </div>

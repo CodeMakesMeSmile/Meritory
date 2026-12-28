@@ -10,6 +10,8 @@ import {
   existingAccount,
   finishSignUp,
   goalReminder,
+  passkeyAdded,
+  passkeyDeleted,
   passwordChanged,
   providerLinked,
   providerUnlinked,
@@ -27,9 +29,15 @@ const LINK = `${ORIGIN}/confirm-email?token=abc`;
 
 const notices = () => [
   passwordChanged(TO, ORIGIN),
+  passwordChanged(TO, ORIGIN, "removed"),
+  passwordChanged(TO, ORIGIN, "kept"),
   existingAccount(TO, ORIGIN),
   providerLinked(TO, "GitHub", ORIGIN),
+  providerLinked(TO, "GitHub", ORIGIN, { password: true, passkeys: true }),
+  providerLinked(TO, "GitHub", ORIGIN, { keptPasskeys: true }),
   providerUnlinked(TO, "GitHub", ORIGIN),
+  passkeyAdded(TO, ORIGIN),
+  passkeyDeleted(TO, ORIGIN),
   emailInUse(TO, ORIGIN),
   emailChanged(TO, NEXT),
   accountDeleted(TO, ORIGIN),
@@ -60,6 +68,29 @@ describe("emails", () => {
         if (url === NEXT) continue;
         expect(url.startsWith(`${ORIGIN}/`)).toBe(true);
       }
+    }
+  });
+
+  it("says what happens to passkeys only when there are some", () => {
+    const text = (mail: { text: string }) => mail.text.replace(/\s+/g, " ");
+    expect(text(resetPassword(TO, LINK, true))).toContain(
+      "signs out your other devices and removes your passkeys.",
+    );
+    expect(text(passwordChanged(TO, ORIGIN, "removed"))).toContain(
+      "To keep your account safe, we also removed its passkeys. You can add them again on your Account page.",
+    );
+    for (const mail of [
+      passwordChanged(TO, ORIGIN, "kept"),
+      providerLinked(TO, "GitHub", ORIGIN, { keptPasskeys: true }),
+    ]) {
+      expect(text(mail)).toContain("Any passkeys on your account still work.");
+    }
+    for (const mail of [
+      resetPassword(TO, LINK),
+      passwordChanged(TO, ORIGIN),
+      providerLinked(TO, "GitHub", ORIGIN),
+    ]) {
+      expect(text(mail)).not.toContain("passkey");
     }
   });
 

@@ -6,6 +6,7 @@ import {
   meterMessage,
   NAME_ERROR,
   PROVIDER_LABELS,
+  type Provider,
   SIGN_UP_MESSAGES,
   signUpFieldFor,
   waitMessage,
@@ -57,7 +58,12 @@ export async function createAccount(fields: {
   }
 }
 
-export function SignUpForm() {
+export function SignUpForm({
+  providers,
+}: {
+  /** The providers this server has set up */
+  providers: readonly Provider[];
+}) {
   const router = useRouter();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -169,18 +175,23 @@ export function SignUpForm() {
         </p>
       )}
 
-      <ProviderButtons
-        callbackURL="/"
-        errorPage="/sign-in"
-        disabled={pending}
-        onLeave={() => setFormError(null)}
-        onFailed={(provider) =>
-          setFormError(
-            `${PROVIDER_LABELS[provider]} sign-in didn't work. Try again.`,
-          )
-        }
-      />
-      <OrDivider />
+      {providers.length > 0 && (
+        <>
+          <ProviderButtons
+            providers={providers}
+            callbackURL="/"
+            errorPage="/sign-in"
+            disabled={pending}
+            onLeave={() => setFormError(null)}
+            onFailed={(provider) =>
+              setFormError(
+                `${PROVIDER_LABELS[provider]} sign-in didn't work. Try again.`,
+              )
+            }
+          />
+          <OrDivider />
+        </>
+      )}
 
       <TextField
         ref={inputs.name}

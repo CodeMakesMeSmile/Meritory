@@ -52,7 +52,7 @@ interface ProviderButtonsProps {
   /** Which page shows the error if the provider sends one back */
   errorPage: "/sign-in" | "/account";
   /** Only these providers, in this order */
-  providers?: readonly Provider[];
+  providers: readonly Provider[];
   /** Runs just before the page leaves for the provider */
   onLeave?: () => void;
   /** The browser couldn't reach the sign-in route */
@@ -64,7 +64,7 @@ interface ProviderButtonsProps {
 export function ProviderButtons({
   callbackURL,
   errorPage,
-  providers = ["github", "google"],
+  providers,
   onLeave,
   onFailed,
   disabled = false,

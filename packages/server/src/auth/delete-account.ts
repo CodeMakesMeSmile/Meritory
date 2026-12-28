@@ -13,6 +13,7 @@ import { accountDeleted } from "../mail/emails.ts";
 import type { Mailer } from "../mail/mailer.ts";
 import { CONFIRM_KEY_PREFIX } from "./account-sessions.ts";
 import type { Auth, AuthLogger } from "./auth.ts";
+import { PASSKEY_CHALLENGE_VALUES } from "./passkeys.ts";
 import { RESET_PREFIX } from "./reset-links.ts";
 
 export interface AccountDeletion {
@@ -65,17 +66,19 @@ export function createAccountDeletion({
       // Queued emails would carry links into an account that's gone
       await mailer.forget?.(userId);
       await db.transaction(async (tx) => {
-        await tx
-          .delete(verifications)
-          .where(
-            or(
-              eq(verifications.identifier, `email-link:${userId}`),
-              and(
-                like(verifications.identifier, `${RESET_PREFIX}%`),
-                eq(verifications.value, userId),
-              ),
+        await tx.delete(verifications).where(
+          or(
+            eq(verifications.identifier, `email-link:${userId}`),
+            and(
+              like(verifications.identifier, `${RESET_PREFIX}%`),
+              eq(verifications.value, userId),
             ),
-          );
+            // A device check still waiting names the account and its email
+            ...PASSKEY_CHALLENGE_VALUES.map((start) =>
+              like(verifications.value, `${start}"id":"${userId}"%`),
+            ),
+          ),
+        );
         await tx
           .delete(rateLimits)
           .where(eq(rateLimits.key, `${CONFIRM_KEY_PREFIX}${userId}`));
@@ -88,7 +91,7 @@ export function createAccountDeletion({
         await tx
           .delete(approvedEmails)
           .where(eq(approvedEmails.email, normalEmail(user.email)));
-        // Sessions, sign-in methods, jobs, and unlink records go with the user
+        // Sessions, sign-in methods, passkeys, jobs, and unlink records go with the user
         await tx.delete(users).where(eq(users.id, userId));
         // A requested skill is named from a posting, so it goes with the last one
         await dropUnlinkedRequests(tx);

@@ -21,4 +21,15 @@ Every container logs to the server's journal, so `docker compose logs` and `jour
 - `systemd-analyze cat-config systemd/journald.conf` lists the settings in the order they're read, and the last one wins.
 - `journalctl -o short-iso --no-pager | head -1` shows the oldest entry, which is always under 30 days.
 
+### GitHub and Google sign-in
+
+Both are optional. A provider with no credentials is off, and the sign-in pages leave its button out. Each one needs an OAuth app of its own for this server, with one return address:
+
+| Provider | Authorized return address |
+|---|---|
+| GitHub | `https://<your address>/api/v1/auth/callback/github` |
+| Google | `https://<your address>/api/v1/auth/callback/google` |
+
+Put each client ID and secret in `/opt/meritory/.env`, then run `systemctl start meritory-deploy.service`. A client secret works like a password, so it never goes in the repo, a ticket, or a chat.
+
 To run your own copy, change `BASE` in `install.sh` and `deploy.sh`, and the image names in `compose.yml` and `deploy.sh`, to your fork. It also needs a repo of your own with a `bundle` branch that holds your `bundle.json`.
