@@ -6,6 +6,7 @@ import {
   SIGN_IN_MESSAGES as MESSAGES,
   PASSWORD_REQUIRED,
   PROVIDER_LABELS,
+  type Provider,
   type ProviderNotice,
   waitMessage,
 } from "@meritory/contracts/sign-in-messages";
@@ -17,6 +18,8 @@ import { Button, buttonClass, linkClass } from "@/components/button";
 import { OrDivider, ProviderButtons } from "@/components/provider-buttons";
 import { TextField } from "@/components/text-field";
 import { authClient } from "@/lib/auth-client";
+import { type PasskeyNotice, usePasskeySupport } from "@/lib/passkeys";
+import { usePasskeySignIn } from "@/lib/use-passkey-sign-in";
 import { useResend } from "@/lib/use-resend";
 
 type Field = "email" | "password";
@@ -26,11 +29,14 @@ const FIELDS: Field[] = ["email", "password"];
 
 export function SignInForm({
   next,
+  providers,
   passwordSaved = false,
   accountDeleted = false,
   providerNotice = null,
 }: {
   next: string;
+  /** The providers this server has set up */
+  providers: readonly Provider[];
   passwordSaved?: boolean;
   /** Just came from deleting the account */
   accountDeleted?: boolean;
@@ -46,6 +52,18 @@ export function SignInForm({
   // The address that needs confirming, once the server says so
   const [unconfirmed, setUnconfirmed] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [passkeyNotice, setPasskeyNotice] = useState<PasskeyNotice | null>(
+    null,
+  );
+  const passkeysWork = usePasskeySupport();
+  const passkey = usePasskeySignIn({
+    suggest: true,
+    onSignedIn: () => router.replace(next),
+    onFailed: (notice) => {
+      setFormError(null);
+      setPasskeyNotice(notice);
+    },
+  });
   const resend = useResend();
   const inputs = {
     email: useRef<HTMLInputElement>(null),
@@ -60,8 +78,9 @@ export function SignInForm({
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending) return;
+    if (pending || passkey.waiting) return;
     setFormError(null);
+    setPasskeyNotice(null);
 
     const found: Errors = {};
     if (!EMAIL_PATTERN.test(email.trim())) found.email = EMAIL_ERROR;
@@ -112,6 +131,9 @@ export function SignInForm({
     }
   }
 
+  // What brought them here gives way to anything that happened since
+  const quiet = !formError && !unconfirmed && !passkeyNotice;
+
   return (
     <form noValidate onSubmit={onSubmit} className="flex flex-col gap-5">
       <div className="flex flex-col gap-2">
@@ -126,7 +148,11 @@ export function SignInForm({
 
       {formError && <Alert tone="danger">{formError}</Alert>}
 
-      {providerNotice && !formError && !unconfirmed && (
+      {passkeyNotice && (
+        <Alert tone={passkeyNotice.tone}>{passkeyNotice.text}</Alert>
+      )}
+
+      {providerNotice && quiet && (
         <>
           <Alert tone={providerNotice.tone}>{providerNotice.text}</Alert>
           {providerNotice.reset && (
@@ -137,13 +163,13 @@ export function SignInForm({
         </>
       )}
 
-      {passwordSaved && !formError && !unconfirmed && (
+      {passwordSaved && quiet && (
         <Alert tone="success">
           Password saved. Sign in with your new password.
         </Alert>
       )}
 
-      {accountDeleted && !formError && !unconfirmed && (
+      {accountDeleted && quiet && (
         <Alert tone="success">
           Your account was deleted. We emailed you a confirmation.
         </Alert>
@@ -168,18 +194,48 @@ export function SignInForm({
         </>
       )}
 
-      <ProviderButtons
-        callbackURL={next}
-        errorPage="/sign-in"
-        disabled={pending}
-        onLeave={() => setFormError(null)}
-        onFailed={(provider) =>
-          setFormError(
-            `${PROVIDER_LABELS[provider]} sign-in didn't work. Try again.`,
-          )
-        }
-      />
-      <OrDivider />
+      {(providers.length > 0 || passkeysWork) && (
+        <>
+          <div className="flex flex-col gap-2">
+            {providers.length > 0 && (
+              <ProviderButtons
+                providers={providers}
+                callbackURL={next}
+                errorPage="/sign-in"
+                disabled={pending || passkey.waiting}
+                onLeave={() => {
+                  setFormError(null);
+                  setPasskeyNotice(null);
+                }}
+                onFailed={(provider) =>
+                  setFormError(
+                    `${PROVIDER_LABELS[provider]} sign-in didn't work. Try again.`,
+                  )
+                }
+              />
+            )}
+            {passkeysWork && (
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={pending}
+                waiting={passkey.waiting}
+                aria-busy={passkey.waiting}
+                onClick={() => {
+                  setFormError(null);
+                  setPasskeyNotice(null);
+                  void passkey.signIn();
+                }}
+              >
+                {passkey.waiting
+                  ? "Waiting for your device"
+                  : "Sign in with a passkey"}
+              </Button>
+            )}
+          </div>
+          <OrDivider />
+        </>
+      )}
 
       <TextField
         ref={inputs.email}
@@ -187,7 +243,8 @@ export function SignInForm({
         type="email"
         label="Email"
         error={errors.email}
-        autoComplete="email"
+        // The last word lets the browser offer saved passkeys here
+        autoComplete="username webauthn"
         autoCapitalize="none"
         spellCheck={false}
         value={email}
@@ -223,6 +280,7 @@ export function SignInForm({
         type="submit"
         className="w-full"
         disabled={pending}
+        waiting={passkey.waiting}
         aria-busy={pending}
       >
         {pending ? "Signing in" : "Sign in"}

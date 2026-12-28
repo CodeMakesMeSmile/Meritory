@@ -4,6 +4,7 @@ import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { createDatabase } from "../db/client.ts";
 import {
   accounts,
+  passkeys,
   sessions,
   unlinkedProviders,
   users,
@@ -593,6 +594,62 @@ describe.skipIf(!url)("GitHub and Google sign-in against Postgres", () => {
       "access_denied",
     );
     expect(sessionCookie(res)).toBeUndefined();
+  });
+
+  it("removes passkeys along with a password it can't trust", async () => {
+    const gh = ghUser();
+    const email = gh.emails[0]?.email ?? "";
+    await signUp(email, true);
+    const user = await userByEmail(email);
+    await db.insert(passkeys).values({
+      userId: user?.id ?? "",
+      publicKey: "k",
+      credentialID: randomUUID(),
+      counter: 0,
+      deviceType: "multiDevice",
+      backedUp: true,
+    });
+    fakeGitHub(gh);
+    await roundTrip({ code: "c" });
+    expect(
+      await db
+        .select()
+        .from(passkeys)
+        .where(eq(passkeys.userId, user?.id ?? "")),
+    ).toEqual([]);
+    const linkedMails = () =>
+      sent.filter(([mail]) => mail.to === email && mail.subject === LINKED);
+    await expect.poll(linkedMails).toHaveLength(1);
+    expect(linkedMails()[0]?.[0].text).toContain(
+      "we removed its password and passkeys",
+    );
+  });
+
+  it("keeps passkeys when there's no password to doubt, and says so", async () => {
+    const gh = ghUser();
+    const email = gh.emails[0]?.email ?? "";
+    await signUp(email, true);
+    const userId = (await userByEmail(email))?.id ?? "";
+    await db.delete(accounts).where(eq(accounts.userId, userId));
+    await db.insert(passkeys).values({
+      userId,
+      publicKey: "k",
+      credentialID: randomUUID(),
+      counter: 0,
+      deviceType: "multiDevice",
+      backedUp: true,
+    });
+    fakeGitHub(gh);
+    await roundTrip({ code: "c" });
+    expect(
+      await db.select().from(passkeys).where(eq(passkeys.userId, userId)),
+    ).toHaveLength(1);
+    const linkedMails = () =>
+      sent.filter(([mail]) => mail.to === email && mail.subject === LINKED);
+    await expect.poll(linkedMails).toHaveLength(1);
+    expect(linkedMails()[0]?.[0].text.replace(/\s+/g, " ")).toContain(
+      "Any passkeys on your account still work. If you don't know one, delete it on your Account page.",
+    );
   });
 
   // Whoever set the password may not own the inbox, and the provider only proves the inbox

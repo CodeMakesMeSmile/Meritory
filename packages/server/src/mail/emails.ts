@@ -32,7 +32,14 @@ export function finishSignUp(to: string, url: string): Mail {
   });
 }
 
-export function resetPassword(to: string, url: string): Mail {
+const PASSKEYS_KEPT =
+  "Any passkeys on your account still work. If you don't know one, delete it on your Account page.";
+
+export function resetPassword(
+  to: string,
+  url: string,
+  removesPasskeys = false,
+): Mail {
   return renderEmail({
     to,
     subject: "Reset your Meritory password",
@@ -43,13 +50,17 @@ export function resetPassword(to: string, url: string): Mail {
       },
       { button: "Choose a new password", url },
       {
-        note: "Saving a new password signs out your other devices. If this wasn't you, you can ignore this email.",
+        note: `Saving a new password signs out your other devices${removesPasskeys ? " and removes your passkeys" : ""}. If this wasn't you, you can ignore this email.`,
       },
     ],
   });
 }
 
-export function passwordChanged(to: string, origin: string): Mail {
+export function passwordChanged(
+  to: string,
+  origin: string,
+  passkeys: "removed" | "kept" | "none" = "none",
+): Mail {
   return renderEmail({
     to,
     subject: "Your Meritory password was changed",
@@ -58,6 +69,14 @@ export function passwordChanged(to: string, origin: string): Mail {
       {
         text: "The password for your Meritory account was just changed, and your other devices were signed out.",
       },
+      ...(passkeys === "removed"
+        ? [
+            {
+              text: "To keep your account safe, we also removed its passkeys. You can add them again on your Account page.",
+            },
+          ]
+        : []),
+      ...(passkeys === "kept" ? [{ text: PASSKEYS_KEPT }] : []),
       { text: IF_NOT_YOU },
       { link: "Reset your password", url: `${origin}/forgot-password` },
     ],
@@ -86,22 +105,27 @@ export function providerLinked(
   to: string,
   provider: string,
   origin: string,
-  passwordRemoved = false,
+  {
+    password = false,
+    passkeys = false,
+    keptPasskeys = false,
+  }: { password?: boolean; passkeys?: boolean; keptPasskeys?: boolean } = {},
 ): Mail {
   return renderEmail({
     to,
     subject: `${provider} was added to your Meritory account`,
     heading: `${provider} was added to your account`,
-    blocks: passwordRemoved
+    blocks: password
       ? [
           { text: `${provider} can now sign you in to Meritory.` },
           {
-            text: "To keep your account safe, we removed its password and signed out your other devices. You can set a new password any time.",
+            text: `To keep your account safe, we removed its password${passkeys ? " and passkeys" : ""} and signed out your other devices. You can set a new password any time.`,
           },
           { link: "Set a new password", url: `${origin}/forgot-password` },
         ]
       : [
           { text: `${provider} can now sign you in to Meritory.` },
+          ...(keptPasskeys ? [{ text: PASSKEYS_KEPT }] : []),
           { text: IF_NOT_YOU },
           { link: "Reset your password", url: `${origin}/forgot-password` },
         ],
@@ -119,6 +143,35 @@ export function providerUnlinked(
     heading: `${provider} was removed from your account`,
     blocks: [
       { text: `${provider} can no longer sign you in to Meritory.` },
+      { text: IF_NOT_YOU },
+      { link: "Reset your password", url: `${origin}/forgot-password` },
+    ],
+  });
+}
+
+export function passkeyAdded(to: string, origin: string): Mail {
+  return renderEmail({
+    to,
+    subject: "A passkey was added to your Meritory account",
+    heading: "A passkey was added to your account",
+    blocks: [
+      { text: "It can now sign you in to Meritory without a password." },
+      {
+        text: "If this was you, there's nothing else to do. If it wasn't you, delete it on your Account page first, then reset your password.",
+      },
+      { link: "Open Account", url: `${origin}/account` },
+      { link: "Reset your password", url: `${origin}/forgot-password` },
+    ],
+  });
+}
+
+export function passkeyDeleted(to: string, origin: string): Mail {
+  return renderEmail({
+    to,
+    subject: "A passkey was deleted from your Meritory account",
+    heading: "A passkey was deleted from your account",
+    blocks: [
+      { text: "It can no longer sign you in to Meritory." },
       { text: IF_NOT_YOU },
       { link: "Reset your password", url: `${origin}/forgot-password` },
     ],

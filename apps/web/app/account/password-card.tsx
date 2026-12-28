@@ -4,8 +4,8 @@ import {
   MISMATCH,
   meterMessage,
   PASSWORD_CODES,
+  type PasswordlessWay,
   PROVIDER_LABELS,
-  type Provider,
   waitMessage,
 } from "@meritory/contracts/sign-in-messages";
 import type { PasswordCheck } from "@meritory/password";
@@ -34,7 +34,7 @@ interface PasswordCardProps {
   name: string;
   email: string;
   /** Set when the account has no password yet */
-  provider?: Provider | null;
+  signInWith?: PasswordlessWay | null;
   /** Other sessions just ended, so the list is out of date */
   onChanged: () => void;
 }
@@ -42,7 +42,7 @@ interface PasswordCardProps {
 export function PasswordCard({
   name,
   email,
-  provider = null,
+  signInWith = null,
   onChanged,
 }: PasswordCardProps) {
   const router = useRouter();
@@ -166,7 +166,8 @@ export function PasswordCard({
   const toggle = (field: Field) =>
     setShown((now) => ({ ...now, [field]: !now[field] }));
 
-  if (provider) return <NoPasswordCard email={email} provider={provider} />;
+  if (signInWith)
+    return <NoPasswordCard email={email} signInWith={signInWith} />;
 
   return (
     <Card
@@ -253,13 +254,13 @@ export function PasswordCard({
   );
 }
 
-/** Someone who signs in with GitHub or Google sets a password by email */
+/** Someone who signs in another way sets a password by email */
 function NoPasswordCard({
   email,
-  provider,
+  signInWith,
 }: {
   email: string;
-  provider: Provider;
+  signInWith: PasswordlessWay;
 }) {
   const [notice, setNotice] = useState<Notice | null>(null);
   const [pending, setPending] = useState(false);
@@ -311,8 +312,9 @@ function NoPasswordCard({
   return (
     <Card title="Password" description="No password set.">
       <p className="text-small text-secondary">
-        You sign in with {PROVIDER_LABELS[provider]}, so there's no password
-        yet. We can email you a link to set one.
+        You sign in with{" "}
+        {signInWith === "passkey" ? "a passkey" : PROVIDER_LABELS[signInWith]},
+        so there's no password yet. We can email you a link to set one.
       </p>
       {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
       <Row className="flex justify-end">

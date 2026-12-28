@@ -18,6 +18,24 @@ export const SIGN_IN_MESSAGES = {
   unconfirmed: "Confirm your email first. We can send you a fresh link.",
 };
 
+/** Longest name a passkey can have */
+export const MAX_PASSKEY_NAME = 60;
+
+export const PASSKEY_MESSAGES = {
+  // Browsers report a cancel, a timeout, and a failure the same way
+  unfinished:
+    "Passkey sign-in didn't finish. Try again, or sign in another way.",
+  gone: "That passkey isn't on your Meritory account any more. Sign in another way, then add a new one from Account.",
+  otherAccount:
+    "That passkey belongs to a different Meritory account than the one signed in here. Sign out first to use it.",
+  notAdded:
+    "No passkey was added, and nothing changed. Try again when you're ready.",
+  already:
+    "This device already has a passkey for your account, so nothing changed.",
+  limit:
+    "Your account has as many passkeys as it can hold. Delete one to add another.",
+};
+
 export const SIGN_UP_MESSAGES = {
   offline: "You're offline. Creating an account needs a connection.",
   failed: FAILED,
@@ -111,8 +129,24 @@ export const PROVIDER_LABELS: Record<Provider, string> = {
   google: "Google",
 };
 
+/** How someone with no password signs in, and signs in again to confirm it's them */
+export type PasswordlessWay = Provider | "passkey";
+
 export function isProvider(value: unknown): value is Provider {
   return PROVIDER_IDS.includes(value as Provider);
+}
+
+/** The API route that says which providers are set up, under its version prefix */
+export const SIGN_IN_OPTIONS_PATH = "/sign-in-options";
+
+/**
+ * The providers a server has set up, from its answer. An answer that can't be
+ * read keeps them all, so a blip never hides someone's only way in.
+ */
+export function offeredProviders(body: unknown): readonly Provider[] {
+  const { providers } = (body ?? {}) as { providers?: unknown };
+  if (!Array.isArray(providers)) return PROVIDER_IDS;
+  return PROVIDER_IDS.filter((id) => providers.includes(id));
 }
 
 export interface ProviderNotice {

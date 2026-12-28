@@ -8,7 +8,12 @@ import {
   type ErrorResponse,
   LiveResponse,
   ReadyResponse,
+  SignInOptionsResponse,
 } from "@meritory/contracts";
+import {
+  type Provider,
+  SIGN_IN_OPTIONS_PATH,
+} from "@meritory/contracts/sign-in-messages";
 import Fastify, { type FastifyError, type FastifyServerOptions } from "fastify";
 import {
   type AuthRouteDependencies,
@@ -39,6 +44,8 @@ export interface AppDependencies
     SessionDependencies {
   /** Resolves true when the database answers */
   pingDatabase(): Promise<boolean>;
+  /** The providers with credentials on this server, none when unset */
+  signInProviders?: readonly Provider[];
 }
 
 export async function buildApp(
@@ -111,6 +118,18 @@ export async function buildApp(
             .code(status === "ok" ? 200 : 503)
             .send({ status, checks: { database } });
         },
+      );
+
+      v1.get(
+        SIGN_IN_OPTIONS_PATH,
+        {
+          schema: {
+            summary: "The providers this server can sign people in with",
+            tags: ["account"],
+            response: { 200: SignInOptionsResponse },
+          },
+        },
+        async () => ({ providers: [...(deps.signInProviders ?? [])] }),
       );
 
       v1.get("/openapi.json", { schema: { hide: true } }, async () =>

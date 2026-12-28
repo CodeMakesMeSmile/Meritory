@@ -1,5 +1,4 @@
 import {
-  PROVIDER_IDS,
   PROVIDER_LABELS,
   type Provider,
 } from "@meritory/contracts/sign-in-messages";
@@ -9,6 +8,7 @@ import Svg, { Path } from "react-native-svg";
 import { useOnline } from "../lib/online";
 import { useProviderSignIn } from "../lib/provider-sign-in";
 import { useScheme, useTheme } from "../lib/theme";
+import { useProviders } from "../lib/use-providers";
 import { AppText } from "./app-text";
 
 const LOGO_SIZE = 18;
@@ -92,26 +92,34 @@ function ProviderButton({
   );
 }
 
-/** Continue with GitHub or Google. Both stay off while one is open. */
+/**
+ * Continue with GitHub or Google, for the ones the server has set up, and the
+ * rule before the form. Both stay off while one is open.
+ */
 export function ProviderButtons({ disabled = false }: { disabled?: boolean }) {
   const online = useOnline();
+  const providers = useProviders();
   const { opening, open } = useProviderSignIn();
+  if (providers.length === 0) return null;
   return (
-    <View style={styles.buttons}>
-      {PROVIDER_IDS.map((provider) => (
-        <ProviderButton
-          key={provider}
-          provider={provider}
-          off={disabled || !online || opening !== null}
-          onPress={() => void open(provider)}
-        />
-      ))}
-    </View>
+    <>
+      <View style={styles.buttons}>
+        {providers.map((provider) => (
+          <ProviderButton
+            key={provider}
+            provider={provider}
+            off={disabled || !online || opening !== null}
+            onPress={() => void open(provider)}
+          />
+        ))}
+      </View>
+      <OrDivider />
+    </>
   );
 }
 
 /** The thin rule with "or" between the providers and the form */
-export function OrDivider() {
+function OrDivider() {
   const { borderSubtle } = useTheme();
   const rule = [styles.rule, { backgroundColor: borderSubtle }];
   return (

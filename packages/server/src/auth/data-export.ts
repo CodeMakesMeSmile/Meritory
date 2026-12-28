@@ -18,6 +18,7 @@ import {
   marks,
   mistakeRecalls,
   mistakes,
+  passkeys,
   practiceEmails,
   practiceGoals,
   practiceRuns,
@@ -194,7 +195,9 @@ export interface ExportedJob {
 
 /** One way into the account, named as Account names it */
 export interface ExportedSignInMethod {
-  method: "password" | "github" | "google";
+  method: "password" | "github" | "google" | "passkey";
+  /** Only a passkey has one */
+  name?: string;
   addedAt: Time;
 }
 
@@ -298,6 +301,7 @@ export function createDataExport(db: Database["db"]): DataExport {
             lookups,
             facts,
             methods,
+            keys,
             signIns,
           ] = await Promise.all([
             ids.length
@@ -429,6 +433,11 @@ export function createDataExport(db: Database["db"]): DataExport {
               .where(eq(accounts.userId, userId))
               .orderBy(asc(accounts.createdAt)),
             tx
+              .select({ name: passkeys.name, createdAt: passkeys.createdAt })
+              .from(passkeys)
+              .where(eq(passkeys.userId, userId))
+              .orderBy(asc(passkeys.createdAt)),
+            tx
               .select({
                 createdAt: sessions.createdAt,
                 updatedAt: sessions.updatedAt,
@@ -451,12 +460,19 @@ export function createDataExport(db: Database["db"]): DataExport {
               email: user.email,
               createdAt: user.createdAt.toISOString(),
             },
-            signInMethods: methods.flatMap((row) => {
-              const method = METHODS[row.providerId];
-              return method
-                ? [{ method, addedAt: row.createdAt.toISOString() }]
-                : [];
-            }),
+            signInMethods: [
+              ...methods.flatMap((row) => {
+                const method = METHODS[row.providerId];
+                return method
+                  ? [{ method, addedAt: row.createdAt.toISOString() }]
+                  : [];
+              }),
+              ...keys.map((row) => ({
+                method: "passkey" as const,
+                ...(row.name !== null && { name: row.name }),
+                addedAt: row.createdAt.toISOString(),
+              })),
+            ],
             signIns: signIns.map((row) => ({
               startedAt: row.createdAt.toISOString(),
               lastUsedAt: row.updatedAt.toISOString(),

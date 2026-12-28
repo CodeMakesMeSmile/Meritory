@@ -12,10 +12,13 @@ export { DataExportResponse } from "./export.ts";
 export { CheckStatus, LiveResponse, ReadyResponse } from "./health.ts";
 export {
   MeResponse,
+  PasskeyParams,
   PROVIDER_IDS,
   ProviderParams,
+  RenamePasskeyBody,
   type SignedInUser,
   SignInMethods,
+  SignInOptionsResponse,
 } from "./me.ts";
 
 /** Prefix for every versioned route */

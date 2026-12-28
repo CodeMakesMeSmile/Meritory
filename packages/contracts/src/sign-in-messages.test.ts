@@ -5,6 +5,7 @@ import {
   EMAIL_PATTERN,
   linkedText,
   meterMessage,
+  offeredProviders,
   providerNotice,
   signUpFieldFor,
   waitMessage,
@@ -161,5 +162,27 @@ describe("providerNotice", () => {
 
   it.each(ATTACKS)("never repeats the error %j", (error) => {
     expect(providerNotice("github", error)?.text).not.toContain(error);
+  });
+});
+
+describe("offeredProviders", () => {
+  it("keeps the ones the server names, in the usual order", () => {
+    expect(offeredProviders({ providers: ["google", "github"] })).toEqual([
+      "github",
+      "google",
+    ]);
+    expect(offeredProviders({ providers: [] })).toEqual([]);
+  });
+
+  it("keeps them all when the answer can't be read", () => {
+    for (const body of [
+      null,
+      undefined,
+      "github",
+      {},
+      { providers: "github" },
+    ]) {
+      expect(offeredProviders(body)).toEqual(["github", "google"]);
+    }
   });
 });
