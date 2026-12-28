@@ -47,6 +47,11 @@ services:
       WEB_ORIGIN: ${WEB_ORIGIN:?set it in .env}
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set it in .env}
       MAIL_JOB_KEY: ${MAIL_JOB_KEY:?set it in .env}
+      # Optional. Without a provider's pair, the sign-in pages leave its button out.
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       # Set by Cloudflare's edge. No port is open, so only the Tunnel reaches the app.
       AUTH_IP_HEADERS: cf-connecting-ip
       # The lessons deploy.sh downloaded, not the ones in the image

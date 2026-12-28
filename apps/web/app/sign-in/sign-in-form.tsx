@@ -6,6 +6,7 @@ import {
   SIGN_IN_MESSAGES as MESSAGES,
   PASSWORD_REQUIRED,
   PROVIDER_LABELS,
+  type Provider,
   type ProviderNotice,
   waitMessage,
 } from "@meritory/contracts/sign-in-messages";
@@ -28,11 +29,14 @@ const FIELDS: Field[] = ["email", "password"];
 
 export function SignInForm({
   next,
+  providers,
   passwordSaved = false,
   accountDeleted = false,
   providerNotice = null,
 }: {
   next: string;
+  /** The providers this server has set up */
+  providers: readonly Provider[];
   passwordSaved?: boolean;
   /** Just came from deleting the account */
   accountDeleted?: boolean;
@@ -190,41 +194,48 @@ export function SignInForm({
         </>
       )}
 
-      <div className="flex flex-col gap-2">
-        <ProviderButtons
-          callbackURL={next}
-          errorPage="/sign-in"
-          disabled={pending || passkey.waiting}
-          onLeave={() => {
-            setFormError(null);
-            setPasskeyNotice(null);
-          }}
-          onFailed={(provider) =>
-            setFormError(
-              `${PROVIDER_LABELS[provider]} sign-in didn't work. Try again.`,
-            )
-          }
-        />
-        {passkeysWork && (
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={pending}
-            waiting={passkey.waiting}
-            aria-busy={passkey.waiting}
-            onClick={() => {
-              setFormError(null);
-              setPasskeyNotice(null);
-              void passkey.signIn();
-            }}
-          >
-            {passkey.waiting
-              ? "Waiting for your device"
-              : "Sign in with a passkey"}
-          </Button>
-        )}
-      </div>
-      <OrDivider />
+      {(providers.length > 0 || passkeysWork) && (
+        <>
+          <div className="flex flex-col gap-2">
+            {providers.length > 0 && (
+              <ProviderButtons
+                providers={providers}
+                callbackURL={next}
+                errorPage="/sign-in"
+                disabled={pending || passkey.waiting}
+                onLeave={() => {
+                  setFormError(null);
+                  setPasskeyNotice(null);
+                }}
+                onFailed={(provider) =>
+                  setFormError(
+                    `${PROVIDER_LABELS[provider]} sign-in didn't work. Try again.`,
+                  )
+                }
+              />
+            )}
+            {passkeysWork && (
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={pending}
+                waiting={passkey.waiting}
+                aria-busy={passkey.waiting}
+                onClick={() => {
+                  setFormError(null);
+                  setPasskeyNotice(null);
+                  void passkey.signIn();
+                }}
+              >
+                {passkey.waiting
+                  ? "Waiting for your device"
+                  : "Sign in with a passkey"}
+              </Button>
+            )}
+          </div>
+          <OrDivider />
+        </>
+      )}
 
       <TextField
         ref={inputs.email}

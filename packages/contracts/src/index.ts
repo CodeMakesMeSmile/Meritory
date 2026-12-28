@@ -18,6 +18,7 @@ export {
   RenamePasskeyBody,
   type SignedInUser,
   SignInMethods,
+  SignInOptionsResponse,
 } from "./me.ts";
 
 /** Prefix for every versioned route */

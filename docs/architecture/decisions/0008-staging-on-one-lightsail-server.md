@@ -45,6 +45,6 @@ There are no database backups. Staging data is disposable.
 
 A restart or a deploy takes staging down for a moment, since there's one server.
 
-Staging signs in with email and password only, and the phone app stays local.
+Staging signs in with email and password. GitHub and Google sign-in are off until their credentials are in the server's `.env`. The phone app stays local.
 
 The 1 GB plan needs swap, a staggered start, and Node heap limits to hold the whole stack.

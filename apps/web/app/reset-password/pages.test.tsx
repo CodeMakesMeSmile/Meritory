@@ -6,6 +6,10 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: () => {}, push: () => {} }),
 }));
 
+vi.mock("@/lib/sign-in-options", () => ({
+  signInProviders: async () => ["github", "google"],
+}));
+
 const { default: ResetPasswordPage } = await import("./page.tsx");
 const { default: ForgotPasswordPage } = await import(
   "../forgot-password/page.tsx"
