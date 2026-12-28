@@ -7,7 +7,7 @@ import { Card } from "../account/card";
 import { TextButton } from "./parts";
 
 export const DATA_DESCRIPTION =
-  "Download a copy of your practice sessions, Debriefs, and recall history as a JSON file.";
+  "Download a copy of your practice, recall history, marks, and account details as a JSON file.";
 export const DATA_TOO_OFTEN =
   "You've downloaded a few copies just now. Try again in a minute.";
 export const DATA_FAILED = "Your data didn't download. Try again in a moment.";
