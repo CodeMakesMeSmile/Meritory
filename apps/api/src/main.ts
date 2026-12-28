@@ -29,6 +29,7 @@ import {
   createSkillRequestStore,
   createStampStore,
   isOwner,
+  PROVIDERS,
   readAiSettings,
 } from "@meritory/server";
 import { buildApp } from "./app.ts";
@@ -89,6 +90,7 @@ const app = await buildApp(
   {
     pingDatabase: database.ping,
     handleAuth: auth.handler,
+    signInProviders: PROVIDERS.filter((id) => config.providers[id]),
     publicApiUrl: config.publicApiUrl,
     webOrigin: config.webOrigin,
     accountSessions: createAccountSessions(database.db, auth),

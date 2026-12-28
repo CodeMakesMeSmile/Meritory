@@ -10,6 +10,13 @@ const ProviderId = Type.Union([
 
 const UUID = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$";
 
+/** What the sign-in pages can offer before anyone is signed in */
+export const SignInOptionsResponse = Type.Object(
+  { providers: Type.Array(ProviderId) },
+  { $id: "SignInOptionsResponse" },
+);
+export type SignInOptionsResponse = Static<typeof SignInOptionsResponse>;
+
 export const SignInMethods = Type.Object(
   {
     /** Null when the account has no password */

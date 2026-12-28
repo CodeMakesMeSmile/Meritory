@@ -136,6 +136,19 @@ export function isProvider(value: unknown): value is Provider {
   return PROVIDER_IDS.includes(value as Provider);
 }
 
+/** The API route that says which providers are set up, under its version prefix */
+export const SIGN_IN_OPTIONS_PATH = "/sign-in-options";
+
+/**
+ * The providers a server has set up, from its answer. An answer that can't be
+ * read keeps them all, so a blip never hides someone's only way in.
+ */
+export function offeredProviders(body: unknown): readonly Provider[] {
+  const { providers } = (body ?? {}) as { providers?: unknown };
+  if (!Array.isArray(providers)) return PROVIDER_IDS;
+  return PROVIDER_IDS.filter((id) => providers.includes(id));
+}
+
 export interface ProviderNotice {
   tone: "info" | "danger";
   text: string;
