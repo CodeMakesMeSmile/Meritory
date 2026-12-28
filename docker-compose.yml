@@ -20,7 +20,7 @@ services:
 
   # S3-compatible storage. Stands in for the private S3 bucket used in AWS.
   storage:
-    image: rustfs/rustfs:1.0.4
+    image: rustfs/rustfs:1.1.0
     environment:
       RUSTFS_ACCESS_KEY: meritory
       RUSTFS_SECRET_KEY: meritory-local-secret
@@ -39,7 +39,7 @@ services:
 
   # Creates the local bucket once storage is up, then exits
   storage-init:
-    image: amazon/aws-cli:2.39.4
+    image: amazon/aws-cli:2.44.5
     depends_on:
       storage:
         condition: service_healthy
@@ -53,7 +53,7 @@ services:
     restart: "no"
 
   mailpit:
-    image: axllent/mailpit:v1.33
+    image: axllent/mailpit:v1.35
     ports:
       - "127.0.0.1:1025:1025" # SMTP
       - "127.0.0.1:8025:8025" # inbox UI

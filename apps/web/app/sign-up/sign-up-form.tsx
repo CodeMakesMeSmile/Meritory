@@ -28,8 +28,7 @@ type Errors = Partial<Record<Field, string>>;
 const FIELDS: Field[] = ["name", "email", "password"];
 
 type SignUpOutcome =
-  | { ok: true }
-  | { ok: false; field?: Field; message: string | undefined };
+  { ok: true } | { ok: false; field?: Field; message: string | undefined };
 
 /** Sends the sign-up and turns every failure, a dropped connection too, into what the form shows */
 export async function createAccount(fields: {
