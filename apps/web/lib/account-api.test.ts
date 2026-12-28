@@ -3,9 +3,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   confirmPassword,
   deleteAccount,
+  deletePasskey,
   downloadData,
   endSession,
   listSessions,
+  renamePasskey,
   SESSION_ERRORS,
 } from "./account-api";
 
@@ -43,6 +45,21 @@ describe("account api", () => {
     expect(await deleteAccount()).toEqual({ ok: true, data: undefined });
     expect(fetch).toHaveBeenCalledWith(
       "/api/v1/me",
+      expect.objectContaining({ method: "DELETE" }),
+    );
+  });
+
+  it("renames and deletes a passkey by its id", async () => {
+    const fetch = reply(204);
+    vi.stubGlobal("fetch", fetch);
+    await renamePasskey("../sessions", "Phone");
+    expect(fetch).toHaveBeenLastCalledWith(
+      "/api/v1/me/passkeys/..%2Fsessions",
+      expect.objectContaining({ method: "PATCH", body: '{"name":"Phone"}' }),
+    );
+    await deletePasskey("abc");
+    expect(fetch).toHaveBeenLastCalledWith(
+      "/api/v1/me/passkeys/abc",
       expect.objectContaining({ method: "DELETE" }),
     );
   });

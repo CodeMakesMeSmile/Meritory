@@ -18,6 +18,8 @@ export type MailKind =
   | "existing-account"
   | "provider-linked"
   | "provider-unlinked"
+  | "passkey-added"
+  | "passkey-deleted"
   | "approve-email-change"
   | "email-in-use"
   | "confirm-new-email"

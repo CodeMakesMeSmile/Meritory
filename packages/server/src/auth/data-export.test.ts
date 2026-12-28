@@ -15,6 +15,7 @@ import {
   marks,
   mistakeRecalls,
   mistakes,
+  passkeys,
   practiceEmails,
   practiceGoals,
   practiceRuns,
@@ -342,6 +343,20 @@ describe.skipIf(!url)("data export against Postgres", () => {
       },
       { userId: other, accountId: "bryn-google-number", providerId: "google" },
     ]);
+    const passkey = (userId: string, name: string) => ({
+      userId,
+      name,
+      publicKey: `public-key-${name}`,
+      credentialID: `credential-${name}-${userId}`,
+      counter: 0,
+      deviceType: "multiDevice",
+      backedUp: true,
+      aaguid: `device-model-${name}`,
+      createdAt: at("2026-12-01T12:00:00Z"),
+    });
+    await db
+      .insert(passkeys)
+      .values([passkey(anna, "Phone"), passkey(other, "bryn-laptop")]);
 
     const data = await store.export(anna, NOW);
     const text = JSON.stringify(data);
@@ -357,6 +372,11 @@ describe.skipIf(!url)("data export against Postgres", () => {
     expect(data?.signInMethods).toEqual([
       { method: "password", addedAt: "2026-09-01T12:00:00.000Z" },
       { method: "github", addedAt: "2026-10-01T12:00:00.000Z" },
+      {
+        method: "passkey",
+        name: "Phone",
+        addedAt: "2026-12-01T12:00:00.000Z",
+      },
     ]);
     expect(data?.signIns).toEqual([
       {
@@ -372,6 +392,9 @@ describe.skipIf(!url)("data export against Postgres", () => {
       "198.51.100.9",
       "Bryn's browser",
       "bryn-google-number",
+      "public-key-",
+      "credential-",
+      "device-model-",
     ]) {
       expect(text, secret).not.toContain(secret);
     }

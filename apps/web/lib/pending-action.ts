@@ -7,11 +7,11 @@ import {
 /** A sign-out waiting on "Confirm it's you", kept while the page visits GitHub or Google */
 export type SessionAction = { kind: "one"; id: string } | { kind: "others" };
 
-/** A link or unlink waiting the same way */
-export interface MethodAction {
-  kind: "link" | "unlink";
-  provider: Provider;
-}
+/** A change to the sign-in methods waiting the same way */
+export type MethodAction =
+  | { kind: "link" | "unlink"; provider: Provider }
+  | { kind: "add-passkey" }
+  | { kind: "delete-passkey"; id: string };
 
 const SESSION_KEY = "meritory.pending-session-action";
 const METHOD_KEY = "meritory.pending-method-action";
@@ -58,7 +58,7 @@ export function savePendingMethod(action: MethodAction) {
   save(METHOD_KEY, action);
 }
 
-/** Reads and forgets the saved link or unlink. Anything malformed counts as nothing. */
+/** Reads and forgets the saved change. Anything malformed counts as nothing. */
 export function takePendingMethod(): MethodAction | null {
   const value = take(METHOD_KEY);
   if (
@@ -66,6 +66,14 @@ export function takePendingMethod(): MethodAction | null {
     isProvider(value.provider)
   ) {
     return { kind: value.kind, provider: value.provider };
+  }
+  if (value?.kind === "add-passkey") return { kind: "add-passkey" };
+  if (
+    value?.kind === "delete-passkey" &&
+    typeof value.id === "string" &&
+    UUID.test(value.id)
+  ) {
+    return { kind: "delete-passkey", id: value.id };
   }
   return null;
 }

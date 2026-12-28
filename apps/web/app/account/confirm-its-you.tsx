@@ -1,13 +1,19 @@
 "use client";
 
 import {
+  type PasswordlessWay,
   PROVIDER_LABELS,
-  type Provider,
   waitMessage,
 } from "@meritory/contracts/sign-in-messages";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { type FormEvent, useRef, useState } from "react";
+import {
+  createContext,
+  type FormEvent,
+  useContext,
+  useRef,
+  useState,
+} from "react";
 import { Alert } from "@/components/alert";
 import { Button, linkClass } from "@/components/button";
 import { Dialog } from "@/components/dialog";
@@ -17,30 +23,36 @@ import { TextField } from "@/components/text-field";
 import { confirmPassword } from "@/lib/account-api";
 import { daysAgo } from "@/lib/activity";
 import { createAsks } from "@/lib/asks";
+import type { PasskeyNotice } from "@/lib/passkeys";
 import { clearPendingActions } from "@/lib/pending-action";
+import { usePasskeySignIn } from "@/lib/use-passkey-sign-in";
+
+/** The account this page is about. Whatever waits on "Confirm it's you" runs only for it. */
+export const AccountId = createContext("");
 
 interface ConfirmItsYouProps {
   open: boolean;
   /** When this session signed in, to say how long ago */
   signedInAt: Date | null;
   /** Set when the account has no password, so signing in again stands in for it */
-  provider?: Provider | null;
+  signInWith?: PasswordlessWay | null;
   /** Saves the waiting action before the page leaves for the provider */
   onLeave?: () => void;
   onCancel: () => void;
   onConfirmed: () => void;
 }
 
-/** Asks for the password, or a fresh provider sign-in, when the sign-in is over a day old */
+/** Asks for the password, or a fresh sign-in without one, when the sign-in is over a day old */
 export function ConfirmItsYou({
   open,
   signedInAt,
-  provider = null,
+  signInWith = null,
   onLeave,
   onCancel,
   onConfirmed,
 }: ConfirmItsYouProps) {
   const router = useRouter();
+  const account = useContext(AccountId);
   const [password, setPassword] = useState("");
   const [shown, setShown] = useState(false);
   const [error, setError] = useState<string>();
@@ -102,8 +114,16 @@ export function ConfirmItsYou({
 
   const when = signedInAt ? daysAgo(signedInAt) : "over a day ago";
 
-  if (provider) {
-    const label = PROVIDER_LABELS[provider];
+  if (signInWith === "passkey") {
+    return (
+      <Dialog open={open} title="Confirm it's you" onClose={close}>
+        <PasskeyAgain when={when} onCancel={close} onConfirmed={onConfirmed} />
+      </Dialog>
+    );
+  }
+
+  if (signInWith) {
+    const label = PROVIDER_LABELS[signInWith];
     return (
       <Dialog open={open} title="Confirm it's you" onClose={close}>
         <p className="text-small text-secondary">
@@ -115,8 +135,8 @@ export function ConfirmItsYou({
             Cancel
           </Button>
           <ProviderButtons
-            providers={[provider]}
-            callbackURL="/account?confirmed=1"
+            providers={[signInWith]}
+            callbackURL={`/account?confirmed=${account}`}
             errorPage="/account"
             onLeave={leave}
             onFailed={() => {
@@ -173,5 +193,53 @@ export function ConfirmItsYou({
         </div>
       </form>
     </Dialog>
+  );
+}
+
+/** Its own component, so closing the dialog also closes the device's prompt */
+function PasskeyAgain({
+  when,
+  onCancel,
+  onConfirmed,
+}: {
+  when: string;
+  onCancel: () => void;
+  onConfirmed: () => void;
+}) {
+  const account = useContext(AccountId);
+  const [notice, setNotice] = useState<PasskeyNotice | null>(null);
+  const passkey = usePasskeySignIn({
+    onSignedIn: (signedIn) => {
+      if (signedIn === account) onConfirmed();
+      // This page was still showing the account from before
+      else window.location.replace("/account");
+    },
+    onFailed: setNotice,
+    unfinished: "Passkey sign-in didn't finish. Try again.",
+  });
+  return (
+    <>
+      <p className="text-small text-secondary">
+        You last signed in {when}. Sign in with your passkey again to keep
+        going.
+      </p>
+      {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Button type="button" variant="secondary" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button
+          type="button"
+          waiting={passkey.waiting}
+          aria-busy={passkey.waiting}
+          onClick={() => {
+            setNotice(null);
+            void passkey.signIn();
+          }}
+        >
+          {passkey.waiting ? "Waiting" : "Use a passkey"}
+        </Button>
+      </div>
+    </>
   );
 }

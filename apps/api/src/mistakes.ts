@@ -37,6 +37,11 @@ export interface MistakeDependencies {
   today: (userId: string) => Promise<string>;
 }
 
+interface MistakeRouteDependencies extends MistakeDependencies {
+  /** The learner's own calendar day at a time, as YYYY-MM-DD */
+  dayOf: (userId: string, at: Date) => Promise<string>;
+}
+
 /** Requests each user may make in a minute */
 export const MISTAKE_LIMITS = { reads: 60, recalls: 60 } as const;
 
@@ -270,7 +275,7 @@ const perMinute = (max: number, groupId: string) => ({
 
 export async function registerMistakeRoutes(
   scope: FastifyInstance,
-  view: View<MistakeDependencies>,
+  view: View<MistakeRouteDependencies>,
 ) {
   await scope.register(rateLimit, {
     global: false,
@@ -316,12 +321,21 @@ export async function registerMistakeRoutes(
     },
     async (request, reply) => {
       const deps = view(request);
-      const { store, chapters, now, today } = deps;
+      const { store, chapters, dayOf } = deps;
       const { user } = request.current as CurrentSession;
-      const { id, step, rating } = request.body;
+      const { id, step, rating, answeredAt } = request.body;
+      const now = deps.now();
+      const claimed = answeredAt === undefined ? now : new Date(answeredAt);
+      if (Number.isNaN(claimed.getTime())) {
+        return refuse(reply, 400, {
+          code: "validation_failed",
+          message: "body/answeredAt must be a real date and time",
+        });
+      }
       const recalled = rating === "got-it";
       const [day, open, solved] = await Promise.all([
-        today(user.id),
+        // A phone's clock can run fast, and no answer is from the future
+        dayOf(user.id, new Date(Math.min(claimed.getTime(), now.getTime()))),
         store.open(user.id),
         store.solved(user.id),
       ]);
@@ -331,7 +345,7 @@ export async function registerMistakeRoutes(
         request.params.id,
         { id, step, recalled },
         day,
-        now(),
+        now,
         mistake !== undefined &&
           checkOf(chapters, mistake, solved) !== undefined,
       );
