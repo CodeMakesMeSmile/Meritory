@@ -5,6 +5,7 @@ import {
   dueLine,
   evidenceLine,
   missedLine,
+  noReviewsLine,
   PRACTICE_COLUMNS,
   type PracticeRow,
   type RehearsalRow,
@@ -23,10 +24,7 @@ export function RecallSection({
         Recall
       </h2>
       {recall.answered === 0 ? (
-        <p className="text-small text-secondary">
-          No cards recalled in the last 30 days. Your results show here once you
-          recall some.
-        </p>
+        <p className="text-small text-secondary">{noReviewsLine(recall)}</p>
       ) : (
         <>
           <p className="text-body font-semibold">

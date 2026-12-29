@@ -13,6 +13,13 @@ export function recalledPercent({ answered, recalled }: Recall): number {
   return answered === 0 ? 0 : Math.floor((recalled * 100) / answered);
 }
 
+/** Said in place of the share while no review has counted */
+export function noReviewsLine({ answeredAny }: Recall): string {
+  return answeredAny
+    ? "No reviews yet. New cards count here once they come back for review."
+    : "No cards recalled in the last 30 days. Your results show here once you recall some.";
+}
+
 /** The answers behind the share, and the rule they follow */
 export function evidenceLine({ answered }: Recall): string {
   return `From ${plural(answered, "answer")}. Only your first answer to a card each day counts.`;

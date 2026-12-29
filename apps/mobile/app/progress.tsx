@@ -11,6 +11,7 @@ import {
   missedLine,
   type NamedTrack,
   namedTracks,
+  noReviewsLine,
   PRACTICE_COLUMNS,
   type PracticeRow,
   practiceRows,
@@ -68,8 +69,7 @@ function Recall({ recall }: { recall: ProgressResponse["recall"] }) {
       </AppText>
       {recall.answered === 0 ? (
         <AppText variant="small" color="textSecondary">
-          No cards recalled in the last 30 days. Your results show here once you
-          recall some.
+          {noReviewsLine(recall)}
         </AppText>
       ) : (
         <>

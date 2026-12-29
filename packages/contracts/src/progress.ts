@@ -61,6 +61,8 @@ export const ProgressResponse = Type.Object(
     recall: Type.Object({
       /** First answers each day to cards that were due for review */
       answered: Count,
+      /** Any card answered in the 30 days, new ones too. An older API leaves it out. */
+      answeredAny: Type.Optional(Type.Boolean()),
       recalled: Count,
       /** Of those answers, the ones missed since Monday */
       missedThisWeek: Count,
