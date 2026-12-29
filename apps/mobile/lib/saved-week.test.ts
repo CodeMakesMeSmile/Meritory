@@ -789,6 +789,129 @@ describe("the saved week's file", () => {
     expect(await weeks.read(ME)).toEqual(both);
   });
 
+  describe("after a reset", () => {
+    const mistake = (id: string, trackId: string) =>
+      ({ id, trackId, chapterId: "c", title: id }) as unknown as Mistake;
+    const recalled = (id: string, mistakeId: string) => ({
+      id,
+      mistakeId,
+      step: "recall-1" as const,
+      rating: "got-it" as const,
+      answeredAt: NOW,
+    });
+    const both = (): SavedWeek => {
+      const full = week(
+        [
+          ahead("a", startOf(0)),
+          ahead("s", startOf(0), { trackId: "sample", chapterId: "cents" }),
+        ],
+        {
+          items: [
+            {
+              kind: "recall",
+              trackId: "dsa",
+              chapterId: "arrays",
+              due: 1,
+              offered: 0,
+            },
+            {
+              kind: "recall",
+              trackId: "sample",
+              chapterId: "cents",
+              due: 1,
+              offered: 0,
+            },
+            {
+              kind: "mistakes",
+              titles: ["m-dsa", "m-sample"],
+              missedOn: "2026-12-20",
+              severalDays: false,
+              dueOn: "2026-12-24",
+            },
+          ],
+        },
+      );
+      const [first] = full.due.chapters;
+      if (first) {
+        full.due.chapters.push({
+          ...first,
+          trackId: "sample",
+          chapterId: "cents",
+        });
+      }
+      full.mistakes = [mistake("m-dsa", "dsa"), mistake("m-sample", "sample")];
+      return full;
+    };
+
+    it("of one track has only the others left, and names the mistakes that went", async () => {
+      const store = memory();
+      const weeks = createSavedWeek(store);
+      await weeks.save(ME, both(), weeks.began());
+      await weeks.answered(ME, answer(saved, [], "a", "good", NOW));
+      await weeks.recalled(ME, recalled("r1", "m-dsa"));
+      await weeks.recalled(ME, recalled("r2", "m-sample"));
+      expect([...(await weeks.forget(ME, "dsa"))]).toEqual(["m-dsa"]);
+
+      const left = await weeks.read(ME);
+      expect(left?.ahead.cards.map(({ cardId }) => cardId)).toEqual(["s"]);
+      expect(left?.due.chapters.map(({ trackId }) => trackId)).toEqual([
+        "sample",
+      ]);
+      expect(left?.today.top).toMatchObject([{ trackId: "sample" }]);
+      expect(left?.mistakes?.map(({ id }) => id)).toEqual(["m-sample"]);
+      expect(left?.recalled.map(({ id }) => id)).toEqual(["r2"]);
+      expect(left?.since).toEqual([]);
+      // Recall offline shows none of the old cards
+      expect(left && ids(offlineDay(left, [], NOW))).toEqual(["s"]);
+      expect(store.text).not.toContain("dsa");
+    });
+
+    it("of everything is gone", async () => {
+      const store = memory();
+      const weeks = createSavedWeek(store);
+      await weeks.save(ME, both(), weeks.began());
+      expect([...(await weeks.forget(ME, null))]).toEqual([
+        "m-dsa",
+        "m-sample",
+      ]);
+      expect(store.text).toBeNull();
+    });
+
+    it("isn't put back by a sync that began before it, only by the next one", async () => {
+      const weeks = createSavedWeek(memory());
+      const before = weeks.began();
+      await weeks.forget(ME, "dsa");
+      await weeks.save(ME, saved, before);
+      expect(await weeks.read(ME)).toBeNull();
+      await weeks.save(ME, week([]), weeks.began());
+      expect((await weeks.read(ME))?.ahead.cards).toEqual([]);
+    });
+
+    it("goes whole when the rest can't be written", async () => {
+      const store = memory();
+      const weeks = createSavedWeek(store);
+      await weeks.save(ME, both(), weeks.began());
+      store.fail = true;
+      expect([...(await weeks.forget(ME, "dsa"))]).toEqual(["m-dsa"]);
+      expect(store.text).toBeNull();
+    });
+
+    it("on another device is replaced by the next sync", async () => {
+      const weeks = createSavedWeek(memory());
+      await weeks.save(ME, saved, weeks.began());
+      await weeks.answered(ME, answer(saved, [], "a", "good", NOW));
+      await weeks.save(ME, week([]), weeks.began());
+      expect(await weeks.read(ME)).toEqual(week([]));
+    });
+
+    it("stays another account's", async () => {
+      const weeks = createSavedWeek(memory());
+      await weeks.save(ME, both(), weeks.began());
+      expect((await weeks.forget(OTHER, null)).size).toBe(0);
+      expect(await weeks.read(ME)).not.toBeNull();
+    });
+  });
+
   it("isn't used when it's damaged, from another layout, or from another scheduler", () => {
     const text = JSON.stringify(saved);
     expect(parseWeek(text)).toEqual(saved);

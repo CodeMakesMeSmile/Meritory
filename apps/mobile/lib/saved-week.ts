@@ -208,6 +208,38 @@ export function createSavedWeek(
       }, undefined);
     },
 
+    /**
+     * After a reset, takes one track out of the week, or the whole week when the
+     * track is null. A sync that began before can't put it back. Answers with
+     * the mistakes that went, since a held recall only knows its mistake.
+     */
+    forget(
+      userId: string,
+      trackId: string | null,
+    ): Promise<ReadonlySet<string>> {
+      cleared += 1;
+      return inTurn(async () => {
+        const week = await read(userId);
+        if (!week) return new Set<string>();
+        const gone = new Set(
+          (week.mistakes ?? [])
+            .filter((one) => trackId === null || one.trackId === trackId)
+            .map(({ id }) => id),
+        );
+        if (trackId === null) {
+          await store.remove();
+          return gone;
+        }
+        try {
+          await store.write(JSON.stringify(withoutTrack(week, trackId, gone)));
+        } catch {
+          // No week is better than one with cards the reset cleared
+          await store.remove();
+        }
+        return gone;
+      }, new Set<string>());
+    },
+
     /** Null when nothing is saved for this account */
     read(userId: string): Promise<SavedWeek | null> {
       return inTurn(() => read(userId), null);
@@ -217,6 +249,35 @@ export function createSavedWeek(
       cleared += 1;
       return inTurn(() => store.remove(), undefined);
     },
+  };
+}
+
+export type SavedWeeks = ReturnType<typeof createSavedWeek>;
+
+/** The week as if the track had never been started */
+function withoutTrack(
+  week: SavedWeek,
+  trackId: string,
+  mistakeIds: ReadonlySet<string>,
+): SavedWeek {
+  const stays = (one: { trackId: string }) => one.trackId !== trackId;
+  // The mistakes item only has titles, so whose they are can't be told
+  const owed = (item: TodayItem) =>
+    item.kind !== "mistakes" && (!("trackId" in item) || stays(item));
+  return {
+    ...week,
+    ahead: { ...week.ahead, cards: week.ahead.cards.filter(stays) },
+    due: { ...week.due, chapters: week.due.chapters.filter(stays) },
+    today: {
+      ...week.today,
+      top: week.today.top.filter(owed),
+      more: week.today.more.filter(owed),
+    },
+    since: week.since.filter(({ card }) => stays(card)),
+    mistakes: week.mistakes?.filter(stays) ?? null,
+    recalled: week.recalled.filter(
+      ({ mistakeId }) => !mistakeIds.has(mistakeId),
+    ),
   };
 }
 

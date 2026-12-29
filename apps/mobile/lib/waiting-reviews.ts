@@ -329,6 +329,19 @@ export function createWaitingReviews(
   const tried = new Set<string>();
   // Reviews taken back since a pass read its list, which it must not send or count
   const takenBack = new Set<string>();
+  // Goes up with each reset, so a reply to an answer from before one isn't counted
+  let resets = 0;
+  // The last reset of each track, with null for a reset of everything
+  const resetAt = new Map<string | null, number>();
+  // Mistakes a reset cleared, since a held recall doesn't say its track
+  const clearedMistakes = new Set<string>();
+
+  /** Whether a reset has cleared this track since work on an answer began */
+  const isCleared = (trackId: string | null, began: number) =>
+    Math.max(resetAt.get(trackId) ?? 0, resetAt.get(null) ?? 0) > began;
+
+  const isRecallCleared = ({ mistakeId }: RecallToSave, began: number) =>
+    clearedMistakes.has(mistakeId) || isCleared(null, began);
 
   function inTurn<T>(work: () => Promise<T>, failed: T): Promise<T> {
     const next = turn.then(work).catch(() => failed);
@@ -423,8 +436,12 @@ export function createWaitingReviews(
     review: ReviewToSave,
     saved: boolean,
     at = generation,
+    began = resets,
   ): Promise<boolean> {
-    const counts = saved && !takenBack.has(review.id);
+    const counts =
+      saved &&
+      !takenBack.has(review.id) &&
+      !isCleared(review.card.trackId, began);
     if (counts) await onSaved(userId, review);
     return change(userId, at, (file) => ({
       ...file,
@@ -470,8 +487,11 @@ export function createWaitingReviews(
     recall: RecallToSave,
     saved: boolean,
     at: number,
+    began: number,
   ): Promise<boolean> {
-    if (saved) await onRecalled(userId, recall);
+    if (saved && !isRecallCleared(recall, began)) {
+      await onRecalled(userId, recall);
+    }
     return change(userId, at, (file) => ({
       ...file,
       recalls: file.recalls.filter((kept) => kept.id !== recall.id),
@@ -487,11 +507,16 @@ export function createWaitingReviews(
     steps: {
       hold: (at: number) => Promise<boolean>;
       send: (signal: AbortSignal) => Promise<RecallResult<T>>;
-      settle: (result: RecallResult<T>, at: number) => Promise<unknown>;
+      settle: (
+        result: RecallResult<T>,
+        at: number,
+        began: number,
+      ) => Promise<unknown>;
       isFinal: (result: RecallResult<T>) => boolean;
     },
   ): Promise<{ result: RecallResult<T>; kept: boolean }> {
     const at = generation;
+    const began = resets;
     live.add(id);
     try {
       const held = await steps.hold(at);
@@ -503,7 +528,7 @@ export function createWaitingReviews(
         result = FAILED;
       }
       if (result.ok || steps.isFinal(result)) {
-        await steps.settle(result, at);
+        await steps.settle(result, at, began);
         return { result, kept: false };
       }
       // Left in the file, so the end of the session counts it
@@ -578,6 +603,7 @@ export function createWaitingReviews(
     onSettled: (saved: boolean) => void,
   ): Promise<SendResult["state"]> {
     for (;;) {
+      const began = resets;
       const { recalls } = await view(userId);
       if (at !== generation) return "waiting";
       const [first] = recalls;
@@ -598,10 +624,12 @@ export function createWaitingReviews(
         return "waiting";
       }
       // Still in the file when it can't be written, so sending on would repeat it
-      if (!(await settleRecall(userId, revive(first), result.ok, at))) {
+      const recall = revive(first);
+      if (!(await settleRecall(userId, recall, result.ok, at, began))) {
         return "waiting";
       }
-      onSettled(result.ok);
+      // The person cleared it, so it's neither saved nor turned down
+      if (!isRecallCleared(recall, began)) onSettled(result.ok);
     }
   }
 
@@ -620,6 +648,7 @@ export function createWaitingReviews(
       }
       return { state, dropped: refused };
     };
+    const began = resets;
     const { reviews } = await view(userId, true);
     // First, since only a card's latest rating can be undone and one here may be newer
     const undone = await sendUndos(userId, undo, at);
@@ -631,6 +660,8 @@ export function createWaitingReviews(
       if (at !== generation) return end("waiting");
       // Its own request is still out, so a second one would be wasted
       if (live.has(review.id) || takenBack.has(review.id)) continue;
+      const cleared = () => isCleared(review.card.trackId, began);
+      if (cleared()) continue;
       tried.add(review.id);
       let result: SaveResult;
       try {
@@ -639,11 +670,13 @@ export function createWaitingReviews(
         return end("waiting");
       }
       if (at !== generation) return end("waiting");
+      // A reset took it off the list while its request was out
+      if (cleared() && (result.ok || result.reason !== "signed_out")) continue;
       if (result.ok) {
         // Null means it was undone, so it never counted
         const counts = result.data !== null;
-        await settle(userId, review, counts, at);
-        if (counts && !takenBack.has(review.id)) saved += 1;
+        await settle(userId, review, counts, at, began);
+        if (counts && !takenBack.has(review.id) && !cleared()) saved += 1;
       } else if (result.reason === "signed_out") {
         return end("signed_out");
       } else if (neverSaves(result)) {
@@ -714,8 +747,8 @@ export function createWaitingReviews(
       saveNow(review.id, {
         hold: (at) => hold(userId, review, at),
         send: (signal) => send(review, { signal }),
-        settle: (result, at) =>
-          settle(userId, review, result.ok && result.data !== null, at),
+        settle: (result, at, began) =>
+          settle(userId, review, result.ok && result.data !== null, at, began),
         isFinal: neverSaves,
       }),
 
@@ -730,7 +763,8 @@ export function createWaitingReviews(
           const { id, step, rating } = recall;
           return send(recall.mistakeId, { id, step, rating }, { signal });
         },
-        settle: (result, at) => settleRecall(userId, recall, result.ok, at),
+        settle: (result, at, began) =>
+          settleRecall(userId, recall, result.ok, at, began),
         isFinal: (result) => neverSaves(result, RECALL_NEVER_SAVES),
       }),
 
@@ -751,6 +785,41 @@ export function createWaitingReviews(
         });
       sending = { at, pass };
       return pass;
+    },
+
+    /**
+     * After a reset, drops what's held from before it, for one track or for
+     * everything when the track is null. A send in progress carries on with the
+     * other tracks. One track's undos stay, since only their ids are kept, and
+     * the API answers that each rating is gone, which settles them.
+     */
+    async forget(
+      userId: string,
+      trackId: string | null,
+      /** The mistakes the reset cleared, as far as the phone knows */
+      mistakes: Promise<ReadonlySet<string>>,
+    ): Promise<boolean> {
+      const at = generation;
+      // Before the first await, so a reply that comes in between is not counted
+      resets += 1;
+      resetAt.set(trackId, resets);
+      const gone = await mistakes;
+      for (const id of gone) clearedMistakes.add(id);
+      return change(userId, at, (file) =>
+        trackId === null
+          ? empty(userId)
+          : {
+              ...file,
+              reviews: file.reviews.filter(
+                ({ card }) => card.trackId !== trackId,
+              ),
+              recalls: file.recalls.filter(
+                ({ mistakeId }) => !gone.has(mistakeId),
+              ),
+              // It may be from the cleared track, and the server says if today counts
+              markedAt: null,
+            },
+      );
     },
 
     /** What stopped waiting unsaved, which a screen says until it's dismissed */
