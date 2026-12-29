@@ -38,12 +38,31 @@ function refusedThisMail(err: unknown): boolean {
 }
 
 /**
- * A 5xx reply to this mail's recipient or message is final under RFC 5321, and so is a job
- * that can't be opened. A 5xx at sign-in or on connecting, such as wrong credentials, would
- * fail every mail, so it retries like a 4xx reply, a dropped connection, or anything unknown.
+ * Whether Nodemailer refused the recipient's address before asking a server. A refused sender
+ * has the same code and lists no recipients. That's our own setting, so it can be put right.
+ */
+function refusedAddress(err: unknown): boolean {
+  const { code, command, rejected } = (err ?? {}) as {
+    code?: unknown;
+    command?: unknown;
+    rejected?: unknown;
+  };
+  return (
+    code === "EENVELOPE" &&
+    command === "API" &&
+    Array.isArray(rejected) &&
+    rejected.length > 0
+  );
+}
+
+/**
+ * A 5xx reply to this mail's recipient or message is final under RFC 5321, and so are an
+ * address that isn't valid and a job that can't be opened. A 5xx at sign-in or on connecting,
+ * such as wrong credentials, would fail every mail, so it retries like a 4xx reply, a dropped
+ * connection, or anything unknown.
  */
 export function isPermanent(err: unknown): boolean {
-  if (err instanceof UnreadableMailError) return true;
+  if (err instanceof UnreadableMailError || refusedAddress(err)) return true;
   const code = smtpCode(err);
   return code !== null && code >= 500 && refusedThisMail(err);
 }
