@@ -105,10 +105,44 @@ export function takePendingEmail(): string | null {
     : null;
 }
 
+const RESET_KEY = "meritory.pending-reset-progress";
+// The content's own rule for ids, copied so the page doesn't bundle the schema library
+const TRACK_ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+const LONGEST_ID = 80;
+
+/** A reset waiting on "Confirm it's you" with GitHub or Google, for every track when trackId is null */
+export function savePendingReset(trackId: string | null) {
+  save(
+    RESET_KEY,
+    trackId === null ? { kind: "everything" } : { kind: "track", trackId },
+  );
+}
+
+/** Reads and forgets the saved reset. Anything malformed counts as nothing. */
+export function takePendingReset(): { trackId: string | null } | null {
+  const value = take(RESET_KEY);
+  if (value?.kind === "everything") return { trackId: null };
+  if (
+    value?.kind === "track" &&
+    typeof value.trackId === "string" &&
+    value.trackId.length <= LONGEST_ID &&
+    TRACK_ID.test(value.trackId)
+  ) {
+    return { trackId: value.trackId };
+  }
+  return null;
+}
+
 /** Forgets every saved action, so one left from a cancelled or failed confirm can't run later */
 export function clearPendingActions() {
   try {
-    for (const key of [SESSION_KEY, METHOD_KEY, DELETE_KEY, EMAIL_KEY]) {
+    for (const key of [
+      SESSION_KEY,
+      METHOD_KEY,
+      DELETE_KEY,
+      EMAIL_KEY,
+      RESET_KEY,
+    ]) {
       sessionStorage.removeItem(key);
     }
   } catch {

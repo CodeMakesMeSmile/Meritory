@@ -7,6 +7,7 @@ import { unstable_rethrow } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
 import { buttonClass, linkClass } from "@/components/button";
 import { Markdown } from "@/components/markdown";
+import { ResetWatch } from "@/components/reset-watch";
 import { StampNamesProvider } from "@/components/stamp-names";
 import { chapterPath, findChapter } from "@/lib/content";
 import { NONCE_HEADER } from "@/lib/csp";
@@ -158,6 +159,7 @@ export default async function MixedPracticePage() {
 
   return (
     <AppShell page="home" user={me}>
+      <ResetWatch trackId={track.id} />
       <StampNamesProvider tracks={namedTracks([track])} timeZone={me.timeZone}>
         <div
           className={`mx-auto flex flex-col gap-8 ${brief ? "max-w-280" : "max-w-170"}`}

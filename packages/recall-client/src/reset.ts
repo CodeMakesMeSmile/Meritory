@@ -65,5 +65,9 @@ export const resetTypeLabel = (scope: ResetScope) =>
 export const resetMismatch = (scope: ResetScope) =>
   `Type "${RESET_WORDS[scope]}" to clear ${scope === "track" ? "this track" : "every track"}.`;
 
+/** Said when a reset was sent, but nothing tells whether it happened */
+export const resetUnsure = (target: ResetTarget, next: string) =>
+  `We didn't hear back, so we can't tell yet if ${target.scope === "track" ? `${target.name} is` : "every track is"} reset. ${next}`;
+
 export const resetDone = (target: ResetTarget) =>
   `${target.scope === "track" ? `${target.name} is` : "Every track is"} reset. Start a chapter whenever you're ready.`;

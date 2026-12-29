@@ -13,6 +13,8 @@ interface DialogProps {
   centered?: boolean;
   /** A wider box than the one that suits a short form */
   widthClass?: string;
+  /** Id of the text a screen reader hears on opening, when focus starts past it */
+  describedBy?: string;
   children: ReactNode;
 }
 
@@ -24,6 +26,7 @@ export function Dialog({
   lead,
   centered = false,
   widthClass = "max-w-110",
+  describedBy,
   children,
 }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -44,7 +47,11 @@ export function Dialog({
     <dialog
       ref={ref}
       aria-labelledby={titleId}
-      onClose={onClose}
+      aria-describedby={describedBy}
+      onClose={() => {
+        // In a slow page this can fire after the dialog has opened again
+        if (!ref.current?.open) onClose();
+      }}
       className={`m-auto w-[calc(100%-2rem)] ${widthClass} border border-border bg-card p-6 text-primary backdrop:bg-desk/80`}
     >
       {open && (

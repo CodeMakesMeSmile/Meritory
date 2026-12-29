@@ -1,3 +1,5 @@
+import { ID_PATTERN } from "@meritory/content";
+import { ATTACKS } from "@meritory/security-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   clearPendingActions,
@@ -5,10 +7,12 @@ import {
   savePendingDelete,
   savePendingEmail,
   savePendingMethod,
+  savePendingReset,
   takePendingAction,
   takePendingDelete,
   takePendingEmail,
   takePendingMethod,
+  takePendingReset,
 } from "./pending-action.ts";
 
 const KEY = "meritory.pending-session-action";
@@ -61,6 +65,7 @@ describe("pending sign-out", () => {
     savePendingMethod({ kind: "unlink", provider: "github" });
     savePendingDelete();
     savePendingEmail("rowan@meritory.test");
+    savePendingReset("dsa");
     clearPendingActions();
     expect(store.size).toBe(0);
     expect(takePendingDelete()).toBe(false);
@@ -149,4 +154,59 @@ describe("pending email change", () => {
       expect(takePendingEmail()).toBeNull();
     },
   );
+});
+
+describe("pending reset", () => {
+  const KEY = "meritory.pending-reset-progress";
+  let store: Map<string, string>;
+
+  beforeEach(() => {
+    store = new Map();
+    vi.stubGlobal("sessionStorage", {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => void store.set(key, value),
+      removeItem: (key: string) => void store.delete(key),
+    });
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each(["dsa", "system-design", null])("gives %j back once", (trackId) => {
+    savePendingReset(trackId);
+    expect(takePendingReset()).toEqual({ trackId });
+    expect(takePendingReset()).toBeNull();
+  });
+
+  it.each([
+    "not json",
+    "null",
+    "[]",
+    '"everything"',
+    '{"kind":"track"}',
+    '{"kind":"track","trackId":null}',
+    '{"kind":"track","trackId":["dsa"]}',
+    '{"kind":"track","trackId":"*"}',
+    `{"kind":"track","trackId":"${"a".repeat(81)}"}`,
+    '{"kind":"Everything"}',
+    '{"trackId":"dsa"}',
+  ])("ignores a saved value of %s and clears it", (raw) => {
+    store.set(KEY, raw);
+    expect(takePendingReset()).toBeNull();
+    expect(store.has(KEY)).toBe(false);
+  });
+
+  it("refuses every attack string as a track", () => {
+    for (const trackId of ATTACKS) {
+      store.set(KEY, JSON.stringify({ kind: "track", trackId }));
+      expect(takePendingReset(), trackId).toBeNull();
+    }
+  });
+
+  it("takes the ids the content's own rule takes", () => {
+    const rule = new RegExp(ID_PATTERN);
+    for (const id of ["dsa", "a-1", "-a", "a-", "a--b", "A", "a.b", ""]) {
+      store.set(KEY, JSON.stringify({ kind: "track", trackId: id }));
+      expect(takePendingReset() !== null, id).toBe(rule.test(id));
+    }
+  });
 });

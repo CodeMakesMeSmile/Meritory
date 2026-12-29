@@ -29,6 +29,7 @@ import { Button, buttonClass, linkClass } from "@/components/button";
 import { CountSquares } from "@/components/count-squares";
 import { useActiveClock } from "@/lib/active-time";
 import {
+  lastReset,
   readStoppedAt,
   shortcutsOn,
   writeStoppedAt,
@@ -186,9 +187,12 @@ export function Sitting({ items, now }: { items: SittingCard[]; now: string }) {
   // Ratings sent by I don't know, which can be undone on any card type
   const dontKnowIds = useRef(new Set<string>());
   const failedBox = useRef<HTMLDivElement>(null);
+  // The last reset as this sitting began, so a later one drops its count
+  const resetAt = useRef(0);
 
   useEffect(() => {
     setShortcuts(shortcutsOn());
+    resetAt.current = lastReset();
     setBefore(readStoppedAt()?.done ?? 0);
   }, []);
 
@@ -365,7 +369,11 @@ export function Sitting({ items, now }: { items: SittingCard[]; now: string }) {
   }
 
   function stop() {
-    writeStoppedAt({ done: offset + saved.length, total });
+    writeStoppedAt(
+      { done: offset + saved.length, total },
+      new Date(),
+      resetAt.current,
+    );
   }
 
   const liveRegion = (

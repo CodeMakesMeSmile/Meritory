@@ -3,7 +3,12 @@ import type {
   CodeRunResponse,
   CodeRunResult,
 } from "@meritory/contracts";
-import { readStored, writeStored } from "./device-storage";
+import {
+  OLD_LANGUAGE_KEY,
+  readStored,
+  writeDraftFor,
+  writeStored,
+} from "./device-storage";
 import type { Exercise } from "./practice";
 
 export type CodingExercise = Extract<Exercise, { kind: "coding" }>;
@@ -119,9 +124,6 @@ function codeKey(trackId: string, exerciseId: string, language: CodeLanguage) {
   return `meritory.code.${trackId}.${exerciseId}.${language}`;
 }
 
-// Where the language was kept before it moved to Settings
-const OLD_LANGUAGE_KEY = "meritory.code.language";
-
 /** The learner's code for this exercise and language, or null if there's none */
 export function readCode(
   trackId: string,
@@ -138,7 +140,7 @@ export function writeCode(
   language: CodeLanguage,
   code: string | null,
 ) {
-  writeStored(codeKey(trackId, exerciseId, language), code);
+  writeDraftFor(trackId, codeKey(trackId, exerciseId, language), code);
 }
 
 /** The language this browser kept before Settings, read once and then forgotten */

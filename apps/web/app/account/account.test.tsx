@@ -14,7 +14,7 @@ vi.mock("@/lib/me", () => ({ requireMe: async () => me.current }));
 
 const { default: AccountPage } = await import("./page.tsx");
 const { AccountCards } = await import("./account-cards.tsx");
-const { ConfirmItsYou } = await import("./confirm-its-you.tsx");
+const { AccountId, ConfirmItsYou } = await import("./confirm-its-you.tsx");
 const { onlyWayText, stillWorksText } = await import("./methods-card.tsx");
 const { passkeysText } = await import("./passkey-rows.tsx");
 const { deleteText } = await import("./delete-card.tsx");
@@ -395,6 +395,40 @@ describe("Confirm it's you", () => {
     const html = confirm(null);
     expect(html).toContain("Enter your password to keep going.");
     expect(html).not.toContain("Continue with GitHub");
+  });
+});
+
+describe("Confirm it's you from another page", () => {
+  it("comes back to the page that asked, for the account that asked", () => {
+    const find = (node: ReactNode): { callbackURL?: string } | undefined => {
+      if (Array.isArray(node)) return node.map(find).find(Boolean);
+      if (!isValidElement<{ children?: ReactNode; callbackURL?: string }>(node))
+        return undefined;
+      return node.props.callbackURL ? node.props : find(node.props.children);
+    };
+    const asked = (page?: "/settings") => {
+      let tree: ReactNode = null;
+      // Read while it renders, so its hooks have somewhere to run
+      const Reader = () => {
+        tree = ConfirmItsYou({
+          open: true,
+          page,
+          signInWith: "github",
+          signedInAt: null,
+          onCancel: () => {},
+          onConfirmed: () => {},
+        });
+        return null;
+      };
+      renderToStaticMarkup(
+        <AccountId value="a-1">
+          <Reader />
+        </AccountId>,
+      );
+      return find(tree)?.callbackURL;
+    };
+    expect(asked()).toBe("/account?confirmed=a-1");
+    expect(asked("/settings")).toBe("/settings?confirmed=a-1");
   });
 });
 

@@ -5,7 +5,7 @@ import type {
   PracticeSession,
   RehearsalBlock,
 } from "@meritory/contracts";
-import { readStored, writeStored } from "./device-storage";
+import { readStored, writeDraftFor } from "./device-storage";
 
 /** The clock and the caps, kept here so the page doesn't load the API schemas */
 export const CODING_MINUTES = 30;
@@ -202,5 +202,9 @@ export function writeKeptCode(
   exerciseId: string,
   kept: KeptCode | null,
 ) {
-  writeStored(keptKey(trackId, exerciseId), kept ? JSON.stringify(kept) : null);
+  writeDraftFor(
+    trackId,
+    keptKey(trackId, exerciseId),
+    kept ? JSON.stringify(kept) : null,
+  );
 }

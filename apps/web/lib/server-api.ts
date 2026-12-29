@@ -17,6 +17,7 @@ import type {
   RecallDueResponse,
   RecallSessionResponse,
   RecordResponse,
+  ResetCountsResponse,
   SettingsResponse,
   SkillRequestsResponse,
   SkillsResponse,
@@ -253,6 +254,11 @@ export function getWeekHours(path: string): Promise<WeekHoursResponse> {
 
 export function getSettings(path: string): Promise<SettingsResponse> {
   return serverGet<SettingsResponse>("/v1/me/settings", path);
+}
+
+/** What a reset would clear, for each track and for everything */
+export function getResetCounts(path: string): Promise<ResetCountsResponse> {
+  return serverGet<ResetCountsResponse>("/v1/me/progress", path);
 }
 
 export function getProgress(path: string): Promise<ProgressResponse> {

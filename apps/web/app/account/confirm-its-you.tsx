@@ -36,6 +36,8 @@ interface ConfirmItsYouProps {
   signedInAt: Date | null;
   /** Set when the account has no password, so signing in again stands in for it */
   signInWith?: PasswordlessWay | null;
+  /** The page that asked, which a trip to sign in comes back to */
+  page?: "/account" | "/settings";
   /** Saves the waiting action before the page leaves for the provider */
   onLeave?: () => void;
   onCancel: () => void;
@@ -47,6 +49,7 @@ export function ConfirmItsYou({
   open,
   signedInAt,
   signInWith = null,
+  page = "/account",
   onLeave,
   onCancel,
   onConfirmed,
@@ -104,7 +107,7 @@ export function ConfirmItsYou({
     } else if (result.reason === "rate_limited") {
       setFormError(waitMessage(result.retryAfter));
     } else if (result.reason === "signed_out") {
-      router.replace("/sign-in?next=/account");
+      router.replace(`/sign-in?next=${page}`);
     } else {
       setFormError(
         "Something went wrong. Check your connection and try again.",
@@ -117,7 +120,12 @@ export function ConfirmItsYou({
   if (signInWith === "passkey") {
     return (
       <Dialog open={open} title="Confirm it's you" onClose={close}>
-        <PasskeyAgain when={when} onCancel={close} onConfirmed={onConfirmed} />
+        <PasskeyAgain
+          when={when}
+          page={page}
+          onCancel={close}
+          onConfirmed={onConfirmed}
+        />
       </Dialog>
     );
   }
@@ -136,7 +144,8 @@ export function ConfirmItsYou({
           </Button>
           <ProviderButtons
             providers={[signInWith]}
-            callbackURL={`/account?confirmed=${account}`}
+            callbackURL={`${page}?confirmed=${account}`}
+            // The server shows a provider's error on Account or sign in only
             errorPage="/account"
             onLeave={leave}
             onFailed={() => {
@@ -199,10 +208,12 @@ export function ConfirmItsYou({
 /** Its own component, so closing the dialog also closes the device's prompt */
 function PasskeyAgain({
   when,
+  page,
   onCancel,
   onConfirmed,
 }: {
   when: string;
+  page: string;
   onCancel: () => void;
   onConfirmed: () => void;
 }) {
@@ -212,7 +223,7 @@ function PasskeyAgain({
     onSignedIn: (signedIn) => {
       if (signedIn === account) onConfirmed();
       // This page was still showing the account from before
-      else window.location.replace("/account");
+      else window.location.replace(page);
     },
     onFailed: setNotice,
     unfinished: "Passkey sign-in didn't finish. Try again.",

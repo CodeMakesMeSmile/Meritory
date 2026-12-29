@@ -1,5 +1,6 @@
 "use client";
 
+import type { ResetCountsResponse } from "@meritory/contracts";
 import { useState } from "react";
 import { setShortcutsOn } from "@/lib/device-storage";
 import type { SettingsResponse } from "@/lib/recall-api";
@@ -10,16 +11,25 @@ import { DeviceCard } from "./device-card";
 import { InterviewCard } from "./interview-card";
 import { PracticeCard } from "./practice-card";
 import { ResetCard } from "./reset-card";
+import { type ResetAccount, ResetProgressCard } from "./reset-progress-card";
 
 /** The cards share the saved settings, so a reset reaches every one */
 export function SettingsCards({
   initial,
   tracks,
   theme: initialTheme,
+  account,
+  counts,
+  confirmed,
 }: {
   initial: SettingsResponse;
   tracks: TrackName[];
   theme: Theme;
+  account: ResetAccount;
+  /** What a reset would clear, or null when that didn't load */
+  counts: ResetCountsResponse | null;
+  /** Back from signing in again as this same account */
+  confirmed: boolean;
 }) {
   const [data, setData] = useState(initial);
   const [theme, setThemeState] = useState(initialTheme);
@@ -55,6 +65,12 @@ export function SettingsCards({
           setData(next);
           setVersion((now) => now + 1);
         }}
+      />
+      <ResetProgressCard
+        account={account}
+        tracks={tracks}
+        initial={counts}
+        confirmed={confirmed}
       />
     </>
   );
