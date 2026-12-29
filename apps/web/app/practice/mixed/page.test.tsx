@@ -23,9 +23,6 @@ vi.mock("@/lib/server-api", () => ({
     return api.mixed;
   },
 }));
-vi.mock("next/headers", () => ({
-  headers: async () => new Headers({ "x-nonce": "abc" }),
-}));
 
 const { default: MixedPracticePage } = await import("./page.tsx");
 

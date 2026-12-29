@@ -57,7 +57,6 @@ export function CodePractice({
   signature,
   languages,
   preferred,
-  nonce,
   rubric,
   requires,
   chapter,
@@ -72,8 +71,6 @@ export function CodePractice({
   languages?: readonly string[];
   /** The language from Settings, which every exercise starts in */
   preferred: CodeLanguage;
-  /** This request's CSP nonce, for the editor's style sheets */
-  nonce?: string;
   rubric: Rubric;
   requires: string[];
   chapter: ChapterLink;
@@ -382,7 +379,6 @@ export function CodePractice({
           note={`Fill in the ${LANGUAGE_NAMES[language]} below. Your draft stays in this browser, and each test run is saved to your account.`}
           code={code}
           onChange={edit}
-          nonce={nonce}
           full={
             full
               ? "Your code has reached the 64 KB limit, so the rest wasn't added."

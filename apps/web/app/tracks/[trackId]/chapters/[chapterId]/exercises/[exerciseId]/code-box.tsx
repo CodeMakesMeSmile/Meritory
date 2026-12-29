@@ -57,7 +57,6 @@ export function CodeBox({
   labelledBy,
   code,
   onChange,
-  nonce,
   max = MAX_CODE,
   full,
   onFull,
@@ -78,8 +77,6 @@ export function CodeBox({
   labelledBy?: string;
   code: string;
   onChange: (code: string) => void;
-  /** This request's CSP nonce, for the editor's style sheets */
-  nonce?: string;
   max?: number;
   /** Said once the code reaches the cap, empty until then */
   full: string | null;
@@ -157,7 +154,6 @@ export function CodeBox({
           ref={editorRef}
           code={code}
           language={language}
-          nonce={nonce}
           labelledBy={label ?? ""}
           describedBy={`${id}-keys`}
           onChange={onChange}

@@ -29,10 +29,6 @@ vi.mock("@/lib/server-api", () => ({
   },
 }));
 
-vi.mock("next/headers", () => ({
-  headers: async () => new Headers({ "x-nonce": "abc" }),
-}));
-
 const { default: ExercisePage } = await import("./page.tsx");
 
 const levels = ["Weak.", "Thin.", "Solid.", "Strong."];

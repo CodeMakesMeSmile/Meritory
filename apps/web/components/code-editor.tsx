@@ -9,6 +9,7 @@ import {
   loadLanguage,
   showLanguage,
 } from "@/lib/code-editor";
+import { pageNonce } from "@/lib/csp";
 
 export interface CodeEditorHandle {
   focus: () => void;
@@ -19,7 +20,6 @@ export function CodeEditor({
   ref,
   code,
   language,
-  nonce,
   labelledBy,
   describedBy,
   onChange,
@@ -30,7 +30,6 @@ export function CodeEditor({
   ref?: Ref<CodeEditorHandle>;
   code: string;
   language: CodeLanguage;
-  nonce?: string;
   labelledBy: string;
   describedBy: string;
   onChange: (code: string) => void;
@@ -50,7 +49,7 @@ export function CodeEditor({
   function options(next: CodeLanguage): EditorOptions {
     return {
       language: next,
-      nonce,
+      nonce: pageNonce(document),
       labelledBy,
       describedBy,
       onChange: (value) => {

@@ -113,7 +113,6 @@ export function CodeRehearsal({
   signature,
   languages,
   preferred,
-  nonce,
   minutes,
   blocked,
   rubric,
@@ -129,8 +128,6 @@ export function CodeRehearsal({
   languages?: readonly string[];
   /** The language from Settings, which every exercise starts in */
   preferred: CodeLanguage;
-  /** This request's CSP nonce, for the editor's style sheets */
-  nonce?: string;
   minutes: number;
   /** Why the server won't start one here, or nothing when it will */
   blocked?: RehearsalBlock | null;
@@ -599,7 +596,6 @@ export function CodeRehearsal({
         offered={offered}
         language={language}
         code={code}
-        nonce={nonce}
         full={full}
         unkept={unkept}
         opened={opened}
@@ -662,7 +658,6 @@ interface StageProps {
   offered: CodeLanguage[];
   language: CodeLanguage;
   code: string;
-  nonce?: string;
   full?: boolean;
   /** The last draft was too long for the server to keep */
   unkept?: boolean;
@@ -923,7 +918,6 @@ export function CodeRehearsalStage(props: StageProps) {
             labelledBy={`${id}-answer`}
             code={props.code}
             onChange={props.onCode}
-            nonce={props.nonce}
             max={MAX_REHEARSAL_CODE}
             full={
               props.unkept

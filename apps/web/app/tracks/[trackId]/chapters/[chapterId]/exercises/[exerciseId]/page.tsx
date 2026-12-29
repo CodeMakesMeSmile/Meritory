@@ -1,7 +1,6 @@
 import { briefStanding, todayUtc } from "@meritory/content";
 import { namedTracks } from "@meritory/recall-client";
 import type { Metadata } from "next";
-import { headers } from "next/headers";
 import Link from "next/link";
 import { notFound, unstable_rethrow } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
@@ -11,7 +10,6 @@ import { ResetWatch } from "@/components/reset-watch";
 import { StampNamesProvider } from "@/components/stamp-names";
 import { CODING_MINUTES } from "@/lib/code-rehearsal";
 import { chapterPath, findChapter, trackLabel } from "@/lib/content";
-import { NONCE_HEADER } from "@/lib/csp";
 import { factDay } from "@/lib/decision-record";
 import { exercisePath, findExercise } from "@/lib/practice";
 import { rehearsalMinutes } from "@/lib/rehearsal";
@@ -84,23 +82,21 @@ const DIFFICULTY = { easy: "Easy", medium: "Medium", hard: "Hard" } as const;
 export default async function ExercisePage({ params, searchParams }: Props) {
   const { trackId, chapterId, exerciseId } = await params;
   const here = exercisePath(trackId, chapterId, exerciseId);
-  const [{ path, found }, query, me, settings, requestHeaders, checks] =
-    await Promise.all([
-      load(params),
-      searchParams,
-      requireMe(here),
-      // Suggested clocks and language stand in when Settings doesn't load
-      getSettings(here).catch((error: unknown) => {
-        unstable_rethrow(error);
-        return null;
-      }),
-      headers(),
-      // Only adds a line, so a failed read leaves it out
-      getTransferChecks(here).catch((error: unknown) => {
-        unstable_rethrow(error);
-        return null;
-      }),
-    ]);
+  const [{ path, found }, query, me, settings, checks] = await Promise.all([
+    load(params),
+    searchParams,
+    requireMe(here),
+    // Suggested clocks and language stand in when Settings doesn't load
+    getSettings(here).catch((error: unknown) => {
+      unstable_rethrow(error);
+      return null;
+    }),
+    // Only adds a line, so a failed read leaves it out
+    getTransferChecks(here).catch((error: unknown) => {
+      unstable_rethrow(error);
+      return null;
+    }),
+  ]);
   if (!found) notFound();
   const { track, chapter, exercise, rubric } = found;
   const coding = exercise.kind === "coding";
@@ -267,7 +263,6 @@ export default async function ExercisePage({ params, searchParams }: Props) {
                 signature={exercise.signature}
                 languages={exercise.languages}
                 preferred={settings?.settings.codeLanguage ?? "typescript"}
-                nonce={requestHeaders.get(NONCE_HEADER) ?? undefined}
                 minutes={check?.minutes ?? CODING_MINUTES}
                 blocked={check?.blocked}
                 rubric={rubric}
@@ -288,7 +283,6 @@ export default async function ExercisePage({ params, searchParams }: Props) {
                 signature={exercise.signature}
                 languages={exercise.languages}
                 preferred={settings?.settings.codeLanguage ?? "typescript"}
-                nonce={requestHeaders.get(NONCE_HEADER) ?? undefined}
                 rubric={rubric}
                 requires={exercise.requires ?? []}
                 chapter={chapterLink}
