@@ -25,3 +25,11 @@ export function contentSecurityPolicy(nonce: string, dev: boolean): string {
     "frame-ancestors 'none'",
   ].join("; ");
 }
+
+/**
+ * The nonce this page loaded with, for styles added later. Following a link keeps the
+ * page's policy, so the browser refuses the new nonce that comes with the next page.
+ */
+export function pageNonce(page: Document): string | undefined {
+  return page.querySelector<HTMLScriptElement>("script[nonce]")?.nonce;
+}

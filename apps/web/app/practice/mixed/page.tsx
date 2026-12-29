@@ -1,7 +1,6 @@
 import { briefStanding, todayUtc } from "@meritory/content";
 import { namedTracks } from "@meritory/recall-client";
 import type { Metadata } from "next";
-import { headers } from "next/headers";
 import Link from "next/link";
 import { unstable_rethrow } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
@@ -10,7 +9,6 @@ import { Markdown } from "@/components/markdown";
 import { ResetWatch } from "@/components/reset-watch";
 import { StampNamesProvider } from "@/components/stamp-names";
 import { chapterPath, findChapter } from "@/lib/content";
-import { NONCE_HEADER } from "@/lib/csp";
 import { findExercise } from "@/lib/practice";
 import {
   getContent,
@@ -75,7 +73,7 @@ function Breadcrumb() {
 
 /** One exercise from patterns that look alike, with its chapter hidden until the Debrief */
 export default async function MixedPracticePage() {
-  const [loaded, me, settings, requestHeaders] = await Promise.all([
+  const [loaded, me, settings] = await Promise.all([
     load(),
     requireMe(PATH),
     // The suggested language stands in when Settings doesn't load
@@ -83,7 +81,6 @@ export default async function MixedPracticePage() {
       unstable_rethrow(error);
       return null;
     }),
-    headers(),
   ]);
 
   if (!loaded?.found) {
@@ -192,7 +189,6 @@ export default async function MixedPracticePage() {
               signature={exercise.signature}
               languages={exercise.languages}
               preferred={settings?.settings.codeLanguage ?? "typescript"}
-              nonce={requestHeaders.get(NONCE_HEADER) ?? undefined}
             />
           )}
         </div>

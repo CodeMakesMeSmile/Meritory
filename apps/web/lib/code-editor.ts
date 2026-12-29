@@ -182,7 +182,7 @@ export function showLanguage(view: EditorView, support: Extension) {
 
 export interface EditorOptions {
   language: CodeLanguage;
-  /** This request's CSP nonce, which the editor's style sheets need */
+  /** The page's CSP nonce, which the editor's style sheets need */
   nonce?: string;
   labelledBy: string;
   describedBy: string;

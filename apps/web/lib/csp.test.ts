@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contentSecurityPolicy, createNonce } from "./csp.ts";
+import { contentSecurityPolicy, createNonce, pageNonce } from "./csp.ts";
 
 const directives = (policy: string) =>
   new Map(
@@ -56,5 +56,24 @@ describe("createNonce", () => {
   it("is different every time", () => {
     const nonces = new Set(Array.from({ length: 1000 }, createNonce));
     expect(nonces.size).toBe(1000);
+  });
+});
+
+describe("pageNonce", () => {
+  /** A page holding these scripts, in order. Browsers empty the attribute and keep the property. */
+  const page = (...nonces: string[]) =>
+    ({
+      querySelector: (selector: string) =>
+        selector === "script[nonce]" && nonces.length > 0
+          ? { nonce: nonces[0], getAttribute: () => "" }
+          : null,
+    }) as unknown as Document;
+
+  it("is the one the page loaded with, not one from a later page", () => {
+    expect(pageNonce(page("first", "later"))).toBe("first");
+  });
+
+  it("is missing when no script carries one", () => {
+    expect(pageNonce(page())).toBeUndefined();
   });
 });
