@@ -328,6 +328,7 @@ export async function registerRecallRoutes(
             isNew: stored.card.scheduleStatus === "new",
             retry: stored.lastMissed,
             dueAt: stored.card.dueAt.toISOString(),
+            addedAt: stored.addedAt.toISOString(),
             next: {
               again: next.again.toISOString(),
               hard: next.hard.toISOString(),
@@ -389,11 +390,14 @@ export async function registerRecallRoutes(
       const { user } = request.current as CurrentSession;
       const body = request.body;
       const answeredAt = new Date(body.answeredAt);
-      if (Number.isNaN(answeredAt.getTime())) {
-        return refuse(reply, 400, {
-          code: "validation_failed",
-          message: "body/answeredAt must be a real date and time",
-        });
+      const addedAt = body.addedAt ? new Date(body.addedAt) : null;
+      for (const [name, time] of Object.entries({ answeredAt, addedAt })) {
+        if (time && Number.isNaN(time.getTime())) {
+          return refuse(reply, 400, {
+            code: "validation_failed",
+            message: `body/${name} must be a real date and time`,
+          });
+        }
       }
       const now = deps.now();
       const version =
@@ -423,6 +427,7 @@ export async function registerRecallRoutes(
           cardVersion: body.cardVersion,
           rating: body.rating,
           answeredAt,
+          addedAt,
           durationMs: body.durationMs ?? null,
         },
         now,

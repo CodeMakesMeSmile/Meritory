@@ -91,6 +91,8 @@ export interface ReviewInput extends CardKey {
   rating: RecallRating;
   answeredAt: Date;
   durationMs: number | null;
+  /** When the card shown had joined recall. A client from before this was sent leaves it out. */
+  addedAt?: Date | null;
 }
 
 export interface SavedReview {
@@ -128,7 +130,8 @@ type ReviewRow = typeof recallReviews.$inferSelect;
 /** No exercise checks a card's mistake, so it closes after Recall 2 */
 const noChecks: CardChecks = () => [];
 
-const keyOf = (key: CardKey) => `${key.trackId}/${key.chapterId}/${key.cardId}`;
+export const keyOf = (key: CardKey) =>
+  `${key.trackId}/${key.chapterId}/${key.cardId}`;
 
 function toRecallCard(row: CardRow): RecallCard {
   return {
@@ -147,7 +150,7 @@ function toRecallCard(row: CardRow): RecallCard {
   } as RecallCard;
 }
 
-function scheduleColumns(card: RecallCard) {
+export function scheduleColumns(card: RecallCard) {
   return {
     stability: card.stability,
     stabilityFast: card.stabilityFast,
@@ -290,6 +293,15 @@ function settingsColumns(learner: LearnerSettings) {
   };
 }
 
+/**
+ * Whether the answer is to this card, and not to one a reset cleared. The card's
+ * own time is compared when it's sent, since a phone's clock can be wrong.
+ */
+const answersCard = (input: ReviewInput, addedAt: Date) =>
+  input.addedAt
+    ? input.addedAt.getTime() === addedAt.getTime()
+    : input.answeredAt.getTime() >= addedAt.getTime();
+
 const cardWhere = (userId: string, key: CardKey) =>
   and(
     eq(recallCards.userId, userId),
@@ -357,7 +369,10 @@ export function createRecallStore(db: Database["db"]) {
           ? { kind: "undone" }
           : { kind: "saved", review: savedReview(earlier) };
       }
-      if (!row) return { kind: "not_found" };
+      // An answer to a card that a reset has cleared since never counts for the new one
+      if (!row || !answersCard(input, row.addedAt)) {
+        return { kind: "not_found" };
+      }
 
       const before = toRecallCard(row);
       const reviewTime = effectiveReviewTime(

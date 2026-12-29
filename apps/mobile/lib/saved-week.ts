@@ -425,6 +425,7 @@ function sessionCard(
     isNew: card.scheduleStatus === "new",
     retry,
     dueAt: card.dueAt.toISOString(),
+    ...(saved.addedAt ? { addedAt: saved.addedAt } : {}),
     next: {
       again: next.again.toISOString(),
       hard: next.hard.toISOString(),

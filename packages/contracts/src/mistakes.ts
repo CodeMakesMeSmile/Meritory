@@ -78,5 +78,7 @@ export type MistakeRecallResponse = Static<typeof MistakeRecallResponse>;
 /** Error codes the mistake routes answer with */
 export const MISTAKE_ERRORS = {
   notDue: "mistake_not_due",
+  /** Cleared by a reset, unlike the plain not_found an address that doesn't exist answers */
+  gone: "mistake_gone",
   idReused: "mistake_recall_id_reused",
 } as const;

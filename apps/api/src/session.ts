@@ -22,6 +22,7 @@ import type {
   MarkStore,
   MistakeStore,
   PracticeStore,
+  ProgressStore,
   RankStore,
   RecallStore,
   RecordStore,
@@ -44,6 +45,7 @@ import { registerProgressRoutes } from "./progress.ts";
 import { createTrackRanks } from "./ranks.ts";
 import { registerRecallRoutes } from "./recall.ts";
 import { registerRecordRoutes } from "./record.ts";
+import { registerResetRoutes } from "./reset.ts";
 import { createSkillLevels, registerSkillsRoutes } from "./skills.ts";
 import { createStampAwards, registerStampRoutes } from "./stamps.ts";
 import { registerTodayRoutes } from "./today.ts";
@@ -132,6 +134,8 @@ export interface SessionDependencies {
   record: RecordStore;
   ranks: RankStore;
   stamps: StampStore;
+  /** Counts and clears a learner's study, unset where tests don't need it */
+  progress?: ProgressStore;
   /** Checks coding answers, unset until the runner is set up */
   codeRunner?: CodeRunner;
   /** Says whether AI is open to an account and queues its jobs. Only the worker calls the model. */
@@ -369,6 +373,13 @@ export async function registerSignedInRoutes(
     await scope.register((todayScope) =>
       registerTodayRoutes(todayScope, pick("today")),
     );
+
+    const { progress } = deps;
+    if (progress) {
+      await scope.register((reset) =>
+        registerResetRoutes(reset, { progress, isOwner, now }, pick("skills")),
+      );
+    }
 
     const { approvals } = deps;
     if (approvals) {

@@ -107,8 +107,9 @@ export const REVIEW_NEVER_SAVES: readonly string[] = [
   "validation_failed",
 ];
 
-/** The same for a mistake recall: its step has moved on, its id was used, or its body is wrong */
+/** The same for a mistake recall: a reset cleared it, its step has moved on, its id was used, or its body is wrong */
 export const RECALL_NEVER_SAVES: readonly string[] = [
+  "mistake_gone",
   "mistake_not_due",
   "mistake_recall_id_reused",
   "validation_failed",
@@ -231,6 +232,7 @@ export function createRecallApi(options: RecallApiOptions = {}) {
           cardVersion: review.card.version,
           rating: review.rating,
           answeredAt: review.answeredAt.toISOString(),
+          ...(review.card.addedAt ? { addedAt: review.card.addedAt } : {}),
           durationMs: Math.min(
             MAX_DURATION_MS,
             Math.max(0, Math.round(review.durationMs)),

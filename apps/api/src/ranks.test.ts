@@ -226,9 +226,10 @@ describe.skipIf(!url)("track ranks against Postgres", () => {
 
   it("keeps the rank and flags a recheck after an undo lowers it", async () => {
     const me = await users.create();
-    const as = await open([me], [arrays("a")]);
+    const as = await open([me], [arrays("a", "b", "c")]);
     await as(me).start();
-    const reviewId = await as(me).review("a");
+    await as(me).review("a");
+    const reviewId = await as(me).review("b");
     await as(me).undo(reviewId);
     expect(await as(me).ranks()).toEqual([
       { trackId: "dsa", rank: "checked", recheckDue: true },

@@ -91,6 +91,8 @@ export const RecallSessionCard = Type.Object({
   /** The latest rating was Missed, so the card is asked in other words */
   retry: Type.Boolean(),
   dueAt: Time,
+  /** When the card joined recall, sent back with its answer. A week saved by an older phone build has none. */
+  addedAt: Type.Optional(Time),
   /** When each rating would bring the card back, for the rating buttons */
   next: Type.Object({ again: Time, hard: Time, good: Time, easy: Time }),
   /** Set only for a company card, when the session was asked for them */
@@ -143,6 +145,8 @@ export const RecallAheadCard = Type.Object({
   version: Type.Integer({ minimum: 1 }),
   /** The latest rating was Missed */
   retry: Type.Boolean(),
+  /** When the card joined recall, sent back with its answer */
+  addedAt: Type.Optional(Time),
   schedule: RecallSchedule,
   /** When the card is left out until a fact it leans on is checked again, or null when nothing sets one */
   pausesAt: Type.Union([Time, Type.Null()]),
@@ -175,6 +179,8 @@ export const RecordReviewBody = Type.Object(
     cardVersion: Type.Integer({ minimum: 1, maximum: 1_000_000 }),
     rating: RecallRating,
     answeredAt: Time,
+    /** The card's own addedAt, so an answer from before a reset never counts after it */
+    addedAt: Type.Optional(Time),
     /** Time spent on the card, stored as at most 10 minutes */
     durationMs: Type.Optional(
       Type.Integer({ minimum: 0, maximum: 86_400_000 }),

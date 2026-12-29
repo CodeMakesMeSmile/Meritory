@@ -53,6 +53,7 @@ describe.skipIf(!url)("days on record against Postgres", () => {
         cardVersion: 1,
         rating: "good",
         answeredAt,
+        addedAt: ADDED,
         durationMs: 3000,
       },
       acceptedAt,

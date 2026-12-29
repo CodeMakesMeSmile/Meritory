@@ -483,7 +483,9 @@ describe("the words on a sitting", () => {
     const elsewhere =
       '"A split trip" was already recalled in another tab or on another device, so this answer wasn\'t needed.';
     expect(refusedText("A split trip", MISTAKE_ERRORS.notDue)).toBe(elsewhere);
-    expect(refusedText("A split trip", "not_found")).toBe(elsewhere);
+    expect(refusedText("A split trip", MISTAKE_ERRORS.gone)).toBe(
+      '"A split trip" was cleared since you opened this page, so this answer wasn\'t saved.',
+    );
     expect(refusedText("A split trip", MISTAKE_ERRORS.idReused)).toBe(
       "Your answer for \"A split trip\" couldn't be saved, so it's still on your Mistakes page.",
     );

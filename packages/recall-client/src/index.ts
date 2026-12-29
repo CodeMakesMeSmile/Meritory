@@ -71,6 +71,7 @@ export {
   dayText,
   doneHeading,
   listed,
+  MISTAKE_GONE,
   MISTAKE_NOT_DUE,
   MISTAKE_RATING_LABELS,
   MISTAKE_RATINGS,

@@ -408,7 +408,7 @@ describe.skipIf(!url)("recall store against Postgres", () => {
         await store.start(me, CHAPTER, start);
         const saved = await store.review(
           me,
-          input({ answeredAt }),
+          input({ answeredAt, addedAt: start }),
           later(MINUTE),
         );
         expect(saved.kind).toBe("saved");

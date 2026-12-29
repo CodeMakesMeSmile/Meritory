@@ -7,6 +7,7 @@
   "description": "API route schemas shared by the server and clients",
   "exports": {
     ".": "./src/index.ts",
+    "./reset-words": "./src/reset-words.ts",
     "./sign-in-messages": "./src/sign-in-messages.ts"
   },
   "scripts": {
