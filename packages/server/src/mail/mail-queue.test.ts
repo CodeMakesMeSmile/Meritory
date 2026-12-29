@@ -14,7 +14,12 @@ import {
   isPermanent,
   startMailWorker,
 } from "./mail-worker.ts";
-import type { Mail, Mailer, MailTag } from "./mailer.ts";
+import {
+  createSmtpMailer,
+  type Mail,
+  type Mailer,
+  type MailTag,
+} from "./mailer.ts";
 
 const url = process.env.TEST_DATABASE_URL;
 
@@ -72,6 +77,40 @@ describe("isPermanent", () => {
     expect(isPermanent(failedAt("EPROTOCOL", "EHLO", 550))).toBe(false);
     expect(isPermanent(failedAt("ETLS", "STARTTLS", 554))).toBe(false);
   });
+
+  // The real mailer, with no server behind it, so only Nodemailer's own checks can answer
+  const sendError = async (to: string, from = "Meritory <a@meritory.test>") => {
+    const mailer = createSmtpMailer({ host: "127.0.0.1", port: 1, from });
+    return mailer.send({ ...newMail(), to }, tag).then(
+      () => null,
+      (err: unknown) => err,
+    );
+  };
+
+  it.each([
+    "rowan@evil.example @meritory.test",
+    "<rowan@evil.example(@meritory.test",
+    "rowan@meritory.test\r\nBcc: someone@evil.example",
+    "not-an-email",
+  ])("gives up on the address %j before asking a server", async (to) => {
+    const err = await sendError(to);
+    expect(err).toMatchObject({ code: "EENVELOPE", command: "API" });
+    expect(isPermanent(err)).toBe(true);
+  });
+
+  it("tries again when our own sender setting is wrong", async () => {
+    for (const to of ["rowan@meritory.test", "not-an-email"]) {
+      const err = await sendError(to, "Meritory");
+      expect(err).toMatchObject({ code: "EENVELOPE", command: "API" });
+      expect(isPermanent(err)).toBe(false);
+    }
+  });
+
+  it("tries again when a good address can't reach the server", async () => {
+    const err = await sendError("rowan@meritory.test");
+    expect(err).toMatchObject({ code: "ESOCKET" });
+    expect(isPermanent(err)).toBe(false);
+  });
 });
 
 describe("the mail handler", () => {
@@ -101,6 +140,31 @@ describe("the mail handler", () => {
     expect(log.error.mock.calls[0]?.[0]).toMatchObject({
       attempt: MAIL_RETRY.retryLimit + 1,
     });
+  });
+
+  it("drops an address that isn't valid on the first try, and never logs it", async () => {
+    const log = fakeLog();
+    const handle = createMailHandler({
+      boss,
+      key,
+      log,
+      mailer: createSmtpMailer({
+        host: "127.0.0.1",
+        port: 1,
+        from: "Meritory <a@meritory.test>",
+      }),
+    });
+    const bad = { ...newMail(), to: "rowan@evil.example @meritory.test" };
+    const results = await handle([
+      { ...job(0), data: { ...tag, sealed: sealMail(key, bad) } },
+    ]);
+    expect(results).toMatchObject([
+      { status: "deadletter", output: { smtpCode: null, error: "EENVELOPE" } },
+    ]);
+    expect(log.warn).not.toHaveBeenCalled();
+    expect(log.error).toHaveBeenCalledOnce();
+    expect(logged(log.error.mock.calls)).not.toContain("evil.example");
+    expect(JSON.stringify(results)).not.toContain("evil.example");
   });
 });
 
