@@ -431,17 +431,21 @@ function ThisWeek({ load }: { load: HoursLoad }) {
         </p>
       ) : minutes.total === 0 ? (
         <p className="text-small text-secondary">
-          No practice or recall yet this week.
+          {minutes.underMinute
+            ? "Less than a minute so far this week."
+            : "No practice or recall yet this week."}
         </p>
       ) : (
         <>
           <span className="text-body font-semibold">
             {hoursText(minutes.total)}
           </span>
-          <p className="flex flex-wrap gap-x-3 text-small text-secondary">
-            <span>Practice {hoursText(minutes.practice)}</span>
-            <span>Recall {hoursText(minutes.recall)}</span>
-          </p>
+          {minutes.practice + minutes.recall > 0 && (
+            <p className="flex flex-wrap gap-x-3 text-small text-secondary">
+              <span>Practice {hoursText(minutes.practice)}</span>
+              <span>Recall {hoursText(minutes.recall)}</span>
+            </p>
+          )}
         </>
       )}
       {minutes && (

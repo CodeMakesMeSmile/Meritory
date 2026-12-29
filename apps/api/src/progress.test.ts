@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { COMPANY_TRACK } from "@meritory/contracts";
 import {
   newRecallCard,
   type RecallRating,
@@ -13,6 +14,7 @@ import {
   type PracticeStore,
   type RankStore,
   type RecallStore,
+  type RecentAnswer,
 } from "@meritory/server";
 import { testUsers } from "@meritory/server/testing";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
@@ -183,7 +185,7 @@ const rehearsed = (
 /** Stores that answer from memory, for the parts Postgres has no say in */
 function memory(
   sessions: FinishedPractice[],
-  change: { interviewDate?: string } = {},
+  change: { interviewDate?: string; answers?: RecentAnswer[] } = {},
 ) {
   const addedAt = at("2026-12-01T15:00:00Z");
   return {
@@ -204,7 +206,7 @@ function memory(
       }),
       newSeenSince: async () => ({ total: 0, byTrack: new Map() }),
       reviewsSince: async () => 0,
-      answersSince: async () => [],
+      answersSince: async () => change.answers ?? [],
       // A new card can be answered right away, and still isn't due today
       cards: async () => [
         {
@@ -236,6 +238,7 @@ describe("progress", () => {
     expect(res?.json()).toEqual({
       recall: {
         answered: 0,
+        answeredAny: false,
         recalled: 0,
         missedThisWeek: 0,
         dueToday: 0,
@@ -253,6 +256,33 @@ describe("progress", () => {
       },
     });
   });
+
+  it.each([
+    ["a new card", "dsa", true],
+    // Company cards never count on Progress, so they can't count later either
+    ["only a company card", COMPANY_TRACK, false],
+  ])(
+    "tells whether anything was answered after %s",
+    async (_name, trackId, answeredAny) => {
+      const answers: RecentAnswer[] = [
+        {
+          trackId,
+          chapterId: "arrays",
+          cardId: "card-a",
+          at: at("2026-12-19T15:00:00Z"),
+          recalled: true,
+          review: false,
+        },
+      ];
+      const res = await get(await start(session(), memory([], { answers })));
+      expect(res?.json().recall).toMatchObject({
+        answered: 0,
+        answeredAny,
+        recalled: 0,
+        missedThisWeek: 0,
+      });
+    },
+  );
 
   it("lists rehearsals from the 30 days, newest first, apart from practice", async () => {
     const res = await get(
@@ -522,6 +552,7 @@ describe.skipIf(!url)("progress against Postgres", () => {
     expect((await get(api))?.json()).toEqual({
       recall: {
         answered: 2,
+        answeredAny: true,
         recalled: 1,
         missedThisWeek: 1,
         dueToday: due.chapters[0].due,
@@ -546,9 +577,35 @@ describe.skipIf(!url)("progress against Postgres", () => {
       },
     });
     expect((await get(api, "session=other"))?.json()).toMatchObject({
-      recall: { answered: 0, recalled: 0, dueToday: 2 },
+      recall: { answered: 0, answeredAny: false, recalled: 0, dueToday: 2 },
       tracks: [],
       gates: { firstTries: { passed: 0 } },
+    });
+  });
+
+  it("tells a learner's own new cards from no answers at all", async () => {
+    const [anna, other] = [await learner(), await learner()];
+    await answer(anna, "card-a", "2026-12-19T15:00:00Z", "good");
+    // The only answer was undone, so nothing was answered
+    const undone = await answer(
+      other,
+      "card-a",
+      "2026-12-19T15:00:00Z",
+      "good",
+    );
+    await recall.undo(other, undone, at("2026-12-19T15:01:00Z"));
+
+    const api = await start(
+      { "session=anna": signedIn(anna), "session=other": signedIn(other) },
+      { practice, recall, ranks: createRankStore(database.db) },
+    );
+    expect((await get(api))?.json().recall).toMatchObject({
+      answered: 0,
+      answeredAny: true,
+    });
+    expect((await get(api, "session=other"))?.json().recall).toMatchObject({
+      answered: 0,
+      answeredAny: false,
     });
   });
 

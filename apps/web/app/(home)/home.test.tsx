@@ -449,11 +449,34 @@ describe("Reviews cap", () => {
 
     it("says when there's no time yet this week", async () => {
       api.due = due({ chapters: [counts("arrays", 3, 7, 2)] });
-      api.hours = hours(59, 0);
+      api.hours = hours(0, 0);
       const words = text(await home());
       expect(words).toContain(
         "This week No practice or recall yet this week. Since Monday.",
       );
+    });
+
+    it.each([
+      [59, 0],
+      [0, 1],
+      [30, 29],
+    ])(
+      "says there's under a minute after %i s of practice and %i s of recall",
+      async (practice, recall) => {
+        api.due = due({ chapters: [counts("arrays", 3, 7, 2)] });
+        api.hours = hours(practice, recall);
+        const words = text(await home());
+        expect(words).toContain(
+          "This week Less than a minute so far this week. Since Monday.",
+        );
+        expect(words).not.toContain("No practice or recall yet");
+      },
+    );
+
+    it("shows a minute made of two shorter parts, without the split", async () => {
+      api.due = due({ chapters: [counts("arrays", 3, 7, 2)] });
+      api.hours = hours(40, 40);
+      expect(text(await home())).toContain("This week 1 min Since Monday.");
     });
 
     it("says when the hours didn't load, and keeps the rest of the page", async () => {

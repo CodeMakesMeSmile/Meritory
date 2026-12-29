@@ -18,6 +18,28 @@ describe("weekMinutes", () => {
         practiceSeconds: 250 * 60 + 59,
         recallSeconds: 150 * 60 + 59,
       }),
-    ).toEqual({ practice: 250, recall: 150, total: 400 });
+    ).toEqual({ practice: 250, recall: 150, total: 400, underMinute: false });
   });
+
+  it.each([
+    [0, 0, 0, false],
+    [1, 0, 0, true],
+    [0, 59, 0, true],
+    [30, 29, 0, true],
+    // Neither part is a minute, but together they are
+    [30, 30, 1, false],
+    [59, 59, 1, false],
+    [60, 0, 1, false],
+  ])(
+    "tells no time from under a minute with %i s of practice and %i s of recall",
+    (practiceSeconds, recallSeconds, total, underMinute) => {
+      expect(
+        weekMinutes({
+          weekStart: "2026-11-30T09:00:00.000Z",
+          practiceSeconds,
+          recallSeconds,
+        }),
+      ).toMatchObject({ total, underMinute });
+    },
+  );
 });

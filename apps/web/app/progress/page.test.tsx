@@ -244,6 +244,24 @@ describe("Progress", () => {
     expect(html).toContain("Readiness gates");
   });
 
+  it("says new cards count later when only new ones were answered", async () => {
+    const recall = {
+      answered: 0,
+      answeredAny: true,
+      recalled: 0,
+      missedThisWeek: 0,
+      dueToday: 0,
+      target: 90,
+    };
+    api.progress = progress({ recall });
+    const html = await page();
+    expect(html).toContain(
+      "No reviews yet. New cards count here once they come back for review.",
+    );
+    expect(html).not.toContain("No cards recalled");
+    expect(html).not.toContain("% recalled");
+  });
+
   it("shows only the heading while everything loads", async () => {
     api.progress = "slow";
     const html = renderToStaticMarkup(await Progress());

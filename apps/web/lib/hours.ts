@@ -12,5 +12,8 @@ export function hoursText(minutes: number) {
 export function weekMinutes(hours: WeekHoursResponse) {
   const practice = Math.floor(hours.practiceSeconds / 60);
   const recall = Math.floor(hours.recallSeconds / 60);
-  return { practice, recall, total: practice + recall };
+  const seconds = hours.practiceSeconds + hours.recallSeconds;
+  // Two parts under a minute can still make a whole one
+  const total = practice + recall || Math.floor(seconds / 60);
+  return { practice, recall, total, underMinute: seconds > 0 && total === 0 };
 }

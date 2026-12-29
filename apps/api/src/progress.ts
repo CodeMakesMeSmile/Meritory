@@ -95,20 +95,22 @@ export async function registerProgressRoutes(
         deps.ranks.all(user.id),
       ]);
       const byTrack = practiceResults(finished, since);
+      // Company cards are about one job, not a skill, so Progress leaves them out
+      const counted = answers.filter(
+        ({ trackId }) => trackId !== COMPANY_TRACK,
+      );
       return {
         recall: {
           ...recallResults(
-            // Company cards are about one job, not a skill, so Progress leaves them out
-            answers
-              .filter((answer) => answer.trackId !== COMPANY_TRACK)
-              .map((answer) => ({
-                ...answer,
-                card: `${answer.trackId}/${answer.chapterId}/${answer.cardId}`,
-              })),
+            counted.map((answer) => ({
+              ...answer,
+              card: `${answer.trackId}/${answer.chapterId}/${answer.cardId}`,
+            })),
             weekStart(now, timeZone, learner.dayStartsAt),
             timeZone,
             learner.dayStartsAt,
           ),
+          answeredAny: counted.length > 0,
           dueToday: queue.filter(
             ({ scheduleStatus }) => scheduleStatus !== "new",
           ).length,
