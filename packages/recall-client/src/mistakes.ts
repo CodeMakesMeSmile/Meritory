@@ -365,12 +365,16 @@ export function withoutCurrent({ turns, done }: MistakeSitting) {
   return { turns: turns.slice(1), done };
 }
 
-// Copied so the apps don't bundle the schema library. A test keeps it equal.
+// Copied so the apps don't bundle the schema library. A test keeps them equal.
 export const MISTAKE_NOT_DUE = "mistake_not_due";
+export const MISTAKE_GONE = "mistake_gone";
 
 /** Why an answer was turned down for good, once the sitting has moved past it */
 export function refusedText(title: string, code: string | undefined): string {
-  return code === MISTAKE_NOT_DUE || code === "not_found"
+  if (code === MISTAKE_GONE) {
+    return `"${title}" was cleared since you opened this page, so this answer wasn't saved.`;
+  }
+  return code === MISTAKE_NOT_DUE
     ? `"${title}" was already recalled in another tab or on another device, so this answer wasn't needed.`
     : `Your answer for "${title}" couldn't be saved, so it's still on your Mistakes page.`;
 }

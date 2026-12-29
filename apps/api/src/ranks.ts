@@ -20,13 +20,17 @@ export function createTrackRanks(deps: RankDependencies) {
   const trackIds = [...new Set(deps.chapters.map(({ trackId }) => trackId))];
   const current = async (userId: string, trackId: string) => {
     const { skills } = await deps.levels(userId, trackId);
-    return rankFor(skills.map(({ level }) => level));
+    const levels = skills.map(({ level }) => level);
+    return {
+      rank: rankFor(levels),
+      started: levels.some((level) => level !== "unseen"),
+    };
   };
   return {
     /** Call after saving anything a skill level comes from */
     async raise(userId: string, trackId: string): Promise<void> {
       if (!trackIds.includes(trackId)) return;
-      const rank = await current(userId, trackId);
+      const { rank } = await current(userId, trackId);
       await deps.ranks.raise(userId, trackId, rank, deps.now());
     },
 
@@ -36,10 +40,16 @@ export function createTrackRanks(deps: RankDependencies) {
         deps.ranks.highest(userId),
         Promise.all(trackIds.map((trackId) => current(userId, trackId))),
       ]);
-      return trackIds.map((trackId, i) => ({
-        trackId,
-        ...trackRank(ranks[i] ?? "draft", highest.get(trackId) ?? null),
-      }));
+      return trackIds.map((trackId, i) => {
+        const now = ranks[i];
+        const row = trackRank(
+          now?.rank ?? "draft",
+          highest.get(trackId) ?? null,
+        );
+        // After a reset nothing has been studied, so nothing is due for a recheck yet
+        const recheckDue = row.recheckDue && now?.started === true;
+        return { trackId, ...row, recheckDue };
+      });
     },
   };
 }

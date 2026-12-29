@@ -183,6 +183,20 @@ describe("recall api", () => {
     });
   });
 
+  it("sends back when the card joined recall, so a reset can tell", async () => {
+    const fetch = reply(200, { dueAt: "2026-11-20T15:00:00.000Z" });
+    vi.stubGlobal("fetch", fetch);
+    const addedAt = "2026-11-01T15:00:00.000Z";
+    const old = rating(4000);
+    await saveReview({ ...old, card: { ...old.card, addedAt } });
+    await saveReview(old);
+    const bodies = (fetch.mock.calls as unknown as [string, RequestInit][]).map(
+      ([, init]) => JSON.parse(String(init.body)),
+    );
+    expect(bodies[0].addedAt).toBe(addedAt);
+    expect(bodies[1]).not.toHaveProperty("addedAt");
+  });
+
   it("caps the time on a card left open past a day", async () => {
     const fetch = reply(200, { dueAt: "2026-11-20T15:00:00.000Z" });
     vi.stubGlobal("fetch", fetch);
@@ -304,6 +318,7 @@ describe("saving a mistake's recall", () => {
 
   it("names each refusal of a recall the way the API contract does", () => {
     expect(RECALL_NEVER_SAVES).toEqual([
+      MISTAKE_ERRORS.gone,
       MISTAKE_ERRORS.notDue,
       MISTAKE_ERRORS.idReused,
       "validation_failed",

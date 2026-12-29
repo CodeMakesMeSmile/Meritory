@@ -83,6 +83,7 @@ export async function recallAhead(
         cardId,
         version: stored.version,
         retry: stored.lastMissed,
+        addedAt: stored.addedAt.toISOString(),
         schedule: {
           stability: card.stability,
           stabilityFast: card.stabilityFast,

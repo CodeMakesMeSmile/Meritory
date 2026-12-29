@@ -171,6 +171,11 @@ export {
   type PracticeEmailStore,
   type Recipient,
 } from "./practice-emails/practice-email-store.ts";
+export {
+  createProgressStore,
+  type ProgressStore,
+  type StoredProgressCounts,
+} from "./progress/progress-store.ts";
 export { createRankStore, type RankStore } from "./ranks/rank-store.ts";
 export type { CardChecks } from "./recall/card-mistakes.ts";
 export {

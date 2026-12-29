@@ -366,7 +366,7 @@ export async function registerMistakeRoutes(
           });
         default:
           return refuse(reply, 404, {
-            code: "not_found",
+            code: MISTAKE_ERRORS.gone,
             message: "That mistake doesn't exist.",
           });
       }

@@ -877,6 +877,7 @@ describe.skipIf(!url)("recall routes against Postgres", () => {
         chapterId: own.chapter.chapterId,
         cardId: ADDED.id,
         rating: "again",
+        addedAt: clock.toISOString(),
       }),
     });
     expect(res.json().dueAt).toBe(

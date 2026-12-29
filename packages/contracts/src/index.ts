@@ -174,6 +174,17 @@ export {
   Weekday,
 } from "./record.ts";
 export {
+  ProgressCounts,
+  RESET_ERRORS,
+  ResetCountsResponse,
+  ResetProgressBody,
+} from "./reset.ts";
+export {
+  isResetWord,
+  RESET_WORDS,
+  type ResetScope,
+} from "./reset-words.ts";
+export {
   AccountSession,
   ConfirmPasswordBody,
   EndOthersResponse,

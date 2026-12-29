@@ -13,6 +13,8 @@ import type {
   RecallRating,
   RecallSessionResponse,
   RecordReviewResponse,
+  ResetCountsResponse,
+  ResetProgressBody,
   SettingsBody,
   SettingsResponse,
   SkillsResponse,
@@ -21,6 +23,7 @@ import type {
   TodayResponse,
   UndoReviewResponse,
 } from "@meritory/contracts";
+import type { ResetTarget } from "./reset.ts";
 
 export type {
   LearnerSettingsValues,
@@ -107,8 +110,9 @@ export const REVIEW_NEVER_SAVES: readonly string[] = [
   "validation_failed",
 ];
 
-/** The same for a mistake recall: its step has moved on, its id was used, or its body is wrong */
+/** The same for a mistake recall: a reset cleared it, its step has moved on, its id was used, or its body is wrong */
 export const RECALL_NEVER_SAVES: readonly string[] = [
+  "mistake_gone",
   "mistake_not_due",
   "mistake_recall_id_reused",
   "validation_failed",
@@ -231,6 +235,7 @@ export function createRecallApi(options: RecallApiOptions = {}) {
           cardVersion: review.card.version,
           rating: review.rating,
           answeredAt: review.answeredAt.toISOString(),
+          ...(review.card.addedAt ? { addedAt: review.card.addedAt } : {}),
           durationMs: Math.min(
             MAX_DURATION_MS,
             Math.max(0, Math.round(review.durationMs)),
@@ -313,6 +318,25 @@ export function createRecallApi(options: RecallApiOptions = {}) {
 
     resetSettings() {
       return call<SettingsResponse>("/me/settings/reset", { method: "POST" });
+    },
+
+    /** What a reset would clear, for each track and for everything */
+    loadResetCounts() {
+      return call<ResetCountsResponse>("/me/progress");
+    },
+
+    /** Clears a track, or everything, for good. The owner sends no typed words. */
+    resetProgress(target: ResetTarget, confirm?: string) {
+      const body: ResetProgressBody = {
+        ...(target.scope === "track"
+          ? { trackId: target.trackId }
+          : { everything: true as const }),
+        ...(confirm === undefined ? {} : { confirm }),
+      };
+      return call<undefined>("/me/progress/reset", {
+        method: "POST",
+        ...json(body),
+      });
     },
   };
 }
