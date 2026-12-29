@@ -740,8 +740,19 @@ describe.skipIf(!url)("passkeys against Postgres", () => {
       like(verifications.value, `%${userId}%`),
     );
     await purgeExpired(db, new Date());
-    expect(await db.select().from(verifications).where(mine)).toHaveLength(1);
-    await purgeExpired(db, new Date(Date.now() + 6 * 60 * 1000));
+    const [check, ...others] = await db
+      .select()
+      .from(verifications)
+      .where(mine);
+    expect(others).toEqual([]);
+    const inSixMinutes = Date.now() + 6 * 60 * 1000;
+    expect(check?.expiresAt.getTime()).toBeLessThan(inSixMinutes);
+    // Ages this one row, since a later clock would clear rows other test files are using
+    await db
+      .update(verifications)
+      .set({ expiresAt: new Date(Date.now() - 1000) })
+      .where(mine);
+    await purgeExpired(db, new Date());
     expect(await db.select().from(verifications).where(mine)).toEqual([]);
   });
 });
