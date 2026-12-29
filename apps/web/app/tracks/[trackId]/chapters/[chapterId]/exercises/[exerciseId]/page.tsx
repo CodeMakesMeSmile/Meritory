@@ -7,6 +7,7 @@ import { notFound, unstable_rethrow } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
 import { buttonClass, linkClass } from "@/components/button";
 import { Markdown } from "@/components/markdown";
+import { ResetWatch } from "@/components/reset-watch";
 import { StampNamesProvider } from "@/components/stamp-names";
 import { CODING_MINUTES } from "@/lib/code-rehearsal";
 import { chapterPath, findChapter, trackLabel } from "@/lib/content";
@@ -142,6 +143,7 @@ export default async function ExercisePage({ params, searchParams }: Props) {
 
   return (
     <AppShell page="chapter" user={me}>
+      <ResetWatch trackId={track.id} />
       <StampNamesProvider tracks={namedTracks([track])} timeZone={me.timeZone}>
         <div
           className={`mx-auto flex flex-col gap-8 ${brief && !standing?.paused ? "max-w-280" : "max-w-170"}`}

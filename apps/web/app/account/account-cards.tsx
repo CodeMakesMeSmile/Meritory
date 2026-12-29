@@ -1,12 +1,10 @@
 "use client";
 
 import type { SignInMethods } from "@meritory/contracts";
-import type {
-  PasswordlessWay,
-  ProviderNotice,
-} from "@meritory/contracts/sign-in-messages";
+import type { ProviderNotice } from "@meritory/contracts/sign-in-messages";
 import { useState } from "react";
 import type { EmailStep } from "@/lib/email-change";
+import { passwordlessWay } from "@/lib/passwordless-way";
 import { AccountId } from "./confirm-its-you";
 import { DeleteCard } from "./delete-card";
 import { MethodsCard } from "./methods-card";
@@ -39,10 +37,7 @@ export function AccountCards({
   emailStep = null,
 }: AccountCardsProps) {
   const [version, setVersion] = useState(0);
-  // Without a password, signing in again another way confirms it's them
-  const signInWith: PasswordlessWay | null = signInMethods.passwordSetAt
-    ? null
-    : (signInMethods.providers[0]?.id ?? "passkey");
+  const signInWith = passwordlessWay(signInMethods);
   return (
     <AccountId value={id}>
       <ProfileCard

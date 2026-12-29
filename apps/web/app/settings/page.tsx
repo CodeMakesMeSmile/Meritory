@@ -2,22 +2,41 @@ import { SETTINGS_DESCRIPTION } from "@meritory/recall-client";
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import Link from "next/link";
+import { unstable_rethrow } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
 import { linkClass } from "@/components/button";
 import { allChapters } from "@/lib/content";
-import { getContent, getSettings, requireMe } from "@/lib/server-api";
+import { passwordlessWay } from "@/lib/passwordless-way";
+import {
+  getContent,
+  getResetCounts,
+  getSettings,
+  requireMe,
+} from "@/lib/server-api";
 import { readTheme, THEME_COOKIE } from "@/lib/theme";
 import { SettingsCards } from "./settings-cards";
 
 export const metadata: Metadata = { title: "Settings · Meritory" };
 
-export default async function SettingsPage() {
-  const [me, settings, content, jar] = await Promise.all([
-    requireMe("/settings"),
-    getSettings("/settings"),
-    getContent("/settings"),
-    cookies(),
-  ]);
+export default async function SettingsPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const [me, settings, content, counts, jar, { confirmed }] = await Promise.all(
+    [
+      requireMe("/settings"),
+      getSettings("/settings"),
+      getContent("/settings"),
+      // Only the reset needs them, so its card says when they didn't load
+      getResetCounts("/settings").catch((error: unknown) => {
+        unstable_rethrow(error);
+        return null;
+      }),
+      cookies(),
+      searchParams,
+    ],
+  );
   const tracks = [
     ...new Map(
       allChapters(content).map(({ track }) => [
@@ -37,6 +56,14 @@ export default async function SettingsPage() {
           initial={settings}
           tracks={tracks}
           theme={readTheme(jar.get(THEME_COOKIE)?.value)}
+          account={{
+            id: me.id,
+            owner: me.owner === true,
+            signInWith: passwordlessWay(me.signInMethods),
+          }}
+          counts={counts}
+          // Another account may have come back, and the waiting reset isn't for it
+          confirmed={confirmed === me.id}
         />
         {me.owner && (
           <Link

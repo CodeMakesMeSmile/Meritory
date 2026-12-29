@@ -7,7 +7,7 @@ import {
   testScores,
 } from "@meritory/content/score";
 import { type Chapter, chapterPath, type Track } from "./content";
-import { readStored, writeStored } from "./device-storage";
+import { readStored, writeDraftFor } from "./device-storage";
 
 export type Rubric = Track["rubrics"][number];
 export type Exercise = Chapter["exercises"][number];
@@ -150,7 +150,8 @@ export function writeDraft(
   version: number,
   draft: Draft | null,
 ) {
-  writeStored(
+  writeDraftFor(
+    trackId,
     draftKey(trackId, exerciseId, version),
     draft ? JSON.stringify(draft) : null,
   );

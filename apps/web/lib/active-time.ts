@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from "react";
-import { readStored, writeStored } from "./device-storage";
+import { readStored, writeDraftFor } from "./device-storage";
 import { savePracticeTime } from "./practice-api";
 
 /** Time counts while there was typing or clicking this recently, as WakaTime's default */
@@ -153,7 +153,8 @@ export function writeTime(
   mode: Mode,
   time: ActiveTime | null,
 ) {
-  writeStored(
+  writeDraftFor(
+    trackId,
     timeKey(trackId, exerciseId, mode),
     time ? JSON.stringify(time) : null,
   );

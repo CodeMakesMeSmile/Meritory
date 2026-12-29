@@ -8,6 +8,20 @@ import { TextField } from "@/components/text-field";
 import { Row } from "../account/card";
 import type { FieldErrors, Notice } from "./use-save";
 
+/** How the last change went, said once and kept on the card */
+export function NoticeLine({ notice }: { notice: Notice }) {
+  if (!notice) return null;
+  const danger = notice.tone === "danger";
+  return (
+    <p
+      role={danger ? "alert" : "status"}
+      className={`text-small ${danger ? "text-danger" : "text-success"}`}
+    >
+      {notice.text}
+    </p>
+  );
+}
+
 /** The line under a card's changes, then its Save changes button */
 export function Footer({
   notice,
@@ -29,14 +43,7 @@ export function Footer({
     <>
       {(notice || stray.length > 0) && (
         <div aria-live="polite" className="flex flex-col gap-1">
-          {notice && (
-            <p
-              role={notice.tone === "danger" ? "alert" : "status"}
-              className={`text-small ${notice.tone === "danger" ? "text-danger" : "text-success"}`}
-            >
-              {notice.text}
-            </p>
-          )}
+          <NoticeLine notice={notice} />
           {stray.map((text) => (
             <p key={text} role="alert" className="text-small text-danger">
               {text}
@@ -61,8 +68,14 @@ export function Footer({
   );
 }
 
-export function OfflineAlert({ online }: { online: boolean }) {
-  return online ? null : <Alert tone="info">{SAVE_OFFLINE}</Alert>;
+export function OfflineAlert({
+  online,
+  text = SAVE_OFFLINE,
+}: {
+  online: boolean;
+  text?: string;
+}) {
+  return online ? null : <Alert tone="info">{text}</Alert>;
 }
 
 /** A field that keeps digits only, with a unit after the number */

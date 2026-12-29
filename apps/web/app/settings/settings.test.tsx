@@ -1,5 +1,6 @@
 import type { SettingsResponse } from "@meritory/contracts";
 import { ATTACKS, escapeHtml } from "@meritory/security-testing";
+import { type ComponentProps, isValidElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -7,6 +8,8 @@ const api = vi.hoisted(() => ({
   owner: false,
   settings: null as unknown,
   theme: undefined as string | undefined,
+  counts: null as unknown,
+  signInMethods: null as unknown,
 }));
 
 vi.mock("next/navigation", () => ({
@@ -25,6 +28,7 @@ vi.mock("@/lib/server-api", () => ({
     email: "a@b.test",
     timeZone: "America/Toronto",
     owner: api.owner,
+    signInMethods: api.signInMethods,
   }),
   getContent: async () => ({
     hash: "h",
@@ -37,9 +41,14 @@ vi.mock("@/lib/server-api", () => ({
     ],
   }),
   getSettings: async () => api.settings,
+  getResetCounts: async () => {
+    if (!api.counts) throw new Error("GET /v1/me/progress failed with 500");
+    return api.counts;
+  },
 }));
 
 const { default: SettingsPage } = await import("./page.tsx");
+const { SettingsCards } = await import("./settings-cards.tsx");
 
 const SUGGESTED: SettingsResponse["settings"] = {
   newCardsPerDay: 10,
@@ -64,13 +73,25 @@ function response(over: Partial<SettingsResponse> = {}): SettingsResponse {
   };
 }
 
+const NONE = { cards: 0, attempts: 0, mistakes: 0, marks: 0 };
+
+const open = (params: Record<string, string> = {}) =>
+  SettingsPage({ searchParams: Promise.resolve(params) });
+
 const page = async () =>
-  renderToStaticMarkup(await SettingsPage()).replaceAll("<!-- -->", "");
+  renderToStaticMarkup(await open()).replaceAll("<!-- -->", "");
 
 beforeEach(() => {
   api.settings = response();
   api.theme = undefined;
   api.owner = false;
+  api.counts = { tracks: [], everything: NONE };
+  api.signInMethods = {
+    passwordSetAt: "2026-11-03T12:00:00.000Z",
+    providers: [],
+    available: [],
+    passkeys: [],
+  };
 });
 
 describe("Settings", () => {
@@ -82,7 +103,8 @@ describe("Settings", () => {
       "Practice",
       "On this device",
       "Your data",
-      "Reset all",
+      "Reset settings",
+      "Reset progress",
     ]) {
       expect(html).toContain(`>${title}</h2>`);
     }
@@ -177,17 +199,89 @@ describe("Settings", () => {
     expect(html).not.toContain("Remove date");
   });
 
-  it("offers the learner's data as a file, just before Reset all", async () => {
+  it("offers the learner's data as a file, just before Reset settings", async () => {
     const html = await page();
     const card = html.indexOf(">Your data</h2>");
     expect(card).toBeGreaterThan(html.indexOf(">On this device</h2>"));
-    expect(card).toBeLessThan(html.indexOf(">Reset all</h2>"));
+    expect(card).toBeLessThan(html.indexOf(">Reset settings</h2>"));
     expect(html).toContain(
       '<p class="text-small text-secondary">Download a copy of your practice, recall history, marks, and account details as a JSON file.</p>',
     );
     expect(html).toMatch(
       /<button type="button" class="focus-ring text-link text-gold hover:underline flex h-control items-center self-start disabled:cursor-progress">Download your data<\/button>/,
     );
+  });
+
+  it("puts Reset progress last, with each started track by its title", async () => {
+    const counts = { cards: 84, attempts: 12, mistakes: 5, marks: 46 };
+    api.counts = {
+      tracks: [{ trackId: "dsa", counts }],
+      everything: counts,
+    };
+    const html = await page();
+    expect(html.indexOf(">Reset progress</h2>")).toBeGreaterThan(
+      html.indexOf(">Reset settings</h2>"),
+    );
+    expect(html).toContain(">Reset all settings</button>");
+    expect(html).toContain(
+      '<option value="dsa">Data structures and algorithms</option>',
+    );
+  });
+
+  it("still loads when the counts don't, and says so on the card", async () => {
+    api.counts = null;
+    const html = await page();
+    expect(html).toContain(">Daily recall</h2>");
+    expect(html).toContain(
+      "Your progress didn&#x27;t load, so nothing can be reset right now. Reload to try again.",
+    );
+    expect(html).not.toContain("What to reset");
+  });
+
+  describe("coming back from confirming it's you", () => {
+    /** What the cards are told about the person who came back */
+    const cards = async (params: Record<string, string>) => {
+      const find = (
+        node: ReactNode,
+      ): ComponentProps<typeof SettingsCards> | undefined => {
+        if (Array.isArray(node)) {
+          return node.map(find).find((found) => found !== undefined);
+        }
+        if (!isValidElement<{ children?: ReactNode }>(node)) return undefined;
+        if (node.type === SettingsCards) {
+          return node.props as ComponentProps<typeof SettingsCards>;
+        }
+        return find(node.props.children);
+      };
+      return find(await open(params));
+    };
+
+    it("carries on only for the account that asked", async () => {
+      expect((await cards({ confirmed: "1" }))?.confirmed).toBe(true);
+      expect((await cards({ confirmed: "2" }))?.confirmed).toBe(false);
+      expect((await cards({ confirmed: "" }))?.confirmed).toBe(false);
+      expect((await cards({}))?.confirmed).toBe(false);
+    });
+
+    it("knows how someone without a password signs in again", async () => {
+      expect((await cards({}))?.account).toEqual({
+        id: "1",
+        owner: false,
+        signInWith: null,
+      });
+      api.owner = true;
+      api.signInMethods = {
+        passwordSetAt: null,
+        providers: [{ id: "github", linkedAt: "2026-11-03T12:00:00.000Z" }],
+        available: ["github"],
+        passkeys: [],
+      };
+      expect((await cards({}))?.account).toEqual({
+        id: "1",
+        owner: true,
+        signInWith: "github",
+      });
+    });
   });
 
   it("shows the theme this browser picked", async () => {

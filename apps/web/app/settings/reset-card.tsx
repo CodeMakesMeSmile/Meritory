@@ -45,7 +45,7 @@ export function ResetCard({
   }
 
   return (
-    <Card title="Reset all" description={RESET_DESCRIPTION}>
+    <Card title="Reset settings" description={RESET_DESCRIPTION}>
       <OfflineAlert online={online} />
       <form
         onSubmit={(event) => {

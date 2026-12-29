@@ -33,7 +33,7 @@ import { Screen } from "../components/screen";
 import { Confirm } from "../components/settings/parts";
 import { TextLink } from "../components/text-link";
 import { useAnnounced } from "../lib/announced";
-import { fetchContent, recallApi, recordApi } from "../lib/api";
+import { recallApi, recordApi } from "../lib/api";
 import { webOrigin } from "../lib/auth-client";
 import { loadOffline, onlineLimit } from "../lib/offline";
 import {
@@ -45,10 +45,10 @@ import {
 import { useOnline } from "../lib/online";
 import { useProviderSignIn } from "../lib/provider-sign-in";
 import { todayRecordLine, weekWithPending } from "../lib/record";
-import { recallsBy } from "../lib/saved-mistakes";
 import type { OfflineDay } from "../lib/saved-week";
 import { savedWeek } from "../lib/saved-week-files";
 import { useSession } from "../lib/session";
+import { syncWeek } from "../lib/sync-week";
 import { useTheme } from "../lib/theme";
 import { onPhone, WEB_ONLY } from "../lib/today";
 import { heldReviews, sendHeld, waitingReviews } from "../lib/waiting-files";
@@ -379,44 +379,18 @@ export default function Home() {
       endSession();
       return;
     }
-    const sync = async () => {
-      const parts = await Promise.all([
-        fetchContent(),
-        recallApi.loadDue(),
-        recallApi.loadToday(),
-        recallApi.loadJobs(),
-        recallApi.loadMe(),
-        recordApi.readRecord(),
-        recallApi.loadAhead(),
-        recallApi.loadMistakes(),
-      ]);
-      const [content, due, today, , me, , ahead, mistakes] = parts;
-      // All from one sync, so Today and the cards never disagree offline
-      if (content.ok && due.ok && today.ok && ahead.ok) {
-        const lastDay = ahead.data.days.at(-1)?.date ?? "";
-        await savedWeek.save(
-          userId,
-          {
-            ahead: ahead.data,
-            due: due.data,
-            today: today.data,
-            mistakes: mistakes.ok
-              ? recallsBy(mistakes.data.mistakes, lastDay)
-              : null,
-            sampleOnly: me.ok && me.data.lessons === false,
-          },
-          began,
-        );
-      }
-      return parts;
-    };
-    const loaded = await within(sync(), await onlineLimit(userId), null);
+    const sync = Promise.all([
+      syncWeek(userId, began),
+      recallApi.loadJobs(),
+      recordApi.readRecord(),
+    ]);
+    const loaded = await within(sync, await onlineLimit(userId), null);
     if (mine !== run.current) return;
     if (!loaded) {
       await showOffline(mine);
       return;
     }
-    const [content, due, today, jobs, me, record] = loaded;
+    const [{ content, due, today, me }, jobs, record] = loaded;
     // Extra, so Home still works when it doesn't load
     setSampleOnly(me.ok && me.data.lessons === false);
     // Home still works when the jobs list doesn't load

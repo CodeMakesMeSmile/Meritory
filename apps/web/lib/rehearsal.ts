@@ -1,4 +1,4 @@
-import { readStored, writeStored } from "./device-storage";
+import { readStored, writeDraftFor } from "./device-storage";
 import { cleanScores, MAX_ANSWER, type Scores } from "./practice";
 
 export interface RehearsalMinutes {
@@ -210,7 +210,8 @@ export function writeRehearsals(
   rehearsals: Rehearsals,
 ) {
   const { current } = rehearsals;
-  writeStored(
+  writeDraftFor(
+    trackId,
     rehearsalKey(trackId, exerciseId, version),
     current ? JSON.stringify({ current }) : null,
   );

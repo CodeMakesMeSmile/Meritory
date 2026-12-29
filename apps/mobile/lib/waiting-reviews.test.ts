@@ -95,7 +95,7 @@ const disk = (files: Record<string, string> = {}) => {
 function review(
   id: string,
   answeredAt: Date,
-  change: { cardId?: string; dueAt?: string } = {},
+  change: { cardId?: string; dueAt?: string; trackId?: string } = {},
 ): ReviewToSave {
   return {
     id,
@@ -103,7 +103,7 @@ function review(
     answeredAt,
     durationMs: 4000,
     card: {
-      trackId: "sample",
+      trackId: change.trackId ?? "sample",
       chapterId: "splitting-amounts",
       cardId: change.cardId ?? "c1",
       version: 1,
@@ -1181,6 +1181,200 @@ describe("a sign-out with reviews held", () => {
     expect(save.mock.calls.map(([sent]) => sent.id)).toEqual(["theirs"]);
     request.answer(saved);
     expect((await old).state).toBe("waiting");
+  });
+});
+
+describe("a reset", () => {
+  type SaveRecall = RecallApi["saveMistakeRecall"];
+  const none = Promise.resolve(new Set<string>());
+  const mistakes = (...ids: string[]) => Promise.resolve(new Set(ids));
+  const recall = (id: string, mistakeId: string): RecallToSave => ({
+    id,
+    mistakeId,
+    step: "recall-1",
+    rating: "got-it",
+    answeredAt: TODAY,
+  });
+  const heldIds = async (waiting: ReturnType<typeof createWaitingReviews>) => {
+    const { reviews, recalls } = await waiting.held(ME, true);
+    return [...reviews, ...recalls].map(({ id }) => id);
+  };
+  const cleared = (id: string, at = TODAY) =>
+    review(id, at, { trackId: "dsa", cardId: id });
+  const other = (id: string, at = TODAY) => review(id, at, { cardId: id });
+
+  it("of one track drops its answers, and the other tracks' still send", async () => {
+    const store = memory();
+    const waiting = createWaitingReviews(store);
+    await waiting.hold(ME, cleared("d1"));
+    await waiting.hold(ME, other("s1"));
+    await waiting.hold(ME, cleared("d2"));
+    await waiting.holdRecall(ME, recall("m-dsa", "gone"));
+    await waiting.holdRecall(ME, recall("m-other", "stays"));
+    await waiting.holdRecall(ME, recall("m-unknown", "unknown"));
+    expect(await waiting.forget(ME, "dsa", mistakes("gone"))).toBe(true);
+    // Read by a new copy, as after the app restarts
+    expect(await heldIds(createWaitingReviews(store))).toEqual([
+      "s1",
+      "m-other",
+      "m-unknown",
+    ]);
+
+    const save = vi.fn<Save>(async () => saved);
+    const send = vi.fn<SaveRecall>(async (id) =>
+      id === "unknown"
+        ? turnedDown("mistake_gone")
+        : { ok: true, data: { next: null } },
+    );
+    const pass = await waiting.send(ME, save, async () => undone, send);
+    expect(pass.state).toBe("sent");
+    expect(save.mock.calls.map(([{ id }]) => id)).toEqual(["s1"]);
+    expect(send.mock.calls.map(([id]) => id)).toEqual(["stays", "unknown"]);
+    expect(await waiting.count(ME)).toBe(0);
+  });
+
+  it("of everything drops every answer, undo, and mark", async () => {
+    const store = memory();
+    const waiting = createWaitingReviews(store);
+    await waiting.settle(ME, other("marked"), true);
+    await waiting.save(ME, other("lost"), async () => offline);
+    await waiting.takeBack(ME, "lost");
+    await waiting.hold(ME, cleared("d1"));
+    await waiting.hold(ME, other("s1"));
+    await waiting.holdRecall(ME, recall("m1", "unknown"));
+    expect(await waiting.markedAt(ME)).toEqual(TODAY);
+
+    await waiting.forget(ME, null, none);
+    const undo = vi.fn<Undo>(async () => undone);
+    const save = vi.fn<Save>(async () => saved);
+    expect((await waiting.send(ME, save, undo)).state).toBe("sent");
+    expect([save, undo].map((one) => one.mock.calls.length)).toEqual([0, 0]);
+    expect(await waiting.count(ME)).toBe(0);
+    expect(await waiting.markedAt(ME)).toBeNull();
+  });
+
+  it.each([
+    ["was saved just before the reset", saved],
+    ["is refused after it", turnedDown("recall_not_started")],
+    ["never got there", offline],
+  ])(
+    "stops an answer being sent that %s from coming back, and the pass goes on",
+    async (_name, reply) => {
+      const took: string[] = [];
+      const waiting = createWaitingReviews(memory(), async (_who, { id }) => {
+        took.push(id);
+      });
+      await waiting.hold(ME, cleared("d1", YESTERDAY));
+      await waiting.hold(ME, cleared("d2", YESTERDAY));
+      await waiting.hold(ME, other("s1"));
+      const out = stalled();
+      const save = vi.fn<Save>(({ id }) =>
+        id === "d1" ? out.result : Promise.resolve(saved),
+      );
+      const pass = waiting.send(ME, save);
+      await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+      const forgot = waiting.forget(ME, "dsa", none);
+      out.answer(reply);
+      await forgot;
+      expect(await pass).toEqual({ state: "sent", dropped: 0 });
+      expect(save.mock.calls.map(([{ id }]) => id)).toEqual(["d1", "s1"]);
+      expect(took).toEqual(["s1"]);
+      expect(await heldIds(waiting)).toEqual([]);
+      // The person cleared it, so it isn't said to be lost
+      expect(droppedLine(waiting.dropped(), 0)).toBeNull();
+    },
+  );
+
+  it("isn't undone by a rating whose own request is still out", async () => {
+    const took = vi.fn(async () => {});
+    const waiting = createWaitingReviews(memory(), took);
+    const out = stalled();
+    const rating = waiting.save(ME, cleared("d1"), () => out.result);
+    await waiting.forget(ME, "dsa", none);
+    out.answer(saved);
+    await rating;
+    expect(took).not.toHaveBeenCalled();
+    expect(await waiting.markedAt(ME)).toBeNull();
+    expect(await heldIds(waiting)).toEqual([]);
+  });
+
+  it("isn't undone by a mistake recall whose request is still out", async () => {
+    const took = vi.fn(async () => {});
+    const waiting = createWaitingReviews(memory(), undefined, took);
+    await waiting.holdRecall(ME, recall("m1", "gone"));
+    let answer = (_result: Awaited<ReturnType<SaveRecall>>) => {};
+    const send = vi.fn<SaveRecall>(
+      () => new Promise((resolve) => (answer = resolve)),
+    );
+    const pass = waiting.send(
+      ME,
+      async () => saved,
+      async () => undone,
+      send,
+    );
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    await waiting.forget(ME, "dsa", mistakes("gone"));
+    answer(turnedDown("mistake_gone"));
+    expect(await pass).toEqual({ state: "sent", dropped: 0 });
+    expect(took).not.toHaveBeenCalled();
+    expect(droppedLine(waiting.dropped(), 0)).toBeNull();
+  });
+
+  it("lets an answer given after it save and count as usual", async () => {
+    const took = vi.fn(async () => {});
+    const waiting = createWaitingReviews(memory(), took);
+    await waiting.forget(ME, "dsa", none);
+    await waiting.hold(ME, cleared("new"));
+    await waiting.send(ME, async () => saved);
+    expect(took).toHaveBeenCalledTimes(1);
+    expect(await waiting.markedAt(ME)).toEqual(TODAY);
+  });
+
+  it("leaves an undo the API answers is gone, which blocks nothing", async () => {
+    const waiting = createWaitingReviews(memory());
+    await waiting.save(ME, cleared("d1"), async () => offline);
+    await waiting.takeBack(ME, "d1");
+    await waiting.hold(ME, other("s1"));
+    await waiting.forget(ME, "dsa", none);
+    const undo = vi.fn<Undo>(async () => turnedDown(UNDO_ERRORS.notFound));
+    const save = vi.fn<Save>(async () => saved);
+    expect((await waiting.send(ME, save, undo)).state).toBe("sent");
+    expect((await waiting.send(ME, save, undo)).state).toBe("sent");
+    expect(undo).toHaveBeenCalledTimes(1);
+    expect(save.mock.calls.map(([{ id }]) => id)).toEqual(["s1"]);
+  });
+
+  it("never touches another account's file", async () => {
+    const text = fileOf(OTHER, [kept(cleared("theirs"))]);
+    const store = memory(text);
+    const waiting = createWaitingReviews(store);
+    expect(await waiting.forget(ME, null, none)).toBe(false);
+    expect(store.text).toBe(text);
+  });
+
+  it("on another device leaves answers the API refuses, which don't block the rest", async () => {
+    // One from a build before cards carried the time they joined recall
+    const old = kept(cleared("old", YESTERDAY));
+    const dated = kept(cleared("dated", YESTERDAY));
+    const addedAt = "2026-12-01T09:00:00.000Z";
+    const store = memory(
+      fileOf(ME, [
+        old,
+        { ...dated, card: { ...dated.card, addedAt } },
+        kept(other("s1")),
+      ]),
+    );
+    const waiting = createWaitingReviews(store);
+    const save = vi.fn<Save>(async ({ card }) =>
+      card.trackId === "dsa" ? turnedDown("recall_not_started") : saved,
+    );
+    expect(await waiting.send(ME, save)).toEqual({ state: "sent", dropped: 2 });
+    expect(save.mock.calls.map(([{ card }]) => card.addedAt)).toEqual([
+      undefined,
+      addedAt,
+      undefined,
+    ]);
+    expect(await waiting.count(ME)).toBe(0);
   });
 });
 

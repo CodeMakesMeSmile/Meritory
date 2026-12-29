@@ -1,7 +1,6 @@
 import type { SettingsBody, SettingsResponse } from "@meritory/contracts";
 import { space, touchTarget } from "@meritory/design-tokens";
 import {
-  allChapters,
   DAY_START_HOURS,
   dailySavedLine,
   dayAndYear,
@@ -31,7 +30,7 @@ import {
 } from "@meritory/recall-client";
 import { useRouter } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
-import { Keyboard, Pressable, StyleSheet, View } from "react-native";
+import { Keyboard, StyleSheet, View } from "react-native";
 import { Alert } from "../components/alert";
 import { AppText } from "../components/app-text";
 import { Button } from "../components/button";
@@ -44,18 +43,21 @@ import {
   Confirm,
   type Notice,
   NoticeLine,
+  PickField,
   Row,
   Section,
 } from "../components/settings/parts";
 import { PracticeGoal } from "../components/settings/practice-goal";
+import { ResetProgress } from "../components/settings/reset-progress";
 import { TextField } from "../components/text-field";
 import { TextLink } from "../components/text-link";
 import { fetchContent, recallApi } from "../lib/api";
 import { localToday } from "../lib/calendar";
 import { useOnline } from "../lib/online";
 import { useSession } from "../lib/session";
-import { type ThemeChoice, useTheme, useThemeChoice } from "../lib/theme";
+import { type ThemeChoice, useThemeChoice } from "../lib/theme";
 import { deviceTimeZone } from "../lib/time-zone";
+import { type TrackName, trackNames } from "../lib/track-names";
 
 // The phone frames word these a little shorter than the web page
 const INTERVIEW_DESCRIPTION =
@@ -67,7 +69,6 @@ const FOLLOW = "follow";
 
 type Load = "loading" | "failed" | "ready";
 type Errors = Record<string, string>;
-type Track = { id: string; name: string };
 
 const text = (value: number | null) => (value === null ? "" : String(value));
 
@@ -82,60 +83,6 @@ function knownZones(): string[] {
 
 function byField(problems: SettingProblem[]): Errors {
   return Object.fromEntries(problems.map((p) => [p.field, p.message]));
-}
-
-/** A field that opens a sheet, like the day start and the interview date */
-function PickField({
-  id,
-  label,
-  value,
-  hint,
-  helper,
-  error,
-  onPress,
-}: {
-  id: string;
-  label: string;
-  value: string;
-  hint: string;
-  helper?: string;
-  error?: string;
-  onPress: () => void;
-}) {
-  const theme = useTheme();
-  return (
-    <View style={styles.field}>
-      <AppText variant="smallStrong" nativeID={`${id}-label`}>
-        {label}
-      </AppText>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabelledBy={`${id}-label`}
-        accessibilityLabel={`${label}, ${value || "none"}`}
-        accessibilityHint={hint}
-        onPress={onPress}
-        style={[
-          styles.input,
-          {
-            backgroundColor: theme.bgCard,
-            borderColor: error ? theme.statusDanger : theme.borderDefault,
-            borderWidth: error ? 2 : 1,
-          },
-        ]}
-      >
-        <AppText>{value}</AppText>
-      </Pressable>
-      {(error || helper) && (
-        <AppText
-          variant="small"
-          color={error ? "statusDanger" : "textSecondary"}
-          accessibilityLiveRegion={error ? "assertive" : undefined}
-        >
-          {error ?? helper}
-        </AppText>
-      )}
-    </View>
-  );
 }
 
 function NumberField({
@@ -181,7 +128,7 @@ function DailyRecall({
   onSignedOut,
 }: {
   data: SettingsResponse;
-  tracks: Track[];
+  tracks: TrackName[];
   online: boolean;
   onSaved: (data: SettingsResponse) => void;
   onSignedOut: () => void;
@@ -701,10 +648,11 @@ function ResetConfirm({
 export default function Settings() {
   const router = useRouter();
   const online = useOnline();
-  const { endSession } = useSession();
+  const { user, endSession } = useSession();
+  const userId = user?.id ?? null;
   const [load, setLoad] = useState<Load>("loading");
   const [data, setData] = useState<SettingsResponse | null>(null);
-  const [tracks, setTracks] = useState<Track[]>([]);
+  const [tracks, setTracks] = useState<TrackName[]>([]);
   const { choice: theme, setChoice } = useThemeChoice();
   // A focused field would pull the screen back to itself when the colors change
   const setTheme = (next: ThemeChoice) => {
@@ -725,16 +673,7 @@ export default function Settings() {
     ]);
     if (settings.ok) {
       setData(settings.data);
-      if (content.ok) {
-        setTracks([
-          ...new Map(
-            allChapters(content.content).map(({ track }) => [
-              track.id,
-              { id: track.id, name: track.title },
-            ]),
-          ).values(),
-        ]);
-      }
+      if (content.ok) setTracks(trackNames(content.content));
       setLoad("ready");
     } else if (settings.reason === "signed_out") {
       endSession();
@@ -837,7 +776,7 @@ export default function Settings() {
             />
           </Section>
           {/* TODO: MER-218 phone */}
-          <Section title="Reset all" description={RESET_DESCRIPTION}>
+          <Section title="Reset settings" description={RESET_DESCRIPTION}>
             <NoticeLine notice={resetNotice} />
             <Button
               label="Reset all settings"
@@ -848,6 +787,13 @@ export default function Settings() {
               }}
             />
           </Section>
+          {userId !== null && (
+            <ResetProgress
+              userId={userId}
+              online={online}
+              onSignedOut={endSession}
+            />
+          )}
           {asking && (
             <ResetConfirm
               data={data}
@@ -866,11 +812,5 @@ const styles = StyleSheet.create({
   back: { minHeight: touchTarget, justifyContent: "center" },
   block: { gap: space[6] },
   tight: { gap: space[1] },
-  field: { gap: space[2] },
   link: { alignItems: "flex-start" },
-  input: {
-    minHeight: touchTarget,
-    justifyContent: "center",
-    paddingHorizontal: space[3],
-  },
 });

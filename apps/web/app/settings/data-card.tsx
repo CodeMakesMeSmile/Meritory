@@ -23,8 +23,8 @@ function save(file: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(href), 10_000);
 }
 
-/** A copy of the learner's own work, as one file */
-export function DataCard() {
+/** The button for a copy of the learner's data, and the line when it didn't come */
+export function DownloadData({ label }: { label: string }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -46,15 +46,24 @@ export function DataCard() {
   }
 
   return (
-    <Card title="Your data" description={DATA_DESCRIPTION}>
+    <>
       <TextButton pending={pending} onClick={() => void download()}>
-        {pending ? "Downloading" : "Download your data"}
+        {pending ? "Downloading" : label}
       </TextButton>
       {problem && (
         <p role="alert" className="text-small text-danger">
           {problem}
         </p>
       )}
+    </>
+  );
+}
+
+/** A copy of the learner's own work, as one file */
+export function DataCard() {
+  return (
+    <Card title="Your data" description={DATA_DESCRIPTION}>
+      <DownloadData label="Download your data" />
     </Card>
   );
 }

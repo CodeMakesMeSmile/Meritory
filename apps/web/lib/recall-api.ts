@@ -22,4 +22,6 @@ export const {
   loadSettings,
   saveSettings,
   resetSettings,
+  loadResetCounts,
+  resetProgress,
 } = createRecallApi();

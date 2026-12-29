@@ -154,6 +154,7 @@ export {
   resetMismatch,
   resetRows,
   resetTypeLabel,
+  resetUnsure,
 } from "./reset.ts";
 export {
   DAY_START_HOURS,

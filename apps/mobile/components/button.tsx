@@ -6,7 +6,8 @@ import { AppText } from "./app-text";
 interface ButtonProps {
   label: string;
   onPress: () => void;
-  variant?: "primary" | "secondary";
+  /** Danger is for a change that can't be undone */
+  variant?: "primary" | "secondary" | "danger";
   /** Ignores taps but keeps its normal look, so it doesn't flash grey */
   busy?: boolean;
   /** Greyed out, for offline and for a countdown */
@@ -32,8 +33,9 @@ export function Button({
         }
       : {
           on: theme.bgCard,
-          onBorder: theme.borderDefault,
-          onText: theme.textPrimary,
+          onBorder:
+            variant === "danger" ? theme.statusDanger : theme.borderDefault,
+          onText: variant === "danger" ? theme.statusDanger : theme.textPrimary,
           off: theme.bgCard,
           offBorder: theme.borderSubtle,
         };

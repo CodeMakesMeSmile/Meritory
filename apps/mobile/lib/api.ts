@@ -1,5 +1,6 @@
 import { createRecallApi } from "@meritory/recall-client";
 import { authClient, webOrigin } from "./auth-client";
+import { createConfirmPassword } from "./confirm-password";
 import { loadContent } from "./content-copy";
 import { contentFiles } from "./content-files";
 import { createRecordApi } from "./record-api";
@@ -20,6 +21,11 @@ export const recallApi = createRecallApi({
 });
 
 export const recordApi = createRecordApi({
+  baseUrl: base(),
+  headers: sessionHeaders,
+});
+
+export const confirmPassword = createConfirmPassword({
   baseUrl: base(),
   headers: sessionHeaders,
 });

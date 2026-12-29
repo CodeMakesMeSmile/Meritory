@@ -4,7 +4,7 @@ import type {
   PracticeSession,
 } from "@meritory/contracts";
 import { CAUSES, checkDay } from "@meritory/recall-client";
-import { readStored, writeStored } from "./device-storage";
+import { readStored, writeDraftFor } from "./device-storage";
 import { cleanScores } from "./practice";
 import {
   finishPractice,
@@ -220,7 +220,8 @@ export function writeOpenDebrief(
   mode: DebriefMode,
   open: OpenDebrief | null,
 ) {
-  writeStored(
+  writeDraftFor(
+    trackId,
     openKey(trackId, exerciseId, mode),
     open ? JSON.stringify(open) : null,
   );
