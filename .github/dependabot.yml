@@ -35,9 +35,9 @@ updates:
       - dependency-name: "react-native"
       # The SDK pins an exact version of this one
       - dependency-name: "react-native-svg"
-      # Today never loads after a fresh sign-in on Android (expo/expo issue 55445)
+      # From 58.1, Today never loads after a fresh sign-in on Android (expo/expo issue 55445)
       - dependency-name: "expo-router"
-        versions: ["58.1.x"]
+        versions: [">=58.1"]
 
   - package-ecosystem: github-actions
     directory: /
