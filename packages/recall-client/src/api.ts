@@ -13,6 +13,8 @@ import type {
   RecallRating,
   RecallSessionResponse,
   RecordReviewResponse,
+  ResetCountsResponse,
+  ResetProgressBody,
   SettingsBody,
   SettingsResponse,
   SkillsResponse,
@@ -21,6 +23,7 @@ import type {
   TodayResponse,
   UndoReviewResponse,
 } from "@meritory/contracts";
+import type { ResetTarget } from "./reset.ts";
 
 export type {
   LearnerSettingsValues,
@@ -315,6 +318,25 @@ export function createRecallApi(options: RecallApiOptions = {}) {
 
     resetSettings() {
       return call<SettingsResponse>("/me/settings/reset", { method: "POST" });
+    },
+
+    /** What a reset would clear, for each track and for everything */
+    loadResetCounts() {
+      return call<ResetCountsResponse>("/me/progress");
+    },
+
+    /** Clears a track, or everything, for good. The owner sends no typed words. */
+    resetProgress(target: ResetTarget, confirm?: string) {
+      const body: ResetProgressBody = {
+        ...(target.scope === "track"
+          ? { trackId: target.trackId }
+          : { everything: true as const }),
+        ...(confirm === undefined ? {} : { confirm }),
+      };
+      return call<undefined>("/me/progress/reset", {
+        method: "POST",
+        ...json(body),
+      });
     },
   };
 }
