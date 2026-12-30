@@ -22,7 +22,7 @@ overrides:
   # Only react-native-svg/css loads it, and the app never imports that
   "react-native-svg>css-select": "-"
   # Expo still asks for ^10, and its fingerprints come out the same on 11. Remove once it asks for 11
-  "@expo/fingerprint>minimatch": ^11.0.8
+  "@expo/fingerprint>minimatch": ^11.0.25
 
 # pnpm holds back releases younger than a day. `expo install` pins the newest SDK patches
 minimumReleaseAgeExclude:
