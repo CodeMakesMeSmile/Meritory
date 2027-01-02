@@ -1,4 +1,4 @@
-import { StyleSheet } from "react-native";
+import { StyleSheet, useWindowDimensions } from "react-native";
 import Svg, { Defs, Path, Pattern, Rect } from "react-native-svg";
 import { useTheme } from "../lib/theme";
 
@@ -9,8 +9,14 @@ const LINE_OPACITY = 0.16;
 /** The faint grid behind every screen, matching the website's */
 export function GraphPaper() {
   const theme = useTheme();
+  const { width, height } = useWindowDimensions();
   return (
-    <Svg style={StyleSheet.absoluteFill} pointerEvents="none">
+    <Svg
+      // Without a new key, the lines stop at the old width after a turn
+      key={`${width}x${height}`}
+      style={StyleSheet.absoluteFill}
+      pointerEvents="none"
+    >
       <Defs>
         <Pattern
           id="minor"

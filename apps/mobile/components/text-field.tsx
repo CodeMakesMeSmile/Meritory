@@ -1,5 +1,12 @@
 import { radius, space, touchTarget } from "@meritory/design-tokens";
-import { type ComponentRef, type ReactNode, type Ref, useState } from "react";
+import {
+  type ComponentRef,
+  type ReactNode,
+  type Ref,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from "react";
 import { StyleSheet, TextInput, type TextInputProps, View } from "react-native";
 import { useTheme } from "../lib/theme";
 import { AppText, inputFont } from "./app-text";
@@ -33,7 +40,8 @@ export function TextField({
 }: TextFieldProps) {
   const theme = useTheme();
   const [focused, setFocused] = useState(false);
-  const borderWidth = focused || error ? 2 : 1;
+  const inputRef = useRef<FieldRef>(null);
+  useImperativeHandle(ref, () => inputRef.current as FieldRef);
   let borderColor: string = theme.borderDefault;
   if (focused) borderColor = theme.accentDefault;
   if (error) borderColor = theme.statusDanger;
@@ -43,22 +51,13 @@ export function TextField({
         <AppText variant="smallStrong">{label}</AppText>
         {aside}
       </View>
-      <View
-        style={[
-          styles.box,
-          {
-            backgroundColor: theme.bgCard,
-            borderColor,
-            borderWidth,
-            // Keeps the text still when the border thickens
-            paddingHorizontal: space[3] - borderWidth + 1,
-          },
-        ]}
-      >
+      <View style={[styles.box, { backgroundColor: theme.bgCard }]}>
         <TextInput
-          ref={ref}
+          ref={inputRef}
           accessibilityLabel={label}
           accessibilityHint={error}
+          // Sideways, Android would otherwise hide the label and the error
+          disableFullscreenUI
           selectionColor={theme.textPrimary}
           style={[styles.input, { color: theme.textPrimary }]}
           onFocus={(event) => {
@@ -71,7 +70,22 @@ export function TextField({
           }}
           {...input}
         />
-        {trailing}
+        {trailing && (
+          <View
+            // A tap beside Show, or on a unit, still reaches the field
+            onStartShouldSetResponder={() => true}
+            onResponderRelease={() => inputRef.current?.focus()}
+            style={styles.trailing}
+          >
+            {trailing}
+          </View>
+        )}
+        <View
+          style={[
+            styles.border,
+            { borderColor, borderWidth: focused || error ? 2 : BORDER },
+          ]}
+        />
       </View>
       {below}
       {(error || helper) && (
@@ -87,6 +101,9 @@ export function TextField({
   );
 }
 
+// The space at the sides starts inside the border
+const BORDER = 1;
+
 const styles = StyleSheet.create({
   field: { gap: space[2] },
   labelRow: {
@@ -97,14 +114,21 @@ const styles = StyleSheet.create({
   },
   box: {
     flexDirection: "row",
-    alignItems: "center",
-    gap: space[3],
     minHeight: touchTarget,
     borderRadius: radius.control,
   },
+  trailing: { justifyContent: "center", paddingRight: BORDER + space[3] },
+  // Drawn on top, so it takes no taps and nothing moves when it thickens
+  border: {
+    ...StyleSheet.absoluteFill,
+    borderRadius: radius.control,
+    pointerEvents: "none",
+  },
+  // Fills the box, so a tap anywhere in it lands on the input
   input: {
     flex: 1,
     minWidth: 0,
+    paddingHorizontal: BORDER + space[4],
     paddingVertical: 0,
     fontFamily: inputFont,
     fontSize: 16,

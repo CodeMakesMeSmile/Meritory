@@ -28,5 +28,11 @@ export function Switch({ children }: { children: ReactNode }) {
 
 const styles = StyleSheet.create({
   heading: { gap: space[2] },
-  switch: { flexDirection: "row", alignItems: "center", gap: space[1] },
+  switch: {
+    flexDirection: "row",
+    // Large text puts the link on its own line
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: space[1],
+  },
 });

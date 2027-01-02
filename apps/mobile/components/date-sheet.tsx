@@ -1,7 +1,7 @@
 import { space, touchTarget } from "@meritory/design-tokens";
 import { dayName } from "@meritory/recall-client";
 import { useState } from "react";
-import { Modal, Pressable, StyleSheet, View } from "react-native";
+import { Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   addMonths,
@@ -57,6 +57,7 @@ export function DateSheet({
       visible={open}
       transparent
       animationType="slide"
+      supportedOrientations={["portrait", "landscape"]}
       onRequestClose={onClose}
     >
       <Pressable
@@ -73,6 +74,8 @@ export function DateSheet({
             backgroundColor: theme.bgCard,
             borderTopColor: theme.borderDefault,
             paddingBottom: insets.bottom + space[4],
+            paddingLeft: insets.left + space[4],
+            paddingRight: insets.right + space[4],
           },
         ]}
       >
@@ -99,56 +102,59 @@ export function DateSheet({
             onPress={() => setMonth(addMonths(month, 1))}
           />
         </View>
-        <View style={styles.week}>
-          {WEEKDAYS.map((day) => (
-            <View key={day} style={styles.cell}>
-              <AppText variant="numeric" color="textSecondary">
-                {day}
-              </AppText>
+        {/* Sideways, the days scroll between the month and the buttons */}
+        <ScrollView contentContainerStyle={styles.days}>
+          <View style={styles.week}>
+            {WEEKDAYS.map((day) => (
+              <View key={day} style={styles.cell}>
+                <AppText variant="numeric" color="textSecondary">
+                  {day}
+                </AppText>
+              </View>
+            ))}
+          </View>
+          {monthRows(month).map((row, at) => (
+            <View key={at} style={styles.week}>
+              {row.map((date, weekday) => {
+                if (!date) return <View key={weekday} style={styles.cell} />;
+                const past = isBefore(date, today);
+                const selected = date === picked;
+                return (
+                  <Pressable
+                    key={date}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${WEEKDAY_NAMES[weekday]}, ${dayName(date)}${date === today ? ", today" : ""}`}
+                    accessibilityState={{ disabled: past, selected }}
+                    disabled={past}
+                    onPress={() => setPicked(date)}
+                    style={[
+                      styles.cell,
+                      date === today && {
+                        borderWidth: 1,
+                        borderColor: theme.borderDefault,
+                      },
+                      selected && {
+                        borderWidth: 2,
+                        borderColor: theme.accentDefault,
+                        backgroundColor: theme.highlightSoft,
+                      },
+                    ]}
+                  >
+                    <AppText
+                      variant="numeric"
+                      color={past ? "textSecondary" : "textPrimary"}
+                    >
+                      {dayOfMonth(date)}
+                    </AppText>
+                  </Pressable>
+                );
+              })}
             </View>
           ))}
-        </View>
-        {monthRows(month).map((row, at) => (
-          <View key={at} style={styles.week}>
-            {row.map((date, weekday) => {
-              if (!date) return <View key={weekday} style={styles.cell} />;
-              const past = isBefore(date, today);
-              const selected = date === picked;
-              return (
-                <Pressable
-                  key={date}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${WEEKDAY_NAMES[weekday]}, ${dayName(date)}${date === today ? ", today" : ""}`}
-                  accessibilityState={{ disabled: past, selected }}
-                  disabled={past}
-                  onPress={() => setPicked(date)}
-                  style={[
-                    styles.cell,
-                    date === today && {
-                      borderWidth: 1,
-                      borderColor: theme.borderDefault,
-                    },
-                    selected && {
-                      borderWidth: 2,
-                      borderColor: theme.accentDefault,
-                      backgroundColor: theme.highlightSoft,
-                    },
-                  ]}
-                >
-                  <AppText
-                    variant="numeric"
-                    color={past ? "textSecondary" : "textPrimary"}
-                  >
-                    {dayOfMonth(date)}
-                  </AppText>
-                </Pressable>
-              );
-            })}
-          </View>
-        ))}
-        <AppText variant="small" color="textSecondary">
-          Past dates can't be picked. Today is boxed.
-        </AppText>
+          <AppText variant="small" color="textSecondary">
+            Past dates can't be picked. Today is boxed.
+          </AppText>
+        </ScrollView>
         <View style={styles.actions}>
           <TextLink label="Cancel" onPress={onClose} />
           <View style={styles.choose}>
@@ -165,12 +171,17 @@ export function DateSheet({
 }
 
 const styles = StyleSheet.create({
-  scrim: { flex: 1, backgroundColor: "rgba(0, 0, 0, 0.55)" },
+  scrim: {
+    flex: 1,
+    // Always leaves room to tap outside the sheet, and keeps it off the status bar
+    minHeight: touchTarget,
+    backgroundColor: "rgba(0, 0, 0, 0.55)",
+  },
   sheet: {
+    flexShrink: 1,
     gap: space[2],
     borderTopWidth: 1,
     paddingTop: space[4],
-    paddingHorizontal: space[4],
   },
   header: {
     minHeight: touchTarget,
@@ -179,6 +190,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
   },
   side: { width: 64 },
+  days: { gap: space[2] },
   week: { flexDirection: "row", justifyContent: "space-between" },
   cell: {
     width: touchTarget,

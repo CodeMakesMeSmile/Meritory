@@ -134,11 +134,23 @@ export function Confirm({
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const edge = Math.max(insets.top, insets.bottom) + space[3];
+  const side = Math.max(insets.left, insets.right) + space[6];
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
+    <Modal
+      visible
+      transparent
+      animationType="fade"
+      supportedOrientations={["portrait", "landscape"]}
+      onRequestClose={onClose}
+    >
       <View style={styles.scrim}>
         <KeyboardAvoidingView behavior="padding" style={styles.fill}>
-          <View style={[styles.dialogBack, { paddingVertical: edge }]}>
+          <View
+            style={[
+              styles.dialogBack,
+              { paddingVertical: edge, paddingHorizontal: side },
+            ]}
+          >
             <View
               accessibilityViewIsModal
               style={[
@@ -178,7 +190,6 @@ const styles = StyleSheet.create({
   dialogBack: {
     flex: 1,
     justifyContent: "center",
-    paddingHorizontal: space[6],
   },
   dialog: { flexShrink: 1, borderWidth: 1 },
   dialogBody: { gap: space[4], padding: space[6] },
