@@ -14,7 +14,7 @@ import {
 import * as Linking from "expo-linking";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useRef, useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { AppState, Pressable, StyleSheet, View } from "react-native";
 import { AppText } from "../components/app-text";
 import { Button } from "../components/button";
 import { CountSquares } from "../components/count-squares";
@@ -23,6 +23,7 @@ import { CaretRow } from "../components/progress/caret-row";
 import { Screen } from "../components/screen";
 import { TextLink } from "../components/text-link";
 import { fetchContent, recallApi } from "../lib/api";
+import { keepCurrent, newestLoad, type Turn } from "../lib/keep-current";
 import { useSession } from "../lib/session";
 import { phoneChapters } from "../lib/skills";
 import { useTheme } from "../lib/theme";
@@ -212,16 +213,18 @@ export default function SkillMap() {
   const [tracks, setTracks] = useState<Track[] | null>(null);
   const [track, setTrack] = useState<Track | null>(null);
   const [levels, setLevels] = useState<Levels>({ state: "loading" });
+  const [reload] = useState(newestLoad);
   // The pick survives a trip away and back, without reloading on every pick
   const pickedId = useRef<string | null>(null);
 
   const loadLevels = useCallback(
-    async (picked: Track) => {
-      setLevels({ state: "loading" });
+    async (picked: Track, { quiet, latest }: Turn) => {
+      if (!quiet) setLevels({ state: "loading" });
       const skills = await recallApi.loadSkills(picked.id);
+      if (!latest()) return;
       if (!skills.ok) {
         if (skills.reason === "signed_out") endSession();
-        else setLevels({ state: "failed" });
+        else if (!quiet) setLevels({ state: "failed" });
         return;
       }
       setLevels({
@@ -232,25 +235,33 @@ export default function SkillMap() {
     [endSession],
   );
 
-  const refresh = useCallback(async () => {
-    const content = await fetchContent();
-    if (!content.ok) {
-      if (content.reason === "signed_out") endSession();
-      else setLevels({ state: "failed" });
-      return;
-    }
-    const list = content.content.tracks;
-    setTracks(list);
-    const picked =
-      list.find((item) => item.id === pickedId.current) ?? list[0] ?? null;
-    setTrack(picked);
-    if (picked) await loadLevels(picked);
-  }, [endSession, loadLevels]);
+  const refresh = useCallback(
+    async ({ quiet, latest }: Turn) => {
+      const content = await fetchContent();
+      if (!latest()) return;
+      if (!content.ok) {
+        if (content.reason === "signed_out") endSession();
+        else if (!quiet) setLevels({ state: "failed" });
+        return;
+      }
+      const list = content.content.tracks;
+      setTracks(list);
+      const picked =
+        list.find((item) => item.id === pickedId.current) ?? list[0] ?? null;
+      // Another track's levels never stay under this one's name
+      const same = picked?.id === pickedId.current;
+      pickedId.current = picked?.id ?? null;
+      setTrack(picked);
+      if (picked) await loadLevels(picked, { quiet: quiet && same, latest });
+    },
+    [endSession, loadLevels],
+  );
 
   useFocusEffect(
-    useCallback(() => {
-      void refresh();
-    }, [refresh]),
+    useCallback(
+      () => keepCurrent(AppState, (returned) => void reload(refresh, returned)),
+      [reload, refresh],
+    ),
   );
 
   return (
@@ -275,7 +286,7 @@ export default function SkillMap() {
           onPick={(picked) => {
             pickedId.current = picked.id;
             setTrack(picked);
-            void loadLevels(picked);
+            void reload((turn) => loadLevels(picked, turn));
           }}
         />
       )}
@@ -305,7 +316,7 @@ export default function SkillMap() {
             <Button
               label="Try again"
               variant="secondary"
-              onPress={() => void refresh()}
+              onPress={() => void reload(refresh)}
             />
           </View>
         )}

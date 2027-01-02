@@ -21,7 +21,7 @@ import {
 } from "@meritory/recall-client";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { AppState, StyleSheet, View } from "react-native";
 import { AppText } from "../components/app-text";
 import { Button } from "../components/button";
 import { CountSquares } from "../components/count-squares";
@@ -36,6 +36,7 @@ import { Scale } from "../components/scale";
 import { Screen } from "../components/screen";
 import { TextLink } from "../components/text-link";
 import { fetchContent, recallApi, recordApi } from "../lib/api";
+import { keepCurrent, newestLoad, type Turn } from "../lib/keep-current";
 import { useSession } from "../lib/session";
 import { useTheme } from "../lib/theme";
 import { deviceTimeZone, shownTimeZone } from "../lib/time-zone";
@@ -185,65 +186,76 @@ export default function Progress() {
   const { user, endSession } = useSession();
   const userId = user?.id ?? null;
   const [load, setLoad] = useState<Load>({ state: "loading" });
+  const [reload] = useState(newestLoad);
   const dropped = useDropped();
   const checkDropped = dropped.check;
 
-  const refresh = useCallback(async () => {
-    if (userId === null) return;
-    // Sent before the reads, so the record has every review that could be saved
-    if ((await sendHeld(userId)).state === "signed_out") {
-      endSession();
-      return;
-    }
-    const [content, progress, record, marks, stamps, me, held] =
-      await Promise.all([
-        fetchContent(),
-        recallApi.loadProgress(),
-        recordApi.readRecord(),
-        recordApi.readMarks(),
-        recordApi.readStamps(),
-        recallApi.loadMe(),
-        waitingReviews.count(userId),
-      ]);
-    if (!content.ok || !progress.ok) {
-      const signedOut =
-        (!content.ok && content.reason === "signed_out") ||
-        (!progress.ok && progress.reason === "signed_out");
-      if (signedOut) endSession();
-      else {
-        checkDropped();
-        setLoad({ state: "failed", waiting: held });
+  const refresh = useCallback(
+    async ({ quiet, latest }: Turn) => {
+      if (userId === null) return;
+      // Sent before the reads, so the record has every review that could be saved
+      if ((await sendHeld(userId)).state === "signed_out") {
+        endSession();
+        return;
       }
-      return;
-    }
-    // Only a held answer needs to know where today ends
-    const due = held > 0 ? await recallApi.loadDue() : null;
-    const { waiting, pending } = await heldReviews(
-      userId,
-      due?.ok ? due.data : null,
-    );
-    const { recall, tracks, gates, ranks } = progress.data;
-    checkDropped();
-    setLoad({
-      state: "ready",
-      recall,
-      gates,
-      rows: practiceRows(content.content.tracks, tracks),
-      ranks: rankRows(content.content.tracks, ranks),
-      tracks: namedTracks(content.content.tracks),
-      record: record.ok ? record.data : null,
-      marks: marks.ok ? marks.data : null,
-      stamps: stamps.ok ? stamps.data.stamps : null,
-      timeZone: me.ok ? me.data.timeZone : null,
-      pending,
-      waiting,
-    });
-  }, [userId, endSession, checkDropped]);
+      const [content, progress, record, marks, stamps, me, held] =
+        await Promise.all([
+          fetchContent(),
+          recallApi.loadProgress(),
+          recordApi.readRecord(),
+          recordApi.readMarks(),
+          recordApi.readStamps(),
+          recallApi.loadMe(),
+          waitingReviews.count(userId),
+        ]);
+      if (!latest()) return;
+      if (!content.ok || !progress.ok) {
+        const signedOut =
+          (!content.ok && content.reason === "signed_out") ||
+          (!progress.ok && progress.reason === "signed_out");
+        if (signedOut) endSession();
+        else {
+          checkDropped();
+          if (!quiet) setLoad({ state: "failed", waiting: held });
+        }
+        return;
+      }
+      // Only a held answer needs to know where today ends
+      const due = held > 0 ? await recallApi.loadDue() : null;
+      const { waiting, pending } = await heldReviews(
+        userId,
+        due?.ok ? due.data : null,
+      );
+      if (!latest()) return;
+      const { recall, tracks, gates, ranks } = progress.data;
+      checkDropped();
+      setLoad((now) => {
+        // A section that didn't load again keeps what it had
+        const shown = quiet && now.state === "ready" ? now : null;
+        return {
+          state: "ready",
+          recall,
+          gates,
+          rows: practiceRows(content.content.tracks, tracks),
+          ranks: rankRows(content.content.tracks, ranks),
+          tracks: namedTracks(content.content.tracks),
+          record: record.ok ? record.data : (shown?.record ?? null),
+          marks: marks.ok ? marks.data : (shown?.marks ?? null),
+          stamps: stamps.ok ? stamps.data.stamps : (shown?.stamps ?? null),
+          timeZone: me.ok ? me.data.timeZone : (shown?.timeZone ?? null),
+          pending,
+          waiting,
+        };
+      });
+    },
+    [userId, endSession, checkDropped],
+  );
 
   useFocusEffect(
-    useCallback(() => {
-      void refresh();
-    }, [refresh]),
+    useCallback(
+      () => keepCurrent(AppState, (returned) => void reload(refresh, returned)),
+      [reload, refresh],
+    ),
   );
 
   return (
@@ -287,7 +299,7 @@ export default function Progress() {
             variant="secondary"
             onPress={() => {
               setLoad({ state: "loading" });
-              void refresh();
+              void reload(refresh);
             }}
           />
         </View>

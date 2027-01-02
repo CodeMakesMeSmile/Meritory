@@ -11,7 +11,7 @@ import {
 } from "@meritory/recall-client";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { AppState, StyleSheet, View } from "react-native";
 import { AppText } from "../components/app-text";
 import { Button } from "../components/button";
 import { CountSquares } from "../components/count-squares";
@@ -19,6 +19,7 @@ import { Heading } from "../components/heading";
 import { Screen } from "../components/screen";
 import { TextLink } from "../components/text-link";
 import { recallApi } from "../lib/api";
+import { keepCurrent, newestLoad, type Turn } from "../lib/keep-current";
 import { useSession } from "../lib/session";
 import { useTheme } from "../lib/theme";
 
@@ -132,32 +133,39 @@ export default function Plan() {
   const router = useRouter();
   const { endSession } = useSession();
   const [load, setLoad] = useState<Load>({ state: "loading" });
+  const [reload] = useState(newestLoad);
 
-  const refresh = useCallback(async () => {
-    const jobs = await recallApi.loadJobs();
-    if (!jobs.ok) {
-      if (jobs.reason === "signed_out") endSession();
-      else setLoad({ state: "failed" });
-      return;
-    }
-    const active = jobs.data.jobs.find((job) => job.active);
-    if (!active) {
-      setLoad({ state: "none" });
-      return;
-    }
-    const plan = await recallApi.loadPlan(active.id);
-    if (!plan.ok) {
-      if (plan.reason === "signed_out") endSession();
-      else setLoad({ state: "failed" });
-      return;
-    }
-    setLoad({ state: "ready", plan: plan.data });
-  }, [endSession]);
+  const refresh = useCallback(
+    async ({ quiet, latest }: Turn) => {
+      const jobs = await recallApi.loadJobs();
+      if (!latest()) return;
+      if (!jobs.ok) {
+        if (jobs.reason === "signed_out") endSession();
+        else if (!quiet) setLoad({ state: "failed" });
+        return;
+      }
+      const active = jobs.data.jobs.find((job) => job.active);
+      if (!active) {
+        setLoad({ state: "none" });
+        return;
+      }
+      const plan = await recallApi.loadPlan(active.id);
+      if (!latest()) return;
+      if (!plan.ok) {
+        if (plan.reason === "signed_out") endSession();
+        else if (!quiet) setLoad({ state: "failed" });
+        return;
+      }
+      setLoad({ state: "ready", plan: plan.data });
+    },
+    [endSession],
+  );
 
   useFocusEffect(
-    useCallback(() => {
-      void refresh();
-    }, [refresh]),
+    useCallback(
+      () => keepCurrent(AppState, (returned) => void reload(refresh, returned)),
+      [reload, refresh],
+    ),
   );
 
   return (
@@ -194,7 +202,7 @@ export default function Plan() {
             variant="secondary"
             onPress={() => {
               setLoad({ state: "loading" });
-              void refresh();
+              void reload(refresh);
             }}
           />
         </View>
