@@ -134,7 +134,7 @@ function YesNo({
         {[true, false].map((option) => (
           <label
             key={String(option)}
-            className={`flex h-control cursor-pointer items-center gap-3 border px-4 has-focus-visible:shadow-(--focus-ring) ${
+            className={`focus-ring-within flex h-control cursor-pointer items-center gap-3 border px-4 ${
               value === option ? "border-accent bg-sunken" : "border-border"
             }`}
           >
@@ -791,7 +791,7 @@ export function Debrief(props: DebriefProps) {
               return (
                 <label
                   key={cause.value}
-                  className={`flex min-h-control cursor-pointer items-center gap-3 border px-3 py-2 has-focus-visible:shadow-(--focus-ring) ${
+                  className={`focus-ring-within flex min-h-control cursor-pointer items-center gap-3 border px-3 py-2 ${
                     picked ? "border-accent bg-sunken" : "border-border"
                   }`}
                 >

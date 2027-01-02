@@ -15,7 +15,7 @@ import type { PasswordCheck } from "@meritory/password";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useRef, useState } from "react";
-import { Button, linkClass } from "@/components/button";
+import { Button, shortLinkClass } from "@/components/button";
 import { OrDivider, ProviderButtons } from "@/components/provider-buttons";
 import { StrengthMeter } from "@/components/strength-meter";
 import { TextField } from "@/components/text-field";
@@ -159,7 +159,7 @@ export function SignUpForm({
         <h1 className="text-display">Create your account</h1>
         <p className="flex items-center gap-1 text-small text-secondary">
           Already have an account?
-          <Link href="/sign-in" className={linkClass}>
+          <Link href="/sign-in" className={shortLinkClass}>
             Sign in
           </Link>
         </p>
@@ -228,7 +228,7 @@ export function SignUpForm({
         trailing={
           <button
             type="button"
-            className={linkClass}
+            className={shortLinkClass}
             aria-label={showPassword ? "Hide password" : "Show password"}
             onClick={() => setShowPassword((shown) => !shown)}
           >

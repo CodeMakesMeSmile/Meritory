@@ -61,7 +61,7 @@ function SkillRow({ skill }: { skill: SkillView }) {
   const id = useId();
   return (
     <li className="flex flex-col">
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 md:grid-cols-[minmax(0,28rem)_6.75rem_3.25rem] md:gap-x-0">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 md:grid-cols-[minmax(0,27rem)_6.75rem_3.25rem]">
         <button
           type="button"
           aria-expanded={open}
@@ -114,7 +114,7 @@ function ChapterRow({ chapter }: { chapter: ChapterView }) {
   const id = useId();
   return (
     <li className="flex flex-col">
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 md:grid-cols-[minmax(0,29.25rem)_6.75rem_3.25rem] md:gap-x-0">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 md:grid-cols-[minmax(0,28.25rem)_6.75rem_3.25rem]">
         <button
           type="button"
           aria-expanded={open}

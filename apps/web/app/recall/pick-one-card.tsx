@@ -149,7 +149,7 @@ export function PickOneCard({
           {options.map((option, at) => (
             <label
               key={option.text}
-              className={`flex min-h-control cursor-pointer items-center gap-3 border px-3 py-2 has-focus-visible:shadow-(--focus-ring) ${
+              className={`focus-ring-within flex min-h-control cursor-pointer items-center gap-3 border px-3 py-2 ${
                 picked === at ? "border-accent bg-sunken" : "border-border"
               }`}
             >

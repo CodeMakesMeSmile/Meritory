@@ -49,6 +49,22 @@ describe("Passkeys", () => {
   });
 });
 
+describe("Short links and Show", () => {
+  const classOf = (html: string, text: string) =>
+    html.match(new RegExp(`class="([^"]*)"[^>]*>${text}<`))?.[1];
+
+  it("have a full touch area on sign in and sign up", async () => {
+    const signInHtml = await signIn({});
+    for (const text of ["Create an account", "Forgot password\\?", "Show"]) {
+      expect(classOf(signInHtml, text)).toContain("touch-area");
+    }
+    const signUpHtml = await signUp();
+    for (const text of ["Sign in", "Show"]) {
+      expect(classOf(signUpHtml, text)).toContain("touch-area");
+    }
+  });
+});
+
 describe("GitHub and Google buttons", () => {
   it("sit above the email form on sign in", async () => {
     const html = await signIn({});

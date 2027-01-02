@@ -5,7 +5,6 @@ import {
   PROVIDER_LABELS,
   waitMessage,
 } from "@meritory/contracts/sign-in-messages";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   createContext,
@@ -15,8 +14,9 @@ import {
   useState,
 } from "react";
 import { Alert } from "@/components/alert";
-import { Button, linkClass } from "@/components/button";
+import { Button } from "@/components/button";
 import { Dialog } from "@/components/dialog";
+import { ForgotPasswordLink } from "@/components/forgot-password-link";
 import { ProviderButtons } from "@/components/provider-buttons";
 import { ShowButton } from "@/components/show-button";
 import { TextField } from "@/components/text-field";
@@ -179,11 +179,7 @@ export function ConfirmItsYou({
             setPassword(event.target.value);
             setError(undefined);
           }}
-          aside={
-            <Link href="/forgot-password" className={linkClass}>
-              Forgot password?
-            </Link>
-          }
+          aside={<ForgotPasswordLink />}
           trailing={
             <ShowButton
               shown={shown}

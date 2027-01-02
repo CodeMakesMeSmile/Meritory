@@ -1,4 +1,4 @@
-import { linkClass } from "./button";
+import { shortLinkClass } from "./button";
 
 /** Shows or hides a password field's text */
 export function ShowButton({
@@ -13,7 +13,7 @@ export function ShowButton({
   return (
     <button
       type="button"
-      className={linkClass}
+      className={shortLinkClass}
       aria-label={`${shown ? "Hide" : "Show"} ${what}`}
       onClick={onToggle}
     >

@@ -37,7 +37,7 @@ export function ScoreCriteria({
           return (
             <label
               key={value}
-              className={`flex min-h-control cursor-pointer items-start gap-3 border px-3 py-3 has-focus-visible:shadow-(--focus-ring) ${
+              className={`focus-ring-within flex min-h-control cursor-pointer items-start gap-3 border px-3 py-3 ${
                 picked ? "border-accent bg-sunken" : "border-border"
               }`}
             >

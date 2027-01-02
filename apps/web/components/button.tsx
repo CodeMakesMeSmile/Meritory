@@ -1,13 +1,14 @@
 import type { ButtonHTMLAttributes, Ref } from "react";
 
+// A filled button needs a border in high contrast mode, where fills go
 const STYLES = {
-  primary: "bg-accent text-on-accent",
+  primary: "bg-accent text-on-accent forced-colors:border",
   secondary: "border border-border bg-card text-primary",
   danger: "border border-danger bg-card text-danger",
 } as const;
 
 const WAITING_STYLES = {
-  primary: "cursor-not-allowed bg-track text-secondary",
+  primary: "cursor-not-allowed bg-track text-secondary forced-colors:border",
   secondary:
     "cursor-not-allowed border border-border-subtle bg-card text-secondary",
   danger:
@@ -48,5 +49,8 @@ export function Button({
   );
 }
 
-/** Gold text link, at least 24px tall */
+/** Gold text link. On its own it's only as tall as its text. */
 export const linkClass = "focus-ring text-link text-gold hover:underline";
+
+/** A gold text link that stands alone, with a 44px touch area around the text */
+export const shortLinkClass = `${linkClass} touch-area`;

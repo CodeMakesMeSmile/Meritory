@@ -14,7 +14,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useRef, useState } from "react";
 import { Alert } from "@/components/alert";
-import { Button, buttonClass, linkClass } from "@/components/button";
+import { Button, buttonClass, shortLinkClass } from "@/components/button";
+import { ForgotPasswordLink } from "@/components/forgot-password-link";
 import { OrDivider, ProviderButtons } from "@/components/provider-buttons";
 import { TextField } from "@/components/text-field";
 import { authClient } from "@/lib/auth-client";
@@ -140,7 +141,7 @@ export function SignInForm({
         <h1 className="text-display">Sign in</h1>
         <p className="flex items-center gap-1 text-small text-secondary">
           New to Meritory?
-          <Link href="/sign-up" className={linkClass}>
+          <Link href="/sign-up" className={shortLinkClass}>
             Create an account
           </Link>
         </p>
@@ -259,15 +260,11 @@ export function SignInForm({
         autoComplete="current-password"
         value={password}
         onChange={(event) => change("password", event.target.value)}
-        aside={
-          <Link href="/forgot-password" className={linkClass}>
-            Forgot password?
-          </Link>
-        }
+        aside={<ForgotPasswordLink />}
         trailing={
           <button
             type="button"
-            className={linkClass}
+            className={shortLinkClass}
             aria-label={showPassword ? "Hide password" : "Show password"}
             onClick={() => setShowPassword((shown) => !shown)}
           >

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { AuthShell } from "@/components/auth-shell";
-import { linkClass } from "@/components/button";
+import { shortLinkClass } from "@/components/button";
 import { ForgotPasswordForm } from "../forgot-password/forgot-password-form";
 import { ResetPasswordForm } from "./reset-password-form";
 
@@ -48,7 +48,7 @@ export default async function ResetPasswordPage(props: PageProps) {
             </p>
           </div>
           <ForgotPasswordForm submitLabel="Send a new link" />
-          <Link href="/sign-in" className={`${linkClass} self-start`}>
+          <Link href="/sign-in" className={`${shortLinkClass} self-start`}>
             Back to sign in
           </Link>
         </div>

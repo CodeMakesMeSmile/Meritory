@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { AuthShell } from "@/components/auth-shell";
-import { linkClass } from "@/components/button";
+import { shortLinkClass } from "@/components/button";
 import { Resend } from "./resend";
 import { SentTo } from "./sent-to";
 
@@ -17,10 +17,10 @@ export default function CheckEmailPage() {
         </div>
         <Resend />
         <div className="flex gap-5">
-          <Link href="/sign-up" className={linkClass}>
+          <Link href="/sign-up" className={shortLinkClass}>
             Use a different email
           </Link>
-          <Link href="/sign-in" className={linkClass}>
+          <Link href="/sign-in" className={shortLinkClass}>
             Back to sign in
           </Link>
         </div>
