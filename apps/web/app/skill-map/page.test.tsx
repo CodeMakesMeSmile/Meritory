@@ -180,6 +180,17 @@ describe("Skill map", () => {
     );
   });
 
+  it("keeps a gap between titles and squares at every width", async () => {
+    const rows = (await page()).match(
+      /class="grid grid-cols[^"]*auto\][^"]*"/g,
+    );
+    expect(rows?.length).toBeGreaterThan(1);
+    for (const row of rows ?? []) {
+      expect(row).toContain(" gap-x-4");
+      expect(row).not.toContain("md:gap-x");
+    }
+  });
+
   it("opens the track in the address, and the first for one it doesn't know", async () => {
     const chosen = await page({ track: "system-design" });
     expect(chosen).toMatch(
