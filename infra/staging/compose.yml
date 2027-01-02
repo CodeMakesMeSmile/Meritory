@@ -11,7 +11,7 @@ x-logging: &logging
 
 services:
   postgres:
-    image: postgres:18.7-alpine
+    image: postgres:19.0-alpine
     # Small buffers, since the whole server has 1 GB
     command:
       ["postgres", "-c", "shared_buffers=32MB", "-c", "max_connections=40"]
