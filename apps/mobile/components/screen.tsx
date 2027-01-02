@@ -33,6 +33,8 @@ export function Screen({
             {
               paddingTop: insets.top + space[6],
               paddingBottom: insets.bottom + space[8],
+              paddingLeft: insets.left + space[4],
+              paddingRight: insets.right + space[4],
             },
           ]}
         >
@@ -46,6 +48,6 @@ export function Screen({
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  body: { paddingHorizontal: space[4], gap: space[8] },
+  body: { gap: space[8] },
   content: { gap: space[5] },
 });

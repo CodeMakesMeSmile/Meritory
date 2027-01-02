@@ -56,6 +56,8 @@ export function TextField({
           ref={inputRef}
           accessibilityLabel={label}
           accessibilityHint={error}
+          // Sideways, Android would otherwise hide the label and the error
+          disableFullscreenUI
           selectionColor={theme.textPrimary}
           style={[styles.input, { color: theme.textPrimary }]}
           onFocus={(event) => {

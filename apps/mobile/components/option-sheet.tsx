@@ -31,7 +31,13 @@ export function OptionSheet({
     options.findIndex((option) => option.value === value),
   );
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
+    <Modal
+      visible
+      transparent
+      animationType="slide"
+      supportedOrientations={["portrait", "landscape"]}
+      onRequestClose={onClose}
+    >
       <Pressable
         style={styles.scrim}
         accessibilityLabel={`Close ${title.toLowerCase()}`}
@@ -46,6 +52,8 @@ export function OptionSheet({
             backgroundColor: theme.bgCard,
             borderTopColor: theme.borderDefault,
             paddingBottom: insets.bottom + space[4],
+            paddingLeft: insets.left + space[4],
+            paddingRight: insets.right + space[4],
           },
         ]}
       >
@@ -95,7 +103,6 @@ const styles = StyleSheet.create({
     gap: space[2],
     borderTopWidth: 1,
     paddingTop: space[4],
-    paddingHorizontal: space[4],
   },
   header: {
     minHeight: touchTarget,
