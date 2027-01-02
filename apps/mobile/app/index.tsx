@@ -446,25 +446,49 @@ export default function Home() {
 
   return (
     <Screen>
-      <Heading title="Today">
-        <AppText variant="small" color="textSecondary">
-          {today()}
-        </AppText>
-        {sampleOnly && (
+      <View style={styles.top}>
+        <Heading title="Today">
           <AppText variant="small" color="textSecondary">
-            {SAMPLE_NOTE}
+            {today()}
           </AppText>
+          {sampleOnly && (
+            <AppText variant="small" color="textSecondary">
+              {SAMPLE_NOTE}
+            </AppText>
+          )}
+          {ready && (
+            <View style={styles.pages}>
+              {hasPlan && (
+                <TextLink
+                  label="Your plan"
+                  onPress={() => router.push("/plan")}
+                />
+              )}
+              <TextLink
+                label="Progress"
+                onPress={() => router.push("/progress")}
+              />
+              <TextLink
+                label="Mistakes"
+                onPress={() => router.push("/mistakes")}
+              />
+              <TextLink
+                label="Settings"
+                onPress={() => router.push("/settings")}
+              />
+            </View>
+          )}
+        </Heading>
+        {linked && <Alert tone="success" text={linked} />}
+        <DroppedNotice dropped={dropped} waiting={waiting} />
+        {ready && (ready.record || ready.waiting > 0) && (
+          <ThisWeek
+            record={ready.record}
+            pending={ready.pending}
+            waiting={ready.waiting}
+          />
         )}
-      </Heading>
-      {linked && <Alert tone="success" text={linked} />}
-      <DroppedNotice dropped={dropped} waiting={waiting} />
-      {ready && (ready.record || ready.waiting > 0) && (
-        <ThisWeek
-          record={ready.record}
-          pending={ready.pending}
-          waiting={ready.waiting}
-        />
-      )}
+      </View>
 
       {load.state === "loading" && (
         <View style={styles.block}>
@@ -530,7 +554,13 @@ export default function Home() {
       )}
 
       {ready && items.length > 0 && (
-        <View style={styles.block}>
+        <View
+          style={[
+            styles.block,
+            styles.rule,
+            { borderTopColor: theme.borderSubtle },
+          ]}
+        >
           <TodayList
             today={ready.today}
             chapters={allChapters(ready.content)}
@@ -586,16 +616,6 @@ export default function Home() {
         </View>
       )}
 
-      {ready && (
-        <View style={styles.links}>
-          {hasPlan && (
-            <TextLink label="Your plan" onPress={() => router.push("/plan")} />
-          )}
-          <TextLink label="Progress" onPress={() => router.push("/progress")} />
-          <TextLink label="Mistakes" onPress={() => router.push("/mistakes")} />
-          <TextLink label="Settings" onPress={() => router.push("/settings")} />
-        </View>
-      )}
       <Button
         label={leaving ? "Signing out" : "Sign out"}
         variant="secondary"
@@ -635,6 +655,9 @@ export default function Home() {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  top: { gap: space[5] },
+  // Large text or a narrow phone puts the last links on a second row
+  pages: { flexDirection: "row", flexWrap: "wrap", columnGap: space[6] },
   block: { gap: space[3] },
   tight: { gap: space[1] },
   section: { gap: space[3] },
