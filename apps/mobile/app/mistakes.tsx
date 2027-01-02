@@ -9,7 +9,7 @@ import {
 import * as Linking from "expo-linking";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { AppState, StyleSheet, View } from "react-native";
 import { AppText } from "../components/app-text";
 import { Button } from "../components/button";
 import { DueTag } from "../components/due-tag";
@@ -17,6 +17,7 @@ import { Heading } from "../components/heading";
 import { Screen } from "../components/screen";
 import { TextLink } from "../components/text-link";
 import { fetchContent, recallApi } from "../lib/api";
+import { keepCurrent, newestLoad, type Turn } from "../lib/keep-current";
 import { CHECK_ON_WEB, phoneRows } from "../lib/mistakes";
 import { withoutHeld } from "../lib/saved-mistakes";
 import { useSession } from "../lib/session";
@@ -109,41 +110,48 @@ export default function Mistakes() {
   const { user, endSession } = useSession();
   const userId = user?.id ?? null;
   const [load, setLoad] = useState<Load>({ state: "loading" });
+  const [reload] = useState(newestLoad);
 
-  const refresh = useCallback(async () => {
-    if (userId === null) return;
-    // Sent before the reads, so each step counts every answer that could be saved
-    if ((await sendHeld(userId)).state === "signed_out") {
-      endSession();
-      return;
-    }
-    const [content, mistakes] = await Promise.all([
-      fetchContent(),
-      recallApi.loadMistakes(),
-    ]);
-    if (!content.ok || !mistakes.ok) {
-      const signedOut =
-        (!content.ok && content.reason === "signed_out") ||
-        (!mistakes.ok && mistakes.reason === "signed_out");
-      if (signedOut) endSession();
-      else setLoad({ state: "failed" });
-      return;
-    }
-    const list = mistakes.data.mistakes;
-    const { recalls } = await waitingReviews.held(userId, true);
-    setLoad({
-      state: "ready",
-      rows: phoneRows(list, content.content),
-      open: openLine(list),
-      recalls: recallsDue(withoutHeld(list, recalls)).length,
-    });
-  }, [userId, endSession]);
+  const refresh = useCallback(
+    async ({ quiet, latest }: Turn) => {
+      if (userId === null) return;
+      // Sent before the reads, so each step counts every answer that could be saved
+      if ((await sendHeld(userId)).state === "signed_out") {
+        endSession();
+        return;
+      }
+      const [content, mistakes] = await Promise.all([
+        fetchContent(),
+        recallApi.loadMistakes(),
+      ]);
+      if (!latest()) return;
+      if (!content.ok || !mistakes.ok) {
+        const signedOut =
+          (!content.ok && content.reason === "signed_out") ||
+          (!mistakes.ok && mistakes.reason === "signed_out");
+        if (signedOut) endSession();
+        else if (!quiet) setLoad({ state: "failed" });
+        return;
+      }
+      const list = mistakes.data.mistakes;
+      const { recalls } = await waitingReviews.held(userId, true);
+      if (!latest()) return;
+      setLoad({
+        state: "ready",
+        rows: phoneRows(list, content.content),
+        open: openLine(list),
+        recalls: recallsDue(withoutHeld(list, recalls)).length,
+      });
+    },
+    [userId, endSession],
+  );
 
   // Runs again on the way back from a sitting, so the steps are current
   useFocusEffect(
-    useCallback(() => {
-      void refresh();
-    }, [refresh]),
+    useCallback(
+      () => keepCurrent(AppState, (returned) => void reload(refresh, returned)),
+      [reload, refresh],
+    ),
   );
 
   return (
@@ -180,7 +188,7 @@ export default function Mistakes() {
             variant="secondary"
             onPress={() => {
               setLoad({ state: "loading" });
-              void refresh();
+              void reload(refresh);
             }}
           />
         </View>

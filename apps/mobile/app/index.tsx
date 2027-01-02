@@ -35,6 +35,7 @@ import { TextLink } from "../components/text-link";
 import { useAnnounced } from "../lib/announced";
 import { recallApi, recordApi } from "../lib/api";
 import { webOrigin } from "../lib/auth-client";
+import { keepCurrent, newestLoad, type Turn } from "../lib/keep-current";
 import { loadOffline, onlineLimit } from "../lib/offline";
 import {
   needsConnection,
@@ -328,8 +329,7 @@ export default function Home() {
   const dropped = useDropped();
   const checkDropped = dropped.check;
 
-  /** Goes up with each load, so an older one that ends late changes nothing */
-  const run = useRef(0);
+  const [reload] = useState(newestLoad);
   /** When what's showing is out of date, which offline is every time the app comes back */
   const staleAt = useRef(0);
 
@@ -348,14 +348,14 @@ export default function Home() {
   }
 
   const showOffline = useCallback(
-    async (mine: number) => {
+    async (latest: Turn["latest"]) => {
       if (userId === null) return;
       const offline = await loadOffline(userId);
       const waiting =
         offline.state === "ready"
           ? offline.waiting
           : await waitingReviews.count(userId);
-      if (mine !== run.current) return;
+      if (!latest()) return;
       staleAt.current = 0;
       checkDropped();
       if (offline.state === "over") endWeek();
@@ -369,67 +369,76 @@ export default function Home() {
     [userId, online, endWeek, checkDropped],
   );
 
-  const refresh = useCallback(async () => {
-    if (userId === null) return;
-    run.current += 1;
-    const mine = run.current;
-    const began = savedWeek.began();
-    // Held reviews go first, so the record counts every one that can be saved
-    if ((await sendHeld(userId)).state === "signed_out") {
-      endSession();
-      return;
-    }
-    const sync = Promise.all([
-      syncWeek(userId, began),
-      recallApi.loadJobs(),
-      recordApi.readRecord(),
-    ]);
-    const loaded = await within(sync, await onlineLimit(userId), null);
-    if (mine !== run.current) return;
-    if (!loaded) {
-      await showOffline(mine);
-      return;
-    }
-    const [{ content, due, today, me }, jobs, record] = loaded;
-    // Extra, so Home still works when it doesn't load
-    setSampleOnly(me.ok && me.data.lessons === false);
-    // Home still works when the jobs list doesn't load
-    setHasPlan(jobs.ok && jobs.data.jobs.some((job) => job.active));
-    if (!content.ok || !due.ok || !today.ok) {
-      const signedOut =
-        (!content.ok && content.reason === "signed_out") ||
-        (!due.ok && due.reason === "signed_out") ||
-        (!today.ok && today.reason === "signed_out");
-      if (signedOut) endSession();
-      else await showOffline(mine);
-      return;
-    }
-    const { waiting, pending } = await heldReviews(userId, due.data);
-    if (mine !== run.current) return;
-    staleAt.current = Date.parse(due.data.dayEndsAt);
-    checkDropped();
-    setLoad({
-      state: "ready",
-      content: content.content,
-      due: due.data,
-      today: today.data,
-      record: record.ok ? record.data : null,
-      pending,
-      waiting,
-    });
-  }, [userId, endSession, showOffline, checkDropped]);
+  const refresh = useCallback(
+    async (turn: Turn) => {
+      if (userId === null) return;
+      const { latest } = turn;
+      // Offline, or once the day has ended, the saved week has to take over
+      const quiet = turn.quiet && online && Date.now() < staleAt.current;
+      const began = savedWeek.began();
+      // Held reviews go first, so the record counts every one that can be saved
+      if ((await sendHeld(userId)).state === "signed_out") {
+        endSession();
+        return;
+      }
+      const sync = Promise.all([
+        syncWeek(userId, began),
+        recallApi.loadJobs(),
+        recordApi.readRecord(),
+      ]);
+      const loaded = await within(sync, await onlineLimit(userId), null);
+      if (!latest()) return;
+      if (!loaded) {
+        if (quiet) checkDropped();
+        else await showOffline(latest);
+        return;
+      }
+      const [{ content, due, today, me }, jobs, record] = loaded;
+      if (!content.ok || !due.ok || !today.ok) {
+        const signedOut =
+          (!content.ok && content.reason === "signed_out") ||
+          (!due.ok && due.reason === "signed_out") ||
+          (!today.ok && today.reason === "signed_out");
+        if (signedOut) endSession();
+        else if (quiet) checkDropped();
+        else await showOffline(latest);
+        return;
+      }
+      const { waiting, pending } = await heldReviews(userId, due.data);
+      if (!latest()) return;
+      // Extras, so Home still works when one doesn't load
+      setSampleOnly((now) =>
+        me.ok ? me.data.lessons === false : quiet && now,
+      );
+      setHasPlan((now) =>
+        jobs.ok ? jobs.data.jobs.some((job) => job.active) : quiet && now,
+      );
+      staleAt.current = Date.parse(due.data.dayEndsAt);
+      checkDropped();
+      setLoad((now) => ({
+        state: "ready",
+        content: content.content,
+        due: due.data,
+        today: today.data,
+        record: record.ok
+          ? record.data
+          : quiet && now.state === "ready"
+            ? now.record
+            : null,
+        pending,
+        waiting,
+      }));
+    },
+    [userId, online, endSession, showOffline, checkDropped],
+  );
 
   // Runs again on the way back from a sitting and when the connection comes or
   // goes, so the counts are current
   useFocusEffect(
-    useCallback(() => {
-      void refresh();
-      // The day can end while the app waits in the background
-      const returned = AppState.addEventListener("change", (state) => {
-        if (state === "active" && Date.now() >= staleAt.current) void refresh();
-      });
-      return () => returned.remove();
-    }, [refresh, online]),
+    useCallback(
+      () => keepCurrent(AppState, (returned) => void reload(refresh, returned)),
+      [reload, refresh],
+    ),
   );
 
   const ready = load.state === "ready" ? load : null;
@@ -488,7 +497,10 @@ export default function Home() {
             {/* With no connection, Today loads by itself once there is one */}
             {load.connected && (
               <View style={styles.links}>
-                <TextLink label="Try again" onPress={() => void refresh()} />
+                <TextLink
+                  label="Try again"
+                  onPress={() => void reload(refresh)}
+                />
               </View>
             )}
           </View>
@@ -523,7 +535,7 @@ export default function Home() {
             variant="secondary"
             onPress={() => {
               setLoad({ state: "loading" });
-              void refresh();
+              void reload(refresh);
             }}
           />
         </View>
