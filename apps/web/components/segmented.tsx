@@ -11,6 +11,10 @@ export interface Segment<T extends string> {
   suggested?: boolean;
 }
 
+// Each choice keeps at least 44px, and larger text means fewer in a row
+const STRETCHED =
+  "grid grid-cols-2 @min-[9.5rem]:grid-cols-3 @min-[12.5rem]:grid-cols-4 @min-[22rem]:grid-cols-7";
+
 /**
  * Options in a row that work as radio buttons, so arrow keys move between
  * them and the focus ring sits on the option
@@ -30,7 +34,7 @@ export function Segmented<T extends string>({
   segments: readonly Segment<T>[];
   value: T;
   onChange: (value: T) => void;
-  /** Shares the full width between the options, for a long row of short ones */
+  /** Shares the full width between seven short options, in rows when it's narrow */
   stretch?: boolean;
   /** For a card whose heading already names the choice */
   labelHidden?: boolean;
@@ -39,7 +43,7 @@ export function Segmented<T extends string>({
   const hintId = useId();
   return (
     <fieldset
-      className="flex flex-col gap-2"
+      className="flex min-w-0 flex-col gap-2"
       aria-describedby={hint ? hintId : undefined}
     >
       <legend
@@ -47,42 +51,44 @@ export function Segmented<T extends string>({
       >
         {label}
       </legend>
-      <div
-        className={`flex w-full gap-1 bg-sunken p-1 ${stretch ? "" : "sm:w-fit"}`}
-      >
-        {segments.map((segment) => {
-          const picked = segment.value === value;
-          return (
-            <label
-              key={segment.value}
-              className={`flex min-h-control flex-1 cursor-pointer flex-col items-center justify-center py-1 text-center text-small has-focus-visible:shadow-(--focus-ring) ${
-                stretch ? "px-1" : "px-4 sm:w-32 sm:flex-none"
-              } ${
-                picked
-                  ? "bg-card font-semibold text-primary"
-                  : "text-secondary hover:text-primary"
-              }`}
-            >
-              <input
-                type="radio"
-                name={name}
-                value={segment.value}
-                checked={picked}
-                onChange={() => onChange(segment.value)}
-                className="sr-only"
-              />
-              <span>{segment.label}</span>
-              {segment.detail && (
-                <span className="font-normal text-secondary">
-                  {segment.detail}
-                </span>
-              )}
-              {segment.suggested && (
-                <span className="font-normal text-secondary">suggested</span>
-              )}
-            </label>
-          );
-        })}
+      <div className={stretch ? "@container" : undefined}>
+        <div
+          className={`w-full gap-1 bg-sunken p-1 ${stretch ? STRETCHED : "flex flex-wrap sm:w-fit"}`}
+        >
+          {segments.map((segment) => {
+            const picked = segment.value === value;
+            return (
+              <label
+                key={segment.value}
+                className={`flex min-h-control flex-1 cursor-pointer flex-col items-center justify-center py-1 text-center text-small has-focus-visible:shadow-(--focus-ring) ${
+                  stretch ? "px-1" : "px-4 sm:w-32 sm:flex-none"
+                } ${
+                  picked
+                    ? "bg-card font-semibold text-primary"
+                    : "text-secondary hover:text-primary"
+                }`}
+              >
+                <input
+                  type="radio"
+                  name={name}
+                  value={segment.value}
+                  checked={picked}
+                  onChange={() => onChange(segment.value)}
+                  className="sr-only"
+                />
+                <span>{segment.label}</span>
+                {segment.detail && (
+                  <span className="font-normal text-secondary">
+                    {segment.detail}
+                  </span>
+                )}
+                {segment.suggested && (
+                  <span className="font-normal text-secondary">suggested</span>
+                )}
+              </label>
+            );
+          })}
+        </div>
       </div>
       {hint && (
         <p id={hintId} className="text-small text-secondary">

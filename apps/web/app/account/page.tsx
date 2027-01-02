@@ -31,7 +31,7 @@ export default async function AccountPage({
     <main className="graph-paper min-h-screen px-4 py-12">
       <KeepSession />
       <div className="mx-auto flex w-full max-w-180 flex-col gap-6">
-        <div className="flex items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-4">
           <LogoLockup />
           <Link href="/" className={shortLinkClass}>
             Home
