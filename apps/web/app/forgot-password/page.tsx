@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { AuthShell } from "@/components/auth-shell";
-import { linkClass } from "@/components/button";
+import { shortLinkClass } from "@/components/button";
 import { ForgotPasswordForm } from "./forgot-password-form";
 
 export const metadata: Metadata = { title: "Reset your password · Meritory" };
@@ -17,7 +17,7 @@ export default function ForgotPasswordPage() {
           </p>
         </div>
         <ForgotPasswordForm submitLabel="Send reset link" />
-        <Link href="/sign-in" className={`${linkClass} self-start`}>
+        <Link href="/sign-in" className={`${shortLinkClass} self-start`}>
           Back to sign in
         </Link>
       </div>

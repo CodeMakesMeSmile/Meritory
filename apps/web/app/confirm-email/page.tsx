@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AuthShell } from "@/components/auth-shell";
-import { linkClass } from "@/components/button";
+import { shortLinkClass } from "@/components/button";
 import { type ConfirmKind, failedUrl } from "@/lib/confirm-email";
 import { ConfirmForm } from "./confirm-form";
 
@@ -46,7 +46,7 @@ export default async function ConfirmEmailPage({ searchParams }: PageProps) {
           <p className="text-body text-secondary">{text}</p>
         </div>
         <ConfirmForm token={token} kind={kind} />
-        <Link href="/sign-in" className={`${linkClass} self-start`}>
+        <Link href="/sign-in" className={`${shortLinkClass} self-start`}>
           Back to sign in
         </Link>
       </div>

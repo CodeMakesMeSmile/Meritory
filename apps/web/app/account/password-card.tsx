@@ -9,11 +9,11 @@ import {
   waitMessage,
 } from "@meritory/contracts/sign-in-messages";
 import type { PasswordCheck } from "@meritory/password";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useRef, useState } from "react";
 import { Alert } from "@/components/alert";
-import { Button, linkClass } from "@/components/button";
+import { Button } from "@/components/button";
+import { ForgotPasswordLink } from "@/components/forgot-password-link";
 import { ShowButton } from "@/components/show-button";
 import { StrengthMeter } from "@/components/strength-meter";
 import { TextField } from "@/components/text-field";
@@ -185,11 +185,7 @@ export function PasswordCard({
           error={errors.current}
           value={values.current}
           onChange={(event) => update("current", event.target.value)}
-          aside={
-            <Link href="/forgot-password" className={linkClass}>
-              Forgot password?
-            </Link>
-          }
+          aside={<ForgotPasswordLink />}
           trailing={
             <ShowButton
               shown={shown.current}

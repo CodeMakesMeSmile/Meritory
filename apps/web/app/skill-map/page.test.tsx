@@ -174,6 +174,12 @@ describe("Skill map", () => {
     expect(api.asked).toEqual(["dsa"]);
   });
 
+  it("gives short track names a full touch area", async () => {
+    expect(await page()).toMatch(
+      /<a [^>]*class="[^"]*touch-area[^"]*"[^>]*>DSA</,
+    );
+  });
+
   it("opens the track in the address, and the first for one it doesn't know", async () => {
     const chosen = await page({ track: "system-design" });
     expect(chosen).toMatch(

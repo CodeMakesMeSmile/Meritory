@@ -6,7 +6,7 @@ import {
   waitMessage,
 } from "@meritory/contracts/sign-in-messages";
 import { type FormEvent, type Ref, useEffect, useRef, useState } from "react";
-import { Button, linkClass } from "@/components/button";
+import { Button, shortLinkClass } from "@/components/button";
 import { TextField } from "@/components/text-field";
 import { renamePasskey } from "@/lib/account-api";
 import { Row } from "./card";
@@ -166,7 +166,7 @@ function PasskeyRow({
             <button
               ref={rename}
               type="button"
-              className={linkClass}
+              className={shortLinkClass}
               aria-label={`Rename ${name}`}
               disabled={busy !== null}
               onClick={() => onName(id)}
@@ -285,7 +285,7 @@ function NameForm({
       </div>
       <button
         type="button"
-        className={`${linkClass} self-start`}
+        className={`${shortLinkClass} self-start`}
         onClick={onClose}
       >
         {isNew ? "Keep this name" : "Cancel"}

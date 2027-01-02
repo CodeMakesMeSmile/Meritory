@@ -144,6 +144,20 @@ body {
     outline: none;
     box-shadow: var(--focus-ring);
   }
+
+  /* At least 44px each way around short text, without moving anything */
+  .touch-area {
+    position: relative;
+  }
+  .touch-area::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(100%, var(--control-height));
+    height: max(100%, var(--control-height));
+    transform: translate(-50%, calc(-50% + var(--touch-shift, 0px)));
+  }
 }
 
 /* A seal inked onto the page. Multiply leaves a grey disc in dark mode, so dark blends normally. */

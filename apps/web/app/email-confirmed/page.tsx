@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { AuthShell } from "@/components/auth-shell";
-import { buttonClass, linkClass } from "@/components/button";
+import { buttonClass, shortLinkClass } from "@/components/button";
 import { ExpiredLinkForm } from "./expired-link-form";
 
 interface PageProps {
@@ -32,7 +32,7 @@ export default async function EmailConfirmedPage({ searchParams }: PageProps) {
             </p>
           </div>
           <ExpiredLinkForm />
-          <Link href="/sign-in" className={`${linkClass} self-start`}>
+          <Link href="/sign-in" className={`${shortLinkClass} self-start`}>
             Back to sign in
           </Link>
         </div>

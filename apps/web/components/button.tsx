@@ -48,5 +48,8 @@ export function Button({
   );
 }
 
-/** Gold text link, at least 24px tall */
+/** Gold text link. On its own it's only as tall as its text. */
 export const linkClass = "focus-ring text-link text-gold hover:underline";
+
+/** A gold text link that stands alone, with a 44px touch area around the text */
+export const shortLinkClass = `${linkClass} touch-area`;

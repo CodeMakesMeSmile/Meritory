@@ -55,7 +55,7 @@ export function TrackLinks({
               <Link
                 href={skillMapPath(track, tracks[0])}
                 aria-current={here ? "page" : undefined}
-                className={`focus-ring -mb-px flex h-control items-center border-b-2 text-body ${
+                className={`focus-ring touch-area -mb-px flex h-control items-center border-b-2 text-body ${
                   here
                     ? "border-gold font-semibold text-gold"
                     : "border-transparent text-secondary hover:text-primary"

@@ -37,7 +37,7 @@ function NavItem({
     <Link
       href={href}
       aria-current={current ? "page" : undefined}
-      className={`focus-ring flex h-control items-center rounded-control text-body ${inset} ${
+      className={`focus-ring flex h-control items-center rounded-control text-body md:shrink-0 ${inset} ${
         current ? "bg-accent text-on-accent" : "text-primary hover:bg-sunken"
       }`}
     >
@@ -93,7 +93,7 @@ export function AppShell({
       <TimeZoneSync timeZone={user.timeZone} />
       <nav
         aria-label="Main"
-        className="flex flex-wrap items-center gap-x-2 gap-y-3 bg-rail px-4 py-3 md:sticky md:top-0 md:h-screen md:w-59 md:shrink-0 md:flex-col md:flex-nowrap md:items-stretch md:gap-1 md:p-6"
+        className="flex flex-wrap items-center gap-x-2 gap-y-3 bg-rail px-4 py-3 md:sticky md:top-0 md:h-screen md:w-59 md:shrink-0 md:flex-col md:flex-nowrap md:items-stretch md:gap-1 md:overflow-y-auto md:p-6"
       >
         <span className="px-3 md:mb-5">
           <LogoLockup />
