@@ -2,7 +2,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildBundle } from "./build.ts";
-import type { Bundle } from "./bundle.ts";
+import type { BuiltBundle } from "./bundle.ts";
 import { findTracks, SAMPLE_TRACK } from "./tracks.ts";
 import { canonicalJson } from "./values.ts";
 import { formatProblem } from "./yaml-file.ts";
@@ -49,7 +49,7 @@ async function build(trackDirs: string[]): Promise<number> {
   return 0;
 }
 
-async function write(file: string, bundle: Bundle) {
+async function write(file: string, bundle: BuiltBundle) {
   // Canonical JSON, so the same content always writes the same bytes
   await writeFile(file, `${canonicalJson(bundle)}\n`);
   const where = path.relative(root, file).replaceAll(path.sep, "/");

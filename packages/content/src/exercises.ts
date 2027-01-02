@@ -1,5 +1,7 @@
 import path from "node:path";
 import type { ChapterFile } from "./chapter.ts";
+import type { ChecklistPoint } from "./checklist.ts";
+import { checkNoChecklist, loadChecklist } from "./checklists.ts";
 import {
   ANSWER_FILE,
   type Brief,
@@ -48,6 +50,8 @@ export type CodingExercise = LoadedBase & {
 export type DesignExercise = LoadedBase & {
   kind: "design";
   answer: string;
+  /** What a good answer covers, which only some exercises list */
+  checklist?: ChecklistPoint[];
 };
 
 export type LoadedExercise = CodingExercise | DesignExercise;
@@ -163,10 +167,21 @@ export async function loadExercises(
       }
       await checkNoCodingFiles(dir, problems);
       const answer = await readMarkdown(path.join(dir, ANSWER_FILE), problems);
-      exercises.push({ ...base, kind, answer: answer ?? "" });
+      const checklist = await loadChecklist(
+        dir,
+        exercise,
+        at,
+        rubrics,
+        answer,
+        problems,
+      );
+      // Left out when there's none, so a checklist always has points
+      const listed = checklist ? { checklist } : {};
+      exercises.push({ ...base, kind, answer: answer ?? "", ...listed });
       continue;
     }
 
+    await checkNoChecklist(dir, problems);
     await checkSolutions(dir, exercise.languages, problems);
     if (data === undefined) add("/kind", "a coding exercise needs a signature");
     const signature = data && readSignature(file, data, at, problems);

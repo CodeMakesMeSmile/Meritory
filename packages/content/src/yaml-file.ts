@@ -12,6 +12,7 @@ import {
 } from "yaml";
 import { MATCH_NAME_PATTERN } from "./card.ts";
 import { PLAIN_URL_MESSAGE, PLAIN_URL_PATTERN } from "./certification.ts";
+import { LINE_PATTERN } from "./checklist.ts";
 import {
   CLASS_PATTERN,
   KIND_PATTERN,
@@ -35,6 +36,7 @@ const PATTERN_MESSAGES: Record<string, string> = {
   [SOURCE_URL_PATTERN]: "must be an https link with no user name",
   [PLAIN_URL_PATTERN]: PLAIN_URL_MESSAGE,
   [TEXT_PATTERN]: "must not hold control characters",
+  [LINE_PATTERN]: "must be one line with no control characters",
   [TYPE_PATTERN]:
     "must be int, long, double, boolean, char, string, ListNode, or TreeNode, with up to two []",
   [RETURN_PATTERN]:

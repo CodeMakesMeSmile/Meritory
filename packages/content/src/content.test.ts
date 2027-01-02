@@ -2,7 +2,7 @@ import { fileURLToPath } from "node:url";
 import Value from "typebox/value";
 import { describe, expect, it } from "vitest";
 import { buildBundle } from "./build.ts";
-import { Bundle } from "./bundle.ts";
+import { BuiltBundle } from "./bundle.ts";
 import { findTracks } from "./tracks.ts";
 import { formatProblem } from "./yaml-file.ts";
 
@@ -15,6 +15,6 @@ describe("content", () => {
     if (error !== undefined) throw new Error(error);
     const { bundle, problems } = await buildBundle(folders);
     expect(problems.map((problem) => formatProblem(problem))).toEqual([]);
-    expect([...Value.Errors(Bundle, bundle)]).toEqual([]);
+    expect([...Value.Errors(BuiltBundle, bundle)]).toEqual([]);
   }, 60000);
 });

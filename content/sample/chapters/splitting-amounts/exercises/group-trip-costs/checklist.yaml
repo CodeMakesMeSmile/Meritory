@@ -1,0 +1,25 @@
+- id: split-adds-up
+  text: The parts of a split must add up to the whole cost, with no cent left over.
+  skill: fair-split
+  criterion: requirements
+  answer: Requirements
+- id: remainder-rule
+  text: Leftover cents are handed out by a fixed rule, so the same cost always splits the same way.
+  skill: fair-split
+  criterion: data-model
+  answer: How it works
+- id: share-rows
+  text: Each person's share of a cost is stored with its weight and its amount.
+  skill: record-split
+  criterion: data-model
+  answer: Data
+- id: repeat-saves-once
+  text: A cost that's sent twice is only saved once, because the phone gives it an id.
+  skill: record-split
+  criterion: failures
+  answer: When something fails
+- id: old-versions-stay
+  text: A changed cost keeps its earlier versions, so a person can see why a share moved.
+  skill: record-split
+  criterion: choices
+  answer: Choices

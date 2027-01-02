@@ -5,10 +5,11 @@ import Value from "typebox/value";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { stringify } from "yaml";
 import { buildBundle } from "./build.ts";
-import { Bundle } from "./bundle.ts";
+import { type BuiltBundle, Bundle, learnerTracks } from "./bundle.ts";
 import { lockTrack, versionsJson } from "./lock.ts";
 import { SAMPLE_TRACK, trackFolders } from "./tracks.ts";
 import { canonicalJson } from "./values.ts";
+import { bundleHash, itemHash } from "./versions.ts";
 import { formatProblem } from "./yaml-file.ts";
 
 const SOLUTION = "// The reference solution, never sent to learners\n";
@@ -120,8 +121,28 @@ async function build() {
   };
 }
 
+const CHECKLIST = [
+  {
+    id: "names-the-store",
+    text: "The answer names where the links are stored.",
+    skill: "indexing",
+    criterion: "trade-offs",
+    answer: "Storage",
+  },
+];
+
+/** Gives a design exercise a model answer with one part, and a point about it */
+async function writeChecklist(id: string, points: unknown = CHECKLIST) {
+  const dir = path.join(chapterDir, "exercises", id);
+  await write(
+    path.join(dir, "answer.md"),
+    "# Model answer\n\n## Storage\n\nOne table.\n",
+  );
+  await write(path.join(dir, "checklist.yaml"), stringify(points));
+}
+
 /** Builds and returns the bundle, failing the test if there are problems */
-async function built(): Promise<Bundle> {
+async function built(): Promise<BuiltBundle> {
   const { bundle, lines } = await build();
   expect(lines).toEqual([]);
   if (!bundle) throw new Error("no bundle");
@@ -129,7 +150,7 @@ async function built(): Promise<Bundle> {
 }
 
 /** Every item's id with its hash and version, to compare two builds */
-function versionsOf(bundle: Bundle) {
+function versionsOf(bundle: BuiltBundle) {
   const rows: [string, string, number][] = [];
   for (const t of bundle.tracks) {
     for (const chapter of t.chapters) {
@@ -139,6 +160,10 @@ function versionsOf(bundle: Bundle) {
       }
       for (const exercise of chapter.exercises) {
         rows.push([`exercise/${exercise.id}`, exercise.hash, exercise.version]);
+        if (exercise.kind === "design" && exercise.checklist) {
+          const { hash, version } = exercise.checklist;
+          rows.push([`checklist/${exercise.id}`, hash, version]);
+        }
       }
     }
     for (const rubric of t.rubrics) {
@@ -393,6 +418,132 @@ describe("content bundle", () => {
     ]);
     expect(after.filter(([key]) => key !== "exercise/two-sum")).toEqual(
       before.filter(([key]) => key !== "exercise/two-sum"),
+    );
+  });
+
+  it("gives a checklist a version of its own, and leaves every other version alone", async () => {
+    // The answer the points name is locked first, so only the checklist is new
+    await writeChecklist("url-short");
+    await rm(path.join(chapterDir, "exercises", "url-short", "checklist.yaml"));
+    await lockTrack(track);
+    const before = versionsOf(await built());
+    const needsLock = (why: string) => [
+      `chapters/arrays/exercises/url-short/checklist.yaml checklist url-short ${why}, so run pnpm content:lock`,
+    ];
+    /** The checklist's version, once everything else is seen to be as it was */
+    const checklistVersion = async () => {
+      const rows = versionsOf(await built());
+      expect(rows.filter(([key]) => !key.startsWith("checklist/"))).toEqual(
+        before,
+      );
+      return rows
+        .filter(([key]) => key.startsWith("checklist/"))
+        .map(([key, , version]) => [key, version]);
+    };
+
+    await writeChecklist("url-short");
+    expect((await build()).lines).toEqual(needsLock("has no version yet"));
+    expect((await lockTrack(track)).versions.map((v) => v.added)).toEqual([1]);
+    expect(await checklistVersion()).toEqual([["checklist/url-short", 1]]);
+
+    for (const edit of [
+      { text: "The answer names the table the links are stored in." },
+      { id: "names-the-table" },
+    ]) {
+      await writeChecklist("url-short", [{ ...CHECKLIST[0], ...edit }]);
+      expect((await build()).lines).toEqual(
+        needsLock("changed since its last version"),
+      );
+      await writeChecklist("url-short");
+      expect((await build()).lines).toEqual([]);
+    }
+
+    await writeChecklist("url-short", [
+      ...CHECKLIST,
+      { ...CHECKLIST[0], id: "one-table" },
+    ]);
+    expect((await build()).lines).toEqual(
+      needsLock("changed since its last version"),
+    );
+    expect((await lockTrack(track)).versions.map((v) => v.added)).toEqual([1]);
+    expect(await checklistVersion()).toEqual([["checklist/url-short", 2]]);
+  });
+
+  it("keeps a checklist's versions in the versions file, by its exercise", async () => {
+    await writeChecklist("url-short");
+    await lockTrack(track);
+    const versions = JSON.parse(
+      await readFile(path.join(track, "versions.json"), "utf8"),
+    );
+    expect(versions["checklist/url-short"]).toEqual([
+      itemHash("checklist", { points: CHECKLIST }),
+    ]);
+    expect(versions["checklist/paste-bin"]).toBeUndefined();
+  });
+
+  it("builds the checklist in for the server, and takes it out for learners", async () => {
+    await writeChecklist("url-short");
+    await lockTrack(track);
+    const bundle = await built();
+    const exercises = bundle.tracks[0]?.chapters[0]?.exercises ?? [];
+    expect(
+      exercises.map((e) => [e.id, e.kind === "design" && e.checklist]),
+    ).toEqual([
+      ["pair-gap", false],
+      ["paste-bin", undefined],
+      ["two-sum", false],
+      [
+        "url-short",
+        {
+          points: CHECKLIST,
+          hash: itemHash("checklist", { points: CHECKLIST }),
+          version: 1,
+        },
+      ],
+    ]);
+    // The built file holds more than the schema for learners allows
+    expect([...Value.Errors(Bundle, bundle)]).not.toEqual([]);
+
+    const tracks = learnerTracks(bundle.tracks);
+    const sent = { hash: bundleHash(tracks), tracks };
+    expect([...Value.Errors(Bundle, sent)]).toEqual([]);
+    const text = canonicalJson(sent);
+    expect(text).not.toContain('"checklist"');
+    expect(text).not.toContain(CHECKLIST[0]?.id);
+    expect(text).not.toContain(CHECKLIST[0]?.text);
+    // Each hash is of what's sent, so none shows which exercise has a checklist
+    for (const exercise of tracks[0]?.chapters[0]?.exercises ?? []) {
+      const { hash, version, ...content } = exercise;
+      expect(itemHash("exercise", content), exercise.id).toBe(hash);
+      expect(version, exercise.id).toBe(1);
+    }
+    expect(sent.hash).not.toBe(bundle.hash);
+  });
+
+  it("builds the same bundle for learners when only a checklist changes", async () => {
+    const learners = async () =>
+      canonicalJson(learnerTracks((await built()).tracks));
+    await writeChecklist("url-short");
+    await lockTrack(track);
+    const before = await built();
+    const sent = await learners();
+
+    await writeChecklist("url-short", [
+      { ...CHECKLIST[0], text: "The answer names the table." },
+    ]);
+    await lockTrack(track);
+    expect(await learners()).toBe(sent);
+    expect((await built()).hash).not.toBe(before.hash);
+
+    await rm(path.join(chapterDir, "exercises", "url-short", "checklist.yaml"));
+    expect(await learners()).toBe(sent);
+  });
+
+  it("builds a bundle with no checklist exactly as learners get it", async () => {
+    await lockTrack(track);
+    const bundle = await built();
+    expect(canonicalJson(learnerTracks(bundle.tracks))).toBe(
+      canonicalJson(bundle.tracks),
     );
   });
 

@@ -44,14 +44,29 @@ const BLOCKS = new Set([
   "tableRow",
 ]);
 
+function words(node: TextNode): string {
+  if (node.type === "html") return "";
+  if (node.type === "break") return " ";
+  if (node.value !== undefined) return node.value;
+  const join = BLOCKS.has(node.type) ? " " : "";
+  return (node.children ?? []).map(words).join(join);
+}
+
+const tidy = (text: string) => text.replace(/\s+/g, " ").trim();
+
 /** Markdown's words without its marks, for a title such as a card's question */
 export function markdownText(text: string): string {
-  const words = (node: TextNode): string => {
-    if (node.type === "html") return "";
-    if (node.type === "break") return " ";
-    if (node.value !== undefined) return node.value;
-    const join = BLOCKS.has(node.type) ? " " : "";
-    return (node.children ?? []).map(words).join(join);
-  };
-  return words(parseMarkdown(text)).replace(/\s+/g, " ").trim();
+  return tidy(words(parseMarkdown(text)));
+}
+
+/** A heading's words without its marks, and its level from 1 */
+export type MarkdownHeading = { text: string; level: number };
+
+/** The headings that split a text into parts, in order */
+export function markdownHeadings(text: string): MarkdownHeading[] {
+  return parseMarkdown(text).children.flatMap((node) =>
+    node.type === "heading"
+      ? [{ text: tidy(words(node)), level: node.depth }]
+      : [],
+  );
 }
