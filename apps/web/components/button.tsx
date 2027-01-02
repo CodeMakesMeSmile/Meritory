@@ -1,13 +1,14 @@
 import type { ButtonHTMLAttributes, Ref } from "react";
 
+// A filled button needs a border in high contrast mode, where fills go
 const STYLES = {
-  primary: "bg-accent text-on-accent",
+  primary: "bg-accent text-on-accent forced-colors:border",
   secondary: "border border-border bg-card text-primary",
   danger: "border border-danger bg-card text-danger",
 } as const;
 
 const WAITING_STYLES = {
-  primary: "cursor-not-allowed bg-track text-secondary",
+  primary: "cursor-not-allowed bg-track text-secondary forced-colors:border",
   secondary:
     "cursor-not-allowed border border-border-subtle bg-card text-secondary",
   danger:

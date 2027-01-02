@@ -60,11 +60,11 @@ export function Segmented<T extends string>({
             return (
               <label
                 key={segment.value}
-                className={`flex min-h-control flex-1 cursor-pointer flex-col items-center justify-center py-1 text-center text-small has-focus-visible:shadow-(--focus-ring) ${
+                className={`focus-ring-within flex min-h-control flex-1 cursor-pointer flex-col items-center justify-center py-1 text-center text-small ${
                   stretch ? "px-1" : "px-4 sm:w-32 sm:flex-none"
                 } ${
                   picked
-                    ? "bg-card font-semibold text-primary"
+                    ? "bg-card font-semibold text-primary forced-colors:border-2"
                     : "text-secondary hover:text-primary"
                 }`}
               >

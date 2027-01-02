@@ -129,7 +129,7 @@ export function CodeBox({
         {offered.map((option) => (
           <label
             key={option}
-            className={`flex h-control cursor-pointer items-center has-disabled:cursor-progress has-disabled:text-secondary gap-3 border px-4 has-focus-visible:shadow-(--focus-ring) ${
+            className={`focus-ring-within flex h-control cursor-pointer items-center has-disabled:cursor-progress has-disabled:text-secondary gap-3 border px-4 ${
               language === option ? "border-accent bg-sunken" : "border-border"
             }`}
           >

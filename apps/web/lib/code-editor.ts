@@ -119,8 +119,10 @@ const inkTheme = EditorView.theme({
     borderRadius: "var(--radius-control)",
     maxHeight: "70vh",
   },
+  // High contrast mode drops the shadow but shows a transparent outline
   "&.cm-focused": {
-    outline: "none",
+    outline: "2px solid transparent",
+    outlineOffset: "2px",
     borderColor: "var(--color-accent-default)",
     boxShadow: "inset 0 0 0 1px var(--color-accent-default)",
   },

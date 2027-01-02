@@ -38,7 +38,9 @@ function NavItem({
       href={href}
       aria-current={current ? "page" : undefined}
       className={`focus-ring flex h-control items-center rounded-control text-body md:shrink-0 ${inset} ${
-        current ? "bg-accent text-on-accent" : "text-primary hover:bg-sunken"
+        current
+          ? "bg-accent text-on-accent forced-colors:border-2"
+          : "text-primary hover:bg-sunken"
       }`}
     >
       {children}

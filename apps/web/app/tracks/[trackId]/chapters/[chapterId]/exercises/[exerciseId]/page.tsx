@@ -49,7 +49,7 @@ function ModeTabs({ path, rehearsing }: { path: string; rehearsing: boolean }) {
               className={`focus-ring -mb-px flex h-control items-center border-b-2 px-4 text-body font-semibold ${
                 tab.current
                   ? "border-gold text-gold"
-                  : "border-transparent text-secondary hover:text-primary"
+                  : "border-transparent text-secondary hover:text-primary forced-colors:border-b-0 forced-colors:pb-0.5"
               }`}
             >
               {tab.label}

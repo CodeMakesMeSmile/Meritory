@@ -29,7 +29,6 @@
   --radius-card: var(--radius-card);
 
   --spacing-control: var(--control-height);
-  --shadow-focus: var(--focus-ring);
 
   --text-display: var(--type-display-size);
   --text-display--line-height: var(--type-display-line-height);
@@ -121,6 +120,12 @@ body {
     border-color: var(--color-status-danger);
     box-shadow: inset 0 0 0 1px var(--color-status-danger);
   }
+  /* The error stays red, so the ring is what shows focus */
+  .field-box[data-invalid]:has(:is(input, select):focus) {
+    box-shadow:
+      inset 0 0 0 1px var(--color-status-danger),
+      var(--focus-ring);
+  }
   .field-box input,
   .field-box select {
     flex: 1;
@@ -140,9 +145,19 @@ body {
     );
   }
 
-  .focus-ring:focus-visible {
-    outline: none;
+  .focus-ring:focus-visible,
+  .focus-ring-within:has(:focus-visible),
+  .peer:focus-visible ~ .focus-ring-peer {
     box-shadow: var(--focus-ring);
+  }
+
+  /* High contrast mode drops shadows but shows a transparent outline */
+  .focus-ring:focus-visible,
+  .focus-ring-within:has(:focus-visible),
+  .peer:focus-visible ~ .focus-ring-peer,
+  .field-box:has(:is(input, select):focus) {
+    outline: 2px solid transparent;
+    outline-offset: 2px;
   }
 
   /* At least 44px each way around short text, without moving anything */

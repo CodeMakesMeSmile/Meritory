@@ -160,7 +160,9 @@ export function Ratings({
               aria-disabled={busy || picked !== null || undefined}
               onClick={() => onRate(rating)}
               className={`focus-ring flex min-h-16 flex-col items-center justify-center gap-1 border border-accent py-2 aria-disabled:cursor-default ${
-                filled ? "bg-accent text-on-accent" : "bg-card"
+                filled
+                  ? "bg-accent text-on-accent forced-colors:border-4"
+                  : "bg-card"
               }`}
             >
               <span className="text-body font-semibold">

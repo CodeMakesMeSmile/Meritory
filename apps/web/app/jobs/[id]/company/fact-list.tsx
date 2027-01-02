@@ -46,7 +46,7 @@ function Tick({
       />
       <span
         aria-hidden="true"
-        className="flex size-5 items-center justify-center border-2 border-primary text-on-accent peer-checked:border-accent peer-checked:bg-accent peer-focus-visible:shadow-focus [&>svg]:invisible peer-checked:[&>svg]:visible"
+        className="focus-ring-peer flex size-5 items-center justify-center border-2 border-primary text-on-accent peer-checked:border-accent peer-checked:bg-accent [&>svg]:invisible peer-checked:[&>svg]:visible"
       >
         <svg
           width="14"

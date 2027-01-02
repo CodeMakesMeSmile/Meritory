@@ -180,6 +180,14 @@ describe("Skill map", () => {
     );
   });
 
+  it("marks only the current track in high contrast mode", async () => {
+    const html = await page();
+    const classOf = (name: string) =>
+      html.match(new RegExp(`<a [^>]*class="([^"]*)"[^>]*>${name}</a>`))?.[1];
+    expect(classOf("DSA")).not.toContain("forced-colors:border-b-0");
+    expect(classOf("System design")).toContain("forced-colors:border-b-0");
+  });
+
   it("keeps a gap between titles and squares at every width", async () => {
     const rows = (await page()).match(
       /class="grid grid-cols[^"]*auto\][^"]*"/g,

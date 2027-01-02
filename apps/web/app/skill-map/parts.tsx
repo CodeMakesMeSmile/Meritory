@@ -47,7 +47,7 @@ export function TrackLinks({
 }) {
   return (
     <nav aria-label="Tracks" className="border-b border-border">
-      <ul className="flex flex-wrap gap-x-6">
+      <ul className="-mb-px flex flex-wrap gap-x-6">
         {tracks.map((track) => {
           const here = track === current;
           return (
@@ -55,10 +55,10 @@ export function TrackLinks({
               <Link
                 href={skillMapPath(track, tracks[0])}
                 aria-current={here ? "page" : undefined}
-                className={`focus-ring touch-area -mb-px flex h-control items-center border-b-2 text-body ${
+                className={`focus-ring touch-area flex h-control items-center border-b-2 text-body ${
                   here
                     ? "border-gold font-semibold text-gold"
-                    : "border-transparent text-secondary hover:text-primary"
+                    : "border-transparent text-secondary hover:text-primary forced-colors:border-b-0 forced-colors:pb-0.5"
                 }`}
               >
                 {trackLabel(track)}

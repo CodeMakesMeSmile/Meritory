@@ -51,6 +51,14 @@ describe("capChange", () => {
 });
 
 describe("editorState", () => {
+  it("has a focus outline that high contrast mode can show", () => {
+    const css = editorState("", options())
+      .facet(EditorView.styleModule)
+      .map((styles) => styles.getRules())
+      .join("\n");
+    expect(css).toMatch(/cm-focused \{[^}]*outline: 2px solid transparent/);
+  });
+
   it("keeps a paste to the cap and says the rest was left out", async () => {
     const onFull = vi.fn();
     const state = editorState("x".repeat(MAX_CODE - 2), options({ onFull }));
